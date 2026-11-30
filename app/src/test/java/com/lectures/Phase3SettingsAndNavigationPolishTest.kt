@@ -186,7 +186,10 @@ class Phase3SettingsAndNavigationPolishTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("dialog_privacy_confirm_btn").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Share Anonymous Diagnostics", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "opt out at any time under Settings > About, Updates & Legal > Share Anonymous Diagnostics",
+            substring = true
+        ).assertIsDisplayed()
         composeRule.onNodeWithTag("dialog_privacy_confirm_btn").performClick()
     }
 
