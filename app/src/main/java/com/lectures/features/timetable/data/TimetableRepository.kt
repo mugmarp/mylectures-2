@@ -311,10 +311,13 @@ class TimetableRepository(
         val now = System.currentTimeMillis()
 
         val resolvedNotes = notes.distinctBy { it.naturalKey }.map { note ->
+            val existing = dao.getNoteRawDirect(note.naturalKey)
             note.copy(
                 isDeleted = false,
                 updatedAt = maxOf(note.updatedAt, now),
-                ownerId = uid ?: note.ownerId
+                attachmentName = note.attachmentName ?: existing?.attachmentName,
+                attachmentPath = note.attachmentPath ?: existing?.attachmentPath,
+                ownerId = uid ?: existing?.ownerId ?: note.ownerId
             )
         }
         if (resolvedNotes.isNotEmpty()) {
@@ -379,6 +382,26 @@ class TimetableRepository(
         dao.upsertNote(note)
     }
 
+    suspend fun saveQuickClassNote(
+        naturalKey: String,
+        content: String,
+        alarmMinutes: Int?
+    ) {
+        val existing = dao.getNoteDirect(naturalKey)
+        saveNote(
+            naturalKey = naturalKey,
+            content = content,
+            alarmMinutes = alarmMinutes,
+            title = existing?.title,
+            tag = existing?.tag,
+            attachedClass = existing?.attachedClass,
+            attachmentName = existing?.attachmentName,
+            attachmentPath = existing?.attachmentPath,
+            colourTag = existing?.colourTag,
+            isPinned = existing?.isPinned ?: false
+        )
+    }
+
     suspend fun upsertNote(note: LectureNote) {
         dao.upsertNote(note.copy(ownerId = note.ownerId ?: currentUserIdProvider()))
     }
@@ -386,7 +409,12 @@ class TimetableRepository(
     suspend fun togglePinNote(naturalKey: String) {
         val existing = dao.getNoteDirect(naturalKey)
         if (existing != null) {
-            dao.upsertNote(existing.copy(isPinned = !existing.isPinned))
+            dao.upsertNote(
+                existing.copy(
+                    isPinned = !existing.isPinned,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
         }
     }
 

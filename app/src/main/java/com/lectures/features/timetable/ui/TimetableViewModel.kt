@@ -363,7 +363,7 @@ class TimetableViewModel(
 
     fun saveNote(entry: TimetableEntry, noteText: String, reminderMinutes: Int?) {
         viewModelScope.launch {
-            repository.saveNote(entry.naturalKey, noteText, reminderMinutes)
+            repository.saveQuickClassNote(entry.naturalKey, noteText, reminderMinutes)
             if (reminderMinutes != null) {
                 if (!repository.etagStore.isNotificationsEnabled()) {
                     classAlarmScheduler?.cancelClassAlarm(entry.naturalKey)

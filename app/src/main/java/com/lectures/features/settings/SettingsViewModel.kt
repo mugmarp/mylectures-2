@@ -29,6 +29,7 @@ import com.lectures.ui.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -768,22 +769,23 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isResetting = true, errorMessage = null)
             try {
-                val syncStatus = withContext(ioDispatcher) {
+                val syncStatus = withContext(NonCancellable + ioDispatcher) {
                     val notesWithAlarms = repository.getNotesWithAlarms()
                     notesWithAlarms.forEach { note ->
                         classAlarmScheduler?.cancelClassAlarm(note.naturalKey)
                     }
                     AttachmentStore.deleteAll(getApplication())
-                    repository.resetAllNotesCloudAware()
+                    val status = repository.resetAllNotesCloudAware()
+                    AlarmSyncCoordinator.resyncAll(
+                        context = getApplication(),
+                        repository = repository,
+                        force = true,
+                        preserveImminentExisting = true,
+                        dispatcher = ioDispatcher,
+                        reason = "settings_reset_notes"
+                    )
+                    status
                 }
-                AlarmSyncCoordinator.resyncAll(
-                    context = getApplication(),
-                    repository = repository,
-                    force = true,
-                    preserveImminentExisting = true,
-                    dispatcher = ioDispatcher,
-                    reason = "settings_reset_notes"
-                )
                 val msg = when (syncStatus) {
                     ResetSyncStatus.CLOUD_SYNCED -> "All lecture notes, attachments, and note alerts reset locally and in Cloud Sync."
                     ResetSyncStatus.QUEUED_OFFLINE -> "All lecture notes and attachments cleared locally. Cloud reset queued until next sync."
@@ -808,19 +810,20 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isResetting = true, errorMessage = null)
             try {
-                val syncStatus = withContext(ioDispatcher) {
+                val syncStatus = withContext(NonCancellable + ioDispatcher) {
                     val tasks = repository.getAssignments().firstOrNull() ?: emptyList()
                     alarmScheduler?.cancelAllTaskReminders(tasks)
-                    repository.resetAllAssignmentsCloudAware()
+                    val status = repository.resetAllAssignmentsCloudAware()
+                    AlarmSyncCoordinator.resyncAll(
+                        context = getApplication(),
+                        repository = repository,
+                        force = true,
+                        preserveImminentExisting = true,
+                        dispatcher = ioDispatcher,
+                        reason = "settings_reset_tasks"
+                    )
+                    status
                 }
-                AlarmSyncCoordinator.resyncAll(
-                    context = getApplication(),
-                    repository = repository,
-                    force = true,
-                    preserveImminentExisting = true,
-                    dispatcher = ioDispatcher,
-                    reason = "settings_reset_tasks"
-                )
                 val msg = when (syncStatus) {
                     ResetSyncStatus.CLOUD_SYNCED -> "All academic tasks and alarms cleared locally and in Cloud Sync."
                     ResetSyncStatus.QUEUED_OFFLINE -> "All academic tasks and alarms cleared locally. Cloud reset queued until next sync."
@@ -845,19 +848,20 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isResetting = true, errorMessage = null)
             try {
-                val syncStatus = withContext(ioDispatcher) {
+                val syncStatus = withContext(NonCancellable + ioDispatcher) {
                     val events = repository.getCustomEvents().firstOrNull() ?: emptyList()
                     classAlarmScheduler?.cancelAllCustomEventAlarms(events)
-                    repository.resetAllCustomEventsCloudAware()
+                    val status = repository.resetAllCustomEventsCloudAware()
+                    AlarmSyncCoordinator.resyncAll(
+                        context = getApplication(),
+                        repository = repository,
+                        force = true,
+                        preserveImminentExisting = true,
+                        dispatcher = ioDispatcher,
+                        reason = "settings_reset_events"
+                    )
+                    status
                 }
-                AlarmSyncCoordinator.resyncAll(
-                    context = getApplication(),
-                    repository = repository,
-                    force = true,
-                    preserveImminentExisting = true,
-                    dispatcher = ioDispatcher,
-                    reason = "settings_reset_events"
-                )
                 val msg = when (syncStatus) {
                     ResetSyncStatus.CLOUD_SYNCED -> "All personal activities and event alarms cleared locally and in Cloud Sync."
                     ResetSyncStatus.QUEUED_OFFLINE -> "All personal activities and event alarms cleared locally. Cloud reset queued until next sync."

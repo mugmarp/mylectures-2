@@ -386,20 +386,22 @@ fun AccountScreen(
             onConfirmSignOut = {
                 showSignOutDialog = false
                 scope.launch {
-                    currentUser?.uid?.let { uid ->
-                        app?.syncRepository?.stopUserSync()
-                        app?.syncRepository?.purgeUserDataOnSignOut(uid)
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        currentUser?.uid?.let { uid ->
+                            app?.syncRepository?.stopUserSync()
+                            app?.syncRepository?.purgeUserDataOnSignOut(uid, context.applicationContext)
+                        }
+                        app?.let { application ->
+                            AlarmSyncCoordinator.resyncAll(
+                                context = context.applicationContext,
+                                repository = application.repository,
+                                force = true,
+                                dispatcher = Dispatchers.IO,
+                                reason = "account_sign_out"
+                            )
+                        }
+                        authRepo.signOut(context)
                     }
-                    app?.let { application ->
-                        AlarmSyncCoordinator.resyncAll(
-                            context = context,
-                            repository = application.repository,
-                            force = true,
-                            dispatcher = Dispatchers.IO,
-                            reason = "account_sign_out"
-                        )
-                    }
-                    authRepo.signOut(context)
                     syncMessage = "Signed out. App reverted to guest mode."
                 }
             },

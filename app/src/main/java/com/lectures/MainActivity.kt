@@ -179,9 +179,7 @@ class MainActivity : ComponentActivity() {
                     com.lectures.core.update.AppUpdateDialog(
                         updateInfo = updateInfo,
                         onDismiss = {
-                            if (!updateInfo.isMandatory) {
-                                pendingUpdateInfo = null
-                            }
+                            pendingUpdateInfo = null
                         }
                     )
                 }

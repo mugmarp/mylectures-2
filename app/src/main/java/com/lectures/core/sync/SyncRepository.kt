@@ -752,11 +752,30 @@ class SyncRepository(
      * Stops user cloud listeners and cleanly purges an account's personal data from local SQLite
      * upon explicit sign-out, preventing cross-user data leakage on the same device.
      */
-    suspend fun purgeUserDataOnSignOut(userId: String) = withContext(NonCancellable + Dispatchers.IO) {
+    suspend fun purgeUserDataOnSignOut(
+        userId: String,
+        context: android.content.Context? = null
+    ) = withContext(NonCancellable + Dispatchers.IO) {
         stopUserSync()
+        val userAttachmentPaths = if (context != null) {
+            db.timetableDao().getAllNotesRawSyncForUser(userId)
+                .filter { it.ownerId == userId }
+                .mapNotNull { it.attachmentPath?.takeIf { path -> path.isNotBlank() } }
+                .toSet()
+        } else {
+            emptySet()
+        }
         db.timetableDao().purgeUserNotes(userId)
         db.customEventDao().purgeUserData(userId)
         db.assignmentDao().purgeUserData(userId)
+        if (context != null && userAttachmentPaths.isNotEmpty()) {
+            val remainingPaths = db.timetableDao().getAllNotesRawSync()
+                .mapNotNull { it.attachmentPath?.takeIf { path -> path.isNotBlank() } }
+                .toSet()
+            (userAttachmentPaths - remainingPaths).forEach { orphanPath ->
+                com.lectures.core.storage.AttachmentStore.delete(context.applicationContext, orphanPath)
+            }
+        }
     }
 
     companion object {

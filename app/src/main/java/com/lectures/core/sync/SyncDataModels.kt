@@ -54,16 +54,16 @@ data class UserSettingsSyncPayload(
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
-        "programme" to programme,
-        "theme_mode" to themeMode,
+        "programme" to programme?.take(128),
+        "theme_mode" to themeMode.take(32),
         "theme_accent" to themeAccent,
         "notifications_enabled" to notificationsEnabled,
         "class_alarm_lead_minutes" to classAlarmLeadMinutes,
         "task_reminder_lead_hours" to taskReminderLeadHours,
         "alarm_vibration" to alarmVibration,
         "daily_digest_enabled" to dailyDigestEnabled,
-        "academic_year" to academicYear,
-        "semester" to semester,
+        "academic_year" to academicYear.take(32),
+        "semester" to semester.take(32),
         "updated_at" to updatedAt
     )
 

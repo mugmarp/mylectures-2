@@ -243,6 +243,7 @@ service cloud.firestore {
           'class_alarm_lead_minutes',
           'task_reminder_lead_hours',
           'alarm_vibration',
+          'daily_digest_enabled',
           'alarm_sound',
           'academic_year',
           'semester',
@@ -255,7 +256,8 @@ service cloud.firestore {
         && d.class_alarm_lead_minutes is int
         && d.task_reminder_lead_hours is int
         && d.alarm_vibration is bool
-        && d.alarm_sound is string && d.alarm_sound.size() <= 64
+        && (!('daily_digest_enabled' in d) || d.daily_digest_enabled is bool)
+        && (!('alarm_sound' in d) || (d.alarm_sound is string && d.alarm_sound.size() <= 64))
         && d.academic_year is string && d.academic_year.size() <= 32
         && d.semester is string && d.semester.size() <= 32
         && d.updated_at is int;
