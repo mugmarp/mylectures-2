@@ -260,7 +260,8 @@ internal fun SettingsFeedbackBanners(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = horizontalPadding, vertical = 8.dp),
+                        .padding(horizontal = horizontalPadding, vertical = 8.dp)
+                        .testTag("settings_error_banner"),
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
@@ -290,7 +291,8 @@ internal fun SettingsFeedbackBanners(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = horizontalPadding, vertical = 8.dp),
+                        .padding(horizontal = horizontalPadding, vertical = 8.dp)
+                        .testTag("settings_success_banner"),
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = ext.successBg),
                     border = BorderStroke(1.dp, ext.successBorder)

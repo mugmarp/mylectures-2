@@ -120,9 +120,9 @@ class Phase3SettingsAndNavigationPolishTest {
         }
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("settings_notifications_card").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("settings_notifications_configure_row").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("settings_notifications_card").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_notifications_configure_row").performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("settings_send_test_notification_row").fetchSemanticsNodes().isNotEmpty()
@@ -161,9 +161,9 @@ class Phase3SettingsAndNavigationPolishTest {
         }
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("settings_about_card").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("settings_about_legal_card").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("settings_about_card").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_about_legal_card").performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("settings_telemetry_switch").fetchSemanticsNodes().isNotEmpty()
