@@ -345,7 +345,11 @@ class SyncRepository(
     /**
      * Starts continuous real-time sync for a signed-in user across devices.
      */
-    fun startAllSync(userId: String, scope: CoroutineScope) {
+    fun startAllSync(
+        userId: String,
+        scope: CoroutineScope,
+        settingsManager: UserSettingsSyncManager? = null
+    ) {
         val store = firestore ?: return
         synchronized(listenerLock) {
             if (activeUserId == userId && userListeners.isNotEmpty()) return
@@ -460,12 +464,43 @@ class SyncRepository(
                 }
             }
 
+        val settingsListener = settingsManager?.let { mgr ->
+            userDoc.collection("settings").document("preferences")
+                .addSnapshotListener { doc, error ->
+                    if (error != null) {
+                        Log.w(TAG, "User settings listener error: ${error.message}")
+                        _lastSyncError.value = error.localizedMessage ?: error.code.name
+                        return@addSnapshotListener
+                    }
+                    if (doc == null || !doc.exists() || doc.data == null) return@addSnapshotListener
+                    val remoteSettings = UserSettingsSyncPayload.fromMap(doc.data!!)
+                    scope.launch(Dispatchers.IO) {
+                        syncSettingsSnapshotUpdate(remoteSettings, mgr)
+                    }
+                }
+        }
+
         synchronized(listenerLock) {
             activeUserId = userId
             userListeners.add(notesListener)
             userListeners.add(eventsListener)
             userListeners.add(assignmentsListener)
+            settingsListener?.let { userListeners.add(it) }
         }
+    }
+
+    internal suspend fun syncSettingsSnapshotUpdate(
+        remoteSettings: UserSettingsSyncPayload,
+        settingsManager: UserSettingsSyncManager
+    ): Boolean {
+        val localSettings = settingsManager.exportCurrentSettings()
+        val (resolved, shouldPush) = SyncConflictResolver.mergeSettings(localSettings, remoteSettings)
+        if (!shouldPush && resolved != localSettings) {
+            settingsManager.applySettings(resolved)
+            onRemoteSettingsPulled?.invoke()
+            return true
+        }
+        return false
     }
 
     fun stopTimetableSync() {

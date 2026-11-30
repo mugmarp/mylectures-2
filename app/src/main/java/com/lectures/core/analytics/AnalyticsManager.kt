@@ -68,6 +68,10 @@ class AnalyticsManager(private val context: Context) {
                 featureCountsCache.clear()
                 _featureStats.value = emptyMap()
                 prefs.edit()
+                    .remove(KEY_INSTALL_ID)
+                    .remove(KEY_FIRST_LAUNCH)
+                    .remove(KEY_LAST_ACTIVE)
+                    .remove(KEY_LAUNCH_COUNT)
                     .remove(KEY_FEATURE_COUNTS)
                     .remove(KEY_ENROLLED_PROGRAMME)
                     .apply()
@@ -79,6 +83,9 @@ class AnalyticsManager(private val context: Context) {
     }
 
     fun getInstallId(): String {
+        if (!isTelemetryEnabled()) {
+            return ""
+        }
         return ensureInstallId()
     }
 
@@ -163,6 +170,7 @@ class AnalyticsManager(private val context: Context) {
         if (!isTelemetryEnabled()) return
         val store = firestore ?: return
         val installId = getInstallId().take(64)
+        if (installId.isBlank()) return
         val firstLaunch = prefs.getLong(KEY_FIRST_LAUNCH, System.currentTimeMillis())
         val launchCount = prefs.getInt(KEY_LAUNCH_COUNT, 1).coerceAtLeast(0)
         val features = _featureStats.value

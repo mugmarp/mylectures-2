@@ -100,7 +100,7 @@ class FeedbackManager(private val context: Context, private val etagStore: ETagS
                 category = category,
                 message = trimmed,
                 formattedDate = dateFormat.format(Date()),
-                appVersion = com.lectures.BuildConfig.VERSION_NAME.take(48),
+                appVersion = if (includeDiagnostics) com.lectures.BuildConfig.VERSION_NAME.take(48) else "Hidden",
                 androidRelease = if (includeDiagnostics) (Build.VERSION.RELEASE ?: "Unknown").take(32) else "Hidden",
                 deviceModel = if (includeDiagnostics) "${Build.MANUFACTURER} ${Build.MODEL}".take(128) else "Hidden",
                 enrolledProgramme = enrolledProg

@@ -150,7 +150,11 @@ class TimetableApplication : Application() {
                     if (inForeground) {
                         syncRepository.startTimetableSync(applicationScope)
                         if (user != null) {
-                            syncRepository.startAllSync(user.uid, applicationScope)
+                            syncRepository.startAllSync(
+                                userId = user.uid,
+                                scope = applicationScope,
+                                settingsManager = repository.userSettingsSyncManager
+                            )
                         } else {
                             syncRepository.stopUserSync()
                         }

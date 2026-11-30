@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -58,7 +59,7 @@ fun accentDisplayColors(isDark: Boolean): List<Color> =
  * Picks high-contrast foreground ink (`>= 4.5:1` WCAG AA) for any filled accent background.
  */
 fun contrastOnColor(background: Color): Color =
-    if (background.luminance() > 0.18f) Color(0xFF0B1120) else Color.White
+    if (background.luminance() > 0.21f) Color(0xFF0B1120) else Color.White
 
 private val AccentLightContainers = listOf(
     Color(0xFFE2EDFE) to Color(0xFF1D4ED8),
@@ -289,7 +290,7 @@ fun AppTheme(
             secondaryContainer = animatedPrimaryContainer,
             onSecondaryContainer = animatedOnPrimaryContainer,
             tertiary = animatedTertiary,
-            onTertiary = contrastOnColor(targetTertiary),
+            onTertiary = contrastOnColor(animatedTertiary),
             background = animSurfaceBase,
             onBackground = animTextPrimary,
             surface = animSurfaceCard,
@@ -320,7 +321,7 @@ fun AppTheme(
             secondaryContainer = animatedPrimaryContainer,
             onSecondaryContainer = animatedOnPrimaryContainer,
             tertiary = animatedTertiary,
-            onTertiary = contrastOnColor(targetTertiary),
+            onTertiary = contrastOnColor(animatedTertiary),
             background = animSurfaceBase,
             onBackground = animTextPrimary,
             surface = animSurfaceCard,
@@ -342,40 +343,69 @@ fun AppTheme(
         )
     }
 
-    val extendedColors = AppExtendedColors(
-        surfaceBase = animSurfaceBase,
-        surfaceCard = animSurfaceCard,
-        surfaceElevated = animSurfaceElevated,
-        surfaceSubtle = animSurfaceSubtle,
-        borderSubtle = animBorderSubtle,
-        borderStrong = animBorderStrong,
-        textPrimary = animTextPrimary,
-        textSecondary = animTextSecondary,
-        textMuted = animTextMuted,
-        successBg = animSuccessBg,
-        successBorder = animSuccessBorder,
-        successText = animSuccessText,
-        successIcon = animSuccessIcon,
-        warningBg = animWarningBg,
-        warningBorder = animWarningBorder,
-        warningText = animWarningText,
-        warningIcon = animWarningIcon,
-        dangerBg = animDangerBg,
-        dangerBorder = animDangerBorder,
-        dangerText = animDangerText,
-        dangerIcon = animDangerIcon,
-        infoBg = animInfoBg,
-        infoBorder = animInfoBorder,
-        infoText = animInfoText
-    )
+    val extendedColors = remember(
+        animSurfaceBase,
+        animSurfaceCard,
+        animSurfaceElevated,
+        animSurfaceSubtle,
+        animBorderSubtle,
+        animBorderStrong,
+        animTextPrimary,
+        animTextSecondary,
+        animTextMuted,
+        animSuccessBg,
+        animSuccessBorder,
+        animSuccessText,
+        animSuccessIcon,
+        animWarningBg,
+        animWarningBorder,
+        animWarningText,
+        animWarningIcon,
+        animDangerBg,
+        animDangerBorder,
+        animDangerText,
+        animDangerIcon,
+        animInfoBg,
+        animInfoBorder,
+        animInfoText
+    ) {
+        AppExtendedColors(
+            surfaceBase = animSurfaceBase,
+            surfaceCard = animSurfaceCard,
+            surfaceElevated = animSurfaceElevated,
+            surfaceSubtle = animSurfaceSubtle,
+            borderSubtle = animBorderSubtle,
+            borderStrong = animBorderStrong,
+            textPrimary = animTextPrimary,
+            textSecondary = animTextSecondary,
+            textMuted = animTextMuted,
+            successBg = animSuccessBg,
+            successBorder = animSuccessBorder,
+            successText = animSuccessText,
+            successIcon = animSuccessIcon,
+            warningBg = animWarningBg,
+            warningBorder = animWarningBorder,
+            warningText = animWarningText,
+            warningIcon = animWarningIcon,
+            dangerBg = animDangerBg,
+            dangerBorder = animDangerBorder,
+            dangerText = animDangerText,
+            dangerIcon = animDangerIcon,
+            infoBg = animInfoBg,
+            infoBorder = animInfoBorder,
+            infoText = animInfoText
+        )
+    }
 
-    val themeState = AppThemeState(
-        themeMode = themeMode,
-        isDark = isDark,
-        accentIndex = accentIndex,
-        onThemeModeChange = onThemeModeChange,
-        onAccentChange = onAccentChange
-    )
+    val themeState = remember(themeMode, isDark, safeAccentIndex, onThemeModeChange, onAccentChange) {
+        AppThemeState(
+            themeMode = themeMode,
+            isDark = isDark,
+            accentIndex = safeAccentIndex,
+            onThemeModeChange = onThemeModeChange,
+            onAccentChange = onAccentChange
+        )
+    }
 
     CompositionLocalProvider(
         LocalAppTheme provides themeState,

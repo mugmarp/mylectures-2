@@ -131,7 +131,7 @@ fun WelcomeScreen(
                         color = primaryBlue
                     )
                     Text(
-                        text = "Timetables are stored locally for fast offline access. Students are encouraged to consult official university online systems for examination and room allocation updates.",
+                        text = "Timetables sync with official releases when online and are cached locally on your device for fast offline access. Students are encouraged to consult official university online systems for examination and room allocation updates.",
                         fontSize = 12.sp,
                         color = textSecondary
                     )

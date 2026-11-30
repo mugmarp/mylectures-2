@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -85,6 +86,7 @@ internal fun NotificationSettingsView(
     onSelectClassLeadMinutes: (Int) -> Unit,
     onOpenCustomLeadDialog: () -> Unit,
     onSelectTaskLeadHours: (Int) -> Unit,
+    onToggleAlarmVibration: (Boolean) -> Unit = {},
     onToggleDailyDigest: (Boolean) -> Unit,
     onSendTestNotification: () -> Unit = {},
     onRearmAllAlarms: () -> Unit = {}
@@ -446,11 +448,71 @@ internal fun NotificationSettingsView(
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column {
+                val vibrationRowEnabled = uiState.notificationsEnabled
+                val vibrationRowAlpha = if (vibrationRowEnabled) 1f else 0.55f
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                        .desktopHoverable(enabled = vibrationRowEnabled, showHandCursor = vibrationRowEnabled)
+                        .desktopHandCursor(enabled = vibrationRowEnabled)
+                        .clickable(enabled = vibrationRowEnabled) {
+                            onToggleAlarmVibration(!uiState.alarmVibration)
+                        }
+                        .alpha(vibrationRowAlpha)
+                        .padding(18.dp)
+                        .testTag("settings_alarm_vibration_row"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Outlined.Vibration,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Alert Vibration",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Vibrate on class alarms, lecture reminders & task alerts",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = uiState.alarmVibration,
+                        onCheckedChange = onToggleAlarmVibration,
+                        enabled = vibrationRowEnabled,
+                        modifier = Modifier
+                            .desktopHandCursor(enabled = vibrationRowEnabled)
+                            .testTag("settings_alarm_vibration_switch")
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    color = ext.borderSubtle
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(0.dp))
                         .desktopHoverable()
                         .desktopHandCursor()
                         .clickable { NotificationPermissionHelper.openAppNotificationSettings(context) }

@@ -22,12 +22,88 @@ import com.lectures.core.alarm.TaskActionReceiver
 object NotificationHelper {
 
     const val CHANNEL_ACADEMIC_TASKS = "academic_task_reminders"
+    const val CHANNEL_ACADEMIC_TASKS_NO_VIBRATE = "academic_task_reminders_no_vibrate"
     const val CHANNEL_CLASSES = "class_reminders"
+    const val CHANNEL_CLASSES_NO_VIBRATE = "class_reminders_no_vibrate"
     const val CHANNEL_CLASS_ALARMS = "class_alarms"
+    const val CHANNEL_CLASS_ALARMS_NO_VIBRATE = "class_alarms_no_vibrate"
     const val CHANNEL_DAILY_DIGEST = "daily_class_digest"
     const val CHANNEL_TIMETABLE_UPDATES = "timetable_updates"
 
     private const val TAG = "NotificationHelper"
+
+    internal fun resolveAlertChannelId(context: Context, baseChannelId: String): String {
+        val vibrateEnabled = (context.applicationContext as? com.lectures.TimetableApplication)
+            ?.etagStore?.isAlarmVibrationEnabled()
+            ?: com.lectures.features.timetable.data.ETagStore(context).isAlarmVibrationEnabled()
+        if (vibrateEnabled) return baseChannelId
+
+        val noVibrateId = when (baseChannelId) {
+            CHANNEL_ACADEMIC_TASKS -> CHANNEL_ACADEMIC_TASKS_NO_VIBRATE
+            CHANNEL_CLASSES -> CHANNEL_CLASSES_NO_VIBRATE
+            CHANNEL_CLASS_ALARMS -> CHANNEL_CLASS_ALARMS_NO_VIBRATE
+            else -> return baseChannelId
+        }
+        ensureNoVibrateChannel(context, baseChannelId, noVibrateId)
+        return noVibrateId
+    }
+
+    private fun ensureNoVibrateChannel(context: Context, baseChannelId: String, noVibrateId: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(noVibrateId) != null) return
+
+        val channel = when (baseChannelId) {
+            CHANNEL_ACADEMIC_TASKS -> NotificationChannel(
+                noVibrateId,
+                "Academic Task Reminders (Silent Vibration)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Upcoming coursework deadlines without device vibration."
+                enableLights(true)
+                lightColor = Color.parseColor("#2563EB")
+                enableVibration(false)
+                vibrationPattern = null
+                setShowBadge(true)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            CHANNEL_CLASSES -> NotificationChannel(
+                noVibrateId,
+                "Upcoming Class Reminders (Silent Vibration)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Class reminders without device vibration."
+                enableLights(true)
+                lightColor = Color.parseColor("#10B981")
+                enableVibration(false)
+                vibrationPattern = null
+                setShowBadge(true)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            CHANNEL_CLASS_ALARMS -> NotificationChannel(
+                noVibrateId,
+                "Class Alerts & Alarms (Silent Vibration)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Urgent class alerts without device vibration."
+                enableLights(true)
+                lightColor = Color.parseColor("#EF4444")
+                enableVibration(false)
+                vibrationPattern = null
+                val alarmAttrs = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val alarmSound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                    ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                setSound(alarmSound, alarmAttrs)
+                setShowBadge(true)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            else -> return
+        }
+        nm.createNotificationChannel(channel)
+    }
 
     private fun postNotificationIfPermitted(
         context: Context,
@@ -238,7 +314,8 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ACADEMIC_TASKS)
+        val channelId = resolveAlertChannelId(context, CHANNEL_ACADEMIC_TASKS)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setContentTitle(notificationTitle)
             .setContentText(notificationSnippet)
@@ -334,7 +411,8 @@ object NotificationHelper {
         val lecturerDetails = if (lecturer.isNotBlank()) "\nLecturer: $lecturer" else ""
         val detailedText = "$headerSubject\n$subtitle$lecturerDetails"
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_CLASSES)
+        val channelId = resolveAlertChannelId(context, CHANNEL_CLASSES)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setContentTitle(title)
             .setContentText(subtitle)
@@ -455,7 +533,8 @@ object NotificationHelper {
         val lecturerText = if (lecturer.isNotBlank()) "\nLecturer: $lecturer" else ""
         val detailedText = "$headerSubject\n$startsAtText\n$venueText$lecturerText".trimEnd()
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_CLASS_ALARMS)
+        val channelId = resolveAlertChannelId(context, CHANNEL_CLASS_ALARMS)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setContentTitle(title)
             .setContentText("$headerSubject • $startsAtText")

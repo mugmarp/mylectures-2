@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -199,13 +200,15 @@ internal fun DataAndBackupSettingsView(
                         val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                         onExportBackup("lectures_backup_$stamp.json")
                     }
+                    val exportEnabled = !uiState.isBackingUpUserData && !uiState.isResetting
                     val exportModifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .desktopHoverable()
-                        .desktopHandCursor()
-                        .clickable(onClick = exportAction)
+                        .desktopHoverable(enabled = exportEnabled, showHandCursor = exportEnabled)
+                        .desktopHandCursor(enabled = exportEnabled)
+                        .clickable(enabled = exportEnabled, onClick = exportAction)
+                        .alpha(if (exportEnabled) 1f else 0.55f)
                         .testTag("settings_export_backup_row")
                         .padding(vertical = 6.dp, horizontal = 4.dp)
 
@@ -285,13 +288,15 @@ internal fun DataAndBackupSettingsView(
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val stackImport = maxWidth < 260.dp || (isTightFont && maxWidth < 340.dp)
+                    val importEnabled = !uiState.isBackingUpUserData && !uiState.isResetting
                     val importModifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .desktopHoverable()
-                        .desktopHandCursor()
-                        .clickable(onClick = onImportBackup)
+                        .desktopHoverable(enabled = importEnabled, showHandCursor = importEnabled)
+                        .desktopHandCursor(enabled = importEnabled)
+                        .clickable(enabled = importEnabled, onClick = onImportBackup)
+                        .alpha(if (importEnabled) 1f else 0.6f)
                         .testTag("settings_import_backup_row")
                         .padding(vertical = 6.dp, horizontal = 4.dp)
 
@@ -302,12 +307,20 @@ internal fun DataAndBackupSettingsView(
                                 .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Outlined.Upload,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            if (uiState.isBackingUpUserData) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Outlined.Upload,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                     val importText: @Composable (Modifier) -> Unit = { textMod ->
@@ -319,7 +332,11 @@ internal fun DataAndBackupSettingsView(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                "Restore exported notes, coursework & custom events",
+                                if (uiState.isBackingUpUserData) {
+                                    "Backup or restore operation in progress..."
+                                } else {
+                                    "Restore exported notes, coursework & custom events"
+                                },
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -327,7 +344,7 @@ internal fun DataAndBackupSettingsView(
                     }
                     val importPill: @Composable () -> Unit = {
                         SettingsStatusPill(
-                            text = "Restore",
+                            text = if (uiState.isBackingUpUserData) "Working..." else "Restore",
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -378,11 +395,14 @@ internal fun DataAndBackupSettingsView(
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                val dangerRowsEnabled = !uiState.isResetting && !uiState.isBackingUpUserData
                 DangerResetRow(
                     icon = Icons.Outlined.DeleteOutline,
                     title = "Reset All Lecture Notes",
                     subtitle = "Permanently delete saved notes and attachments",
                     isTightFont = isTightFont,
+                    enabled = dangerRowsEnabled,
+                    isResetting = uiState.isResetting,
                     testTag = "settings_reset_notes_row",
                     onClick = onRequestResetNotes
                 )
@@ -397,6 +417,8 @@ internal fun DataAndBackupSettingsView(
                     title = "Reset Academic Tasks & Alarms",
                     subtitle = "Cancel all scheduled alarms and clear coursework",
                     isTightFont = isTightFont,
+                    enabled = dangerRowsEnabled,
+                    isResetting = uiState.isResetting,
                     testTag = "settings_reset_tasks_row",
                     onClick = onRequestResetTasks
                 )
@@ -411,6 +433,8 @@ internal fun DataAndBackupSettingsView(
                     title = "Reset Personal Activities & Events",
                     subtitle = "Cancel activity alarms and clear custom timetable events",
                     isTightFont = isTightFont,
+                    enabled = dangerRowsEnabled,
+                    isResetting = uiState.isResetting,
                     testTag = "settings_reset_events_row",
                     onClick = onRequestResetEvents
                 )
@@ -427,6 +451,8 @@ private fun DangerResetRow(
     title: String,
     subtitle: String,
     isTightFont: Boolean,
+    enabled: Boolean = true,
+    isResetting: Boolean = false,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -436,14 +462,15 @@ private fun DangerResetRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
-            .desktopHoverable()
-            .desktopHandCursor()
-            .clickable(onClick = onClick)
+            .desktopHoverable(enabled = enabled, showHandCursor = enabled)
+            .desktopHandCursor(enabled = enabled)
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.55f)
             .testTag(testTag)
             .padding(vertical = 8.dp, horizontal = 6.dp)
         val resetPill: @Composable () -> Unit = {
             SettingsStatusPill(
-                text = "Reset",
+                text = if (isResetting) "Resetting..." else "Reset",
                 containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                 contentColor = MaterialTheme.colorScheme.error
             )

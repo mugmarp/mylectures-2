@@ -272,6 +272,7 @@ fun SettingsScreen(
     if (showFeedbackModal) {
         AnonymousFeedbackSheet(
             feedbackManager = feedbackMgr,
+            defaultIncludeDiagnostics = uiState.telemetryEnabled,
             onDismiss = { showFeedbackModal = false }
         )
     }
@@ -497,6 +498,7 @@ fun SettingsScreen(
                                         onSelectClassLeadMinutes = { viewModel.setClassAlarmLeadMinutes(it) },
                                         onOpenCustomLeadDialog = openCustomLeadDialog,
                                         onSelectTaskLeadHours = { viewModel.setTaskReminderLeadHours(it) },
+                                        onToggleAlarmVibration = { viewModel.setAlarmVibration(it) },
                                         onToggleDailyDigest = { viewModel.setDailyDigestEnabled(it) },
                                         onSendTestNotification = { viewModel.sendTestNotification(context) },
                                         onRearmAllAlarms = { viewModel.rescheduleAllAlarms() },
@@ -586,6 +588,7 @@ fun SettingsScreen(
                                 onSelectClassLeadMinutes = { viewModel.setClassAlarmLeadMinutes(it) },
                                 onOpenCustomLeadDialog = openCustomLeadDialog,
                                 onSelectTaskLeadHours = { viewModel.setTaskReminderLeadHours(it) },
+                                onToggleAlarmVibration = { viewModel.setAlarmVibration(it) },
                                 onToggleDailyDigest = { viewModel.setDailyDigestEnabled(it) },
                                 onSendTestNotification = { viewModel.sendTestNotification(context) },
                                 onRearmAllAlarms = { viewModel.rescheduleAllAlarms() },
@@ -646,6 +649,7 @@ private fun SettingsCategoryPaneContent(
     onSelectClassLeadMinutes: (Int) -> Unit,
     onOpenCustomLeadDialog: () -> Unit,
     onSelectTaskLeadHours: (Int) -> Unit,
+    onToggleAlarmVibration: (Boolean) -> Unit = {},
     onToggleDailyDigest: (Boolean) -> Unit,
     onSendTestNotification: () -> Unit,
     onRearmAllAlarms: () -> Unit,
@@ -725,6 +729,7 @@ private fun SettingsCategoryPaneContent(
                     onSelectClassLeadMinutes = onSelectClassLeadMinutes,
                     onOpenCustomLeadDialog = onOpenCustomLeadDialog,
                     onSelectTaskLeadHours = onSelectTaskLeadHours,
+                    onToggleAlarmVibration = onToggleAlarmVibration,
                     onToggleDailyDigest = onToggleDailyDigest,
                     onSendTestNotification = onSendTestNotification,
                     onRearmAllAlarms = onRearmAllAlarms

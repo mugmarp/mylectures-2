@@ -76,6 +76,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AnonymousFeedbackSheet(
     feedbackManager: FeedbackManager,
+    defaultIncludeDiagnostics: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -84,7 +85,7 @@ fun AnonymousFeedbackSheet(
 
     var selectedCategory by remember { mutableStateOf(FeedbackCategory.BUG_REPORT) }
     var messageText by remember { mutableStateOf("") }
-    var includeDiagnostics by remember { mutableStateOf(true) }
+    var includeDiagnostics by remember(defaultIncludeDiagnostics) { mutableStateOf(defaultIncludeDiagnostics) }
     var isSubmitting by remember { mutableStateOf(false) }
     var isSubmittedSuccess by remember { mutableStateOf(false) }
 
@@ -330,12 +331,14 @@ fun AnonymousFeedbackSheet(
                         .clip(RoundedCornerShape(8.dp))
                         .desktopHandCursor()
                         .clickable { includeDiagnostics = !includeDiagnostics }
+                        .testTag("feedback_include_diagnostics_row")
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = includeDiagnostics,
                         onCheckedChange = { includeDiagnostics = it },
+                        modifier = Modifier.testTag("feedback_include_diagnostics_checkbox"),
                         colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                     )
                     Spacer(modifier = Modifier.width(4.dp))

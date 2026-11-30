@@ -58,9 +58,9 @@ object NotificationPermissionHelper {
             return emptyList()
         }
         val channels = buildList {
-            add(NotificationHelper.CHANNEL_CLASS_ALARMS)
-            add(NotificationHelper.CHANNEL_CLASSES)
-            add(NotificationHelper.CHANNEL_ACADEMIC_TASKS)
+            add(NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_CLASS_ALARMS))
+            add(NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_CLASSES))
+            add(NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS))
             if (includeDailyDigest) {
                 add(NotificationHelper.CHANNEL_DAILY_DIGEST)
             }

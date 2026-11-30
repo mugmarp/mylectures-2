@@ -9,11 +9,15 @@ import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 enum class ResetSyncStatus {
     LOCAL_ONLY,
@@ -31,10 +35,27 @@ class TimetableRepository(
     val userSettingsSyncManager: com.lectures.core.sync.UserSettingsSyncManager = com.lectures.core.sync.UserSettingsSyncManager(etagStore, onboardingDataStore),
     private val currentUserIdProvider: () -> String? = {
         runCatching { com.lectures.core.auth.AuthRepository.getInstance().currentUser.value?.uid }.getOrNull()
-    }
+    },
+    private val settingsAutoPushScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     suspend fun performFullUserSync(userId: String): com.lectures.core.sync.SyncMergeStats? {
         return syncRepository?.performFullUserSync(userId, userSettingsSyncManager)
+    }
+
+    suspend fun pushCurrentSettingsIfSignedIn(): Result<Unit>? {
+        val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return null
+        val sync = syncRepository ?: return null
+        val payload = userSettingsSyncManager.exportCurrentSettings()
+        return sync.pushSettingsToCloud(payload, uid)
+    }
+
+    private fun scheduleSettingsAutoPush() {
+        val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return
+        if (syncRepository == null) return
+        settingsAutoPushScope.launch {
+            val payload = userSettingsSyncManager.exportCurrentSettings()
+            syncRepository.pushSettingsToCloud(payload, uid)
+        }
     }
 
     private data class ScheduleQueryParams(
@@ -224,43 +245,53 @@ class TimetableRepository(
 
     suspend fun setAcademicSession(year: String, semester: String) {
         etagStore.setAcademicSession(year, semester)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setProgrammePref(programme: String) {
         etagStore.setProgrammePref(programme)
         onboardingDataStore?.setProgramme(programme)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setThemeMode(mode: String) {
         etagStore.setThemeMode(mode)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setThemeDark(dark: Boolean) {
         etagStore.setThemeDark(dark)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setThemeAccent(accent: Int) {
         etagStore.setThemeAccent(accent)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         etagStore.setNotificationsEnabled(enabled)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setClassAlarmLeadMinutes(minutes: Int) {
         etagStore.setClassAlarmLeadMinutes(minutes)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setTaskReminderLeadHours(hours: Int) {
         etagStore.setTaskReminderLeadHours(hours)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setAlarmVibration(vibrate: Boolean) {
         etagStore.setAlarmVibration(vibrate)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setDailyDigestEnabled(enabled: Boolean) {
         etagStore.setDailyDigestEnabled(enabled)
+        scheduleSettingsAutoPush()
     }
 
     suspend fun setLastSyncTime(timeStr: String) {

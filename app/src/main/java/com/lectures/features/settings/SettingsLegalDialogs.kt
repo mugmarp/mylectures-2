@@ -93,7 +93,7 @@ internal fun DisclaimerDialog(onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Timetable data is maintained offline and locally on your device. Students should verify critical announcements and examinations with their respective departments.",
+                    text = "Timetable data syncs with official timetable releases when online and is cached locally on your device for offline access. Students should verify critical announcements and examinations with their respective departments.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
