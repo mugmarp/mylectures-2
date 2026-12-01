@@ -328,7 +328,10 @@ fun VacantRoomsScreen(
                                 text = "Vacant Room Finder",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp,
-                                color = textPrimary
+                                color = textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
@@ -340,7 +343,9 @@ fun VacantRoomsScreen(
                                     text = "${vacancyStatuses.size} rooms",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = ext.successText
+                                    color = ext.successText,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -373,7 +378,10 @@ fun VacantRoomsScreen(
                                     text = if (isLiveNow) "Live Now · $queryDay $queryTime" else "$queryDay · $queryTime",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isLiveNow) ext.successText else accentColor
+                                    color = if (isLiveNow) ext.successText else accentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Icon(

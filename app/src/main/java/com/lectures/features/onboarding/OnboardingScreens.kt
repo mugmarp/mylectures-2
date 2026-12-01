@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.ui.MotionSpec
@@ -173,7 +174,8 @@ fun FacultyCard(faculty: Faculty, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .desktopHandCursor()
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .testTag("onboarding_faculty_${faculty.id}"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -190,7 +192,9 @@ fun FacultyCard(faculty: Faculty, onClick: () -> Unit) {
                     text = faculty.name,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -283,7 +287,8 @@ fun ProgrammeSelectionScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .desktopHandCursor()
-                        .clickable { onSelectProgramme(programme) },
+                        .clickable { onSelectProgramme(programme) }
+                        .testTag("onboarding_programme_${programme.code}"),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -307,7 +312,8 @@ fun ProgrammeSelectionScreen(
                                 text = programme.name,
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Icon(
@@ -438,7 +444,8 @@ fun ClassGroupSelectionScreen(
                             .fillMaxWidth()
                             .widthIn(max = 500.dp)
                             .height(54.dp)
-                            .desktopHandCursor(),
+                            .desktopHandCursor()
+                            .testTag("onboarding_continue_button"),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -508,11 +515,26 @@ fun ClassGroupSelectionScreen(
                     animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
                     label = "group_check_bg"
                 )
+                val titleColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
+                    label = "group_card_title_color"
+                )
+                val subtitleColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
+                    label = "group_card_subtitle_color"
+                )
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
+                        .desktopHandCursor()
                         .clickable {
                             if (selectedGroup == group) {
                                 onConfirm(group)
@@ -520,7 +542,8 @@ fun ClassGroupSelectionScreen(
                                 selectedGroup = group
                             }
                         }
-                        .border(cardBorderWidth, cardBorderColor, RoundedCornerShape(16.dp)),
+                        .border(cardBorderWidth, cardBorderColor, RoundedCornerShape(16.dp))
+                        .testTag("onboarding_group_${group.replace(" ", "_")}"),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = cardContainerColor),
                     elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 1.dp)
@@ -537,7 +560,7 @@ fun ClassGroupSelectionScreen(
                                 text = group,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = titleColor
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             val subtitle = when {
@@ -548,7 +571,7 @@ fun ClassGroupSelectionScreen(
                             Text(
                                 text = subtitle,
                                 fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = subtitleColor
                             )
                         }
                         Box(

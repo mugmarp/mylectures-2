@@ -74,7 +74,8 @@ fun AcademicProfileSheet(
 
     val effectiveAcademicYear = academicYear.ifBlank { dbMetadata?.academicYear ?: savedYear }
     val effectiveSemester = semester.ifBlank { dbMetadata?.semester ?: savedSem }
-    val academicWeek = remember { com.lectures.core.util.TimeUtil.currentAcademicWeek() }
+    val clockPulse = com.lectures.core.util.rememberLiveClockPulse()
+    val academicWeek = remember(clockPulse) { com.lectures.core.util.TimeUtil.currentAcademicWeek() }
 
     val versionLabel = dbMetadata?.versionLabel ?: currentTimetableVersion
     val versionStatus = dbMetadata?.status ?: currentTimetableStatus

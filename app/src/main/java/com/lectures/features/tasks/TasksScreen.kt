@@ -87,6 +87,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -298,6 +299,8 @@ fun TasksScreen(
         }
     }
 
+    val hasOverlayOpen = showAddDialog || editingTaskId != null || taskToDelete != null || showProfileSheet
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = bg,
@@ -305,12 +308,19 @@ fun TasksScreen(
             if (event.type == KeyEventType.KeyDown) {
                 val modPressed = event.isCtrlPressed || event.isMetaPressed
                 when {
-                    modPressed && event.key == Key.N -> {
+                    event.key == Key.Escape && hasOverlayOpen -> {
+                        showAddDialog = false
+                        editingTaskId = null
+                        deleteTaskId = null
+                        showProfileSheet = false
+                        true
+                    }
+                    !hasOverlayOpen && modPressed && event.key == Key.N -> {
                         editingTaskId = null
                         showAddDialog = true
                         true
                     }
-                    modPressed && event.key == Key.F -> {
+                    !hasOverlayOpen && modPressed && event.key == Key.F -> {
                         try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
                         true
                     }
@@ -364,7 +374,10 @@ fun TasksScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         if (onBack != null) {
                             IconButton(
                                 onClick = onBack,
@@ -388,11 +401,24 @@ fun TasksScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                         }
 
-                        Column {
-                            Text("Tasks & Deadlines", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Tasks & Deadlines",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Spacer(modifier = Modifier.height(2.dp))
                             val pendingCount = assignments.count { !it.completed }
-                            Text("$pendingCount pending task${if (pendingCount == 1) "" else "s"}", fontSize = 12.sp, color = textSecondary)
+                            Text(
+                                "$pendingCount pending task${if (pendingCount == 1) "" else "s"}",
+                                fontSize = 12.sp,
+                                color = textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 

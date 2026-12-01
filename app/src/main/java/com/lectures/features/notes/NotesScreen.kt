@@ -243,30 +243,36 @@ fun NotesScreen(
                 }
             )
         } else {
-            Scaffold(
+        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet
+        Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier.onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {
                 val cmd = event.isCtrlPressed || event.isMetaPressed
                 when {
-                    cmd && event.key == Key.N -> {
+                    event.key == Key.Escape && hasOverlayOpen -> {
+                        deleteNoteKey = null
+                        showProfileSheet = false
+                        true
+                    }
+                    !hasOverlayOpen && cmd && event.key == Key.N -> {
                         startCreateNote()
                         true
                     }
-                    cmd && event.key == Key.F -> {
+                    !hasOverlayOpen && cmd && event.key == Key.F -> {
                         try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
                         true
                     }
-                    cmd && event.key == Key.E && activePreviewNote != null -> {
+                    !hasOverlayOpen && cmd && event.key == Key.E && activePreviewNote != null -> {
                         openNoteInEditor(activePreviewNote, NoteEditorTab.SPLIT)
                         true
                     }
-                    event.key == Key.Escape && uiState.searchQuery.isNotEmpty() -> {
+                    !hasOverlayOpen && event.key == Key.Escape && uiState.searchQuery.isNotEmpty() -> {
                         viewModel.onSearchQueryChanged("")
                         focusManager.clearFocus()
                         true
                     }
-                    event.key == Key.Escape && activePreviewNote != null -> {
+                    !hasOverlayOpen && event.key == Key.Escape && activePreviewNote != null -> {
                         desktopPreviewKey = null
                         desktopPreviewDismissed = true
                         true
@@ -609,20 +615,8 @@ fun NotesScreen(
                                     courseCode = courseCode,
                                     isDark = isDark,
                                     modifier = Modifier.animateItem(),
-                                    onOpen = {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        editingNoteKey = note.naturalKey
-                                        editingInitialTab = if (note.content.isNotBlank()) NoteEditorTab.PREVIEW else NoteEditorTab.WRITE
-                                        isEditing = true
-                                    },
-                                    onEdit = {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        editingNoteKey = note.naturalKey
-                                        editingInitialTab = NoteEditorTab.WRITE
-                                        isEditing = true
-                                    },
+                                    onOpen = { openNoteInEditor(note, null) },
+                                    onEdit = { openNoteInEditor(note, NoteEditorTab.WRITE) },
                                     onTogglePin = { viewModel.togglePin(note.naturalKey) },
                                     onDelete = { deleteNoteKey = note.naturalKey }
                                 )
@@ -653,20 +647,8 @@ fun NotesScreen(
                                 courseCode = courseCode,
                                 isDark = isDark,
                                 modifier = Modifier.animateItem(),
-                                onOpen = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    editingNoteKey = note.naturalKey
-                                    editingInitialTab = if (note.content.isNotBlank()) NoteEditorTab.PREVIEW else NoteEditorTab.WRITE
-                                    isEditing = true
-                                },
-                                onEdit = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    editingNoteKey = note.naturalKey
-                                    editingInitialTab = NoteEditorTab.WRITE
-                                    isEditing = true
-                                },
+                                onOpen = { openNoteInEditor(note, null) },
+                                onEdit = { openNoteInEditor(note, NoteEditorTab.WRITE) },
                                 onTogglePin = { viewModel.togglePin(note.naturalKey) },
                                 onDelete = { deleteNoteKey = note.naturalKey }
                             )

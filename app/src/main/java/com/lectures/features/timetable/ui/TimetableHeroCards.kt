@@ -245,14 +245,15 @@ fun NextUpHeroCard(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text("Lecturer", fontSize = 10.sp, color = Color.White.copy(0.7f))
                                 Text(
                                     text = session.lecturer!!,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

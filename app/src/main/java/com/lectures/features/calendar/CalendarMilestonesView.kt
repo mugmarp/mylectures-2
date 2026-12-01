@@ -12,11 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
+import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
 import com.lectures.ui.rememberPrefersReducedMotion
 import java.util.Locale
@@ -31,6 +34,7 @@ internal fun AcademicMilestoneCard(
     onClick: () -> Unit
 ) {
     val reducedMotion = rememberPrefersReducedMotion()
+    val ext = LocalExtendedColors.current
     val containerColor by animateColorAsState(
         targetValue = when {
             isLiveNow -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -44,7 +48,9 @@ internal fun AcademicMilestoneCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(outerPadding)
+            .clip(RoundedCornerShape(16.dp))
             .desktopHoverable()
+            .desktopHandCursor()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
@@ -90,13 +96,13 @@ internal fun AcademicMilestoneCard(
                 if (isLiveNow) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF10B981).copy(alpha = 0.15f)
+                        color = ext.successBg
                     ) {
                         Text(
                             text = "Ongoing Now",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF10B981),
+                            color = ext.successText,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }

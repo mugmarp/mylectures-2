@@ -48,7 +48,6 @@ fun WelcomeScreen(
     val ext = LocalExtendedColors.current
     val windowInfo = rememberLecturesWindow()
 
-    var termsAcknowledged by remember { mutableStateOf(false) }
     var showDisclaimerDialog by remember { mutableStateOf(false) }
     var showTermsDialog by remember { mutableStateOf(false) }
 
@@ -241,7 +240,7 @@ fun WelcomeScreen(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    Text("I accept the Terms of Service & Disclaimer.")
+                    Text("I Understand")
                 }
             }
         )
@@ -453,7 +452,8 @@ fun WelcomeScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .desktopHandCursor()
                                 .clickable { showDisclaimerDialog = true }
-                                .padding(horizontal = 8.dp),
+                                .padding(horizontal = 8.dp)
+                                .testTag("welcome_disclaimer_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -470,7 +470,8 @@ fun WelcomeScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .desktopHandCursor()
                                 .clickable { showTermsDialog = true }
-                                .padding(horizontal = 8.dp),
+                                .padding(horizontal = 8.dp)
+                                .testTag("welcome_terms_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -587,21 +588,28 @@ fun WelcomeScreen(
                 }
             }
         } else {
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 680.dp)
                     .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = if (windowInfo.isShort) Arrangement.spacedBy(16.dp) else Arrangement.SpaceBetween
+                    .navigationBarsPadding(),
+                contentAlignment = Alignment.TopCenter
             ) {
-                heroHeader(Alignment.CenterHorizontally)
-                bentoShowcase()
-                disclaimerNoticeCard()
-                ctaSection(Alignment.CenterHorizontally)
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = if (windowInfo.isShort) Arrangement.spacedBy(16.dp) else Arrangement.SpaceBetween
+                ) {
+                    heroHeader(Alignment.CenterHorizontally)
+                    bentoShowcase()
+                    disclaimerNoticeCard()
+                    ctaSection(Alignment.CenterHorizontally)
+                }
             }
         }
     }

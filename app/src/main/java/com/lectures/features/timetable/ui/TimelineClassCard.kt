@@ -191,7 +191,6 @@ fun TimelineClassCard(
             val hasStartsIn = session.startsInText != null
 
             if (hasVenue || hasLecturer || hasStartsIn) {
-                Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -292,7 +291,8 @@ fun TimelineClassCard(
                             fontSize = 11.sp,
                             color = textSecondary,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Icon(

@@ -87,18 +87,21 @@ fun TimetableTopAppBar(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "Timetable",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
-                            color = textPrimary
+                            color = textPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         if (program.isNotBlank()) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
+                                    .weight(1f, fill = false)
                                     .background(accentColor.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
@@ -565,7 +568,10 @@ fun OfflineArchiveCard(
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, borderSubtle),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .desktopHandCursor()
             ) {
                 Text("View", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }

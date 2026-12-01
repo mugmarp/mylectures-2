@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -315,22 +316,34 @@ fun TimetableScreen(
         BackHandler(enabled = true) { onResetToEnrolled() }
     }
 
+    val hasOverlayOpen = detailLectureKey != null ||
+        alarmLectureKey != null ||
+        showQuickAddSheet ||
+        showAcademicProfileSheet ||
+        detailActivityId != null ||
+        editingActivityId != null
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = ext.surfaceBase,
         modifier = Modifier.onKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {
+                val cmdOrCtrl = event.isCtrlPressed || event.isMetaPressed
                 when {
-                    event.isCtrlPressed && event.key == Key.N -> {
+                    event.key == Key.Escape && hasOverlayOpen -> {
+                        editingActivityId = null
+                        detailActivityId = null
+                        detailLectureKey = null
+                        alarmLectureKey = null
+                        showQuickAddSheet = false
+                        showAcademicProfileSheet = false
+                        true
+                    }
+                    !hasOverlayOpen && cmdOrCtrl && event.key == Key.N -> {
                         showQuickAddSheet = true
                         true
                     }
-                    event.key == Key.Escape && (detailLectureKey != null || detailActivityId != null) -> {
-                        detailLectureKey = null
-                        detailActivityId = null
-                        true
-                    }
-                    event.key == Key.DirectionLeft -> {
+                    !hasOverlayOpen && event.key == Key.DirectionLeft -> {
                         val idx = daysList.indexOfFirst { it.equals(selectedDay, ignoreCase = true) }
                         if (idx != -1) {
                             val prev = if (idx - 1 < 0) daysList.lastIndex else idx - 1
@@ -338,7 +351,7 @@ fun TimetableScreen(
                             true
                         } else false
                     }
-                    event.key == Key.DirectionRight -> {
+                    !hasOverlayOpen && event.key == Key.DirectionRight -> {
                         val idx = daysList.indexOfFirst { it.equals(selectedDay, ignoreCase = true) }
                         if (idx != -1) {
                             onDaySelected(daysList[(idx + 1) % daysList.size])

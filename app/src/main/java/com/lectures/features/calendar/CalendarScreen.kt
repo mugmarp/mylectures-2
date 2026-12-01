@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -109,6 +111,11 @@ fun CalendarScreen(
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             viewModel.clearUserMessage()
         }
+    }
+
+    val clockPulse = com.lectures.core.util.rememberLiveClockPulse()
+    LaunchedEffect(clockPulse) {
+        viewModel.refreshTodayIfNeeded()
     }
 
     var showAddActivitySheet by rememberSaveable { mutableStateOf(false) }
@@ -293,7 +300,10 @@ fun CalendarScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         if (onBack != null) {
                             IconButton(
                                 onClick = onBack,
@@ -323,19 +333,23 @@ fun CalendarScreen(
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "Academic Calendar",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "${uiState.academicContext.semesterLabel} • ${uiState.academicContext.weekLabel}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -344,22 +358,45 @@ fun CalendarScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AssistChip(
-                            onClick = {
-                                viewModel.setTabMode(CalendarTabMode.MONTH_PLANNER)
-                                viewModel.selectToday()
-                            },
-                            label = { Text("Today", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Today,
-                                    contentDescription = "Jump to Today",
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.desktopHandCursor()
-                        )
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .desktopHandCursor()
+                                .clickable {
+                                    viewModel.setTabMode(CalendarTabMode.MONTH_PLANNER)
+                                    viewModel.selectToday()
+                                }
+                                .testTag("calendar_today_chip"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Today,
+                                        contentDescription = "Jump to Today",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        "Today",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
 
                         IconButton(
                             onClick = { showProfileSheet = true },
@@ -602,7 +639,7 @@ fun CalendarScreen(
                     }
 
                     items(uiState.milestones, key = { it.id }) { milestone ->
-                        val isLiveNow = remember(milestone) { milestone.isLiveNow() }
+                        val isLiveNow = remember(milestone, clockPulse) { milestone.isLiveNow() }
                         val isSelectedDate = milestone.contains(
                             uiState.currentYear,
                             uiState.currentMonth,
@@ -668,7 +705,7 @@ fun CalendarScreen(
                         }
 
                         items(uiState.milestones, key = { it.id }) { milestone ->
-                            val isLiveNow = remember(milestone) { milestone.isLiveNow() }
+                            val isLiveNow = remember(milestone, clockPulse) { milestone.isLiveNow() }
                             val isSelectedDate = milestone.contains(
                                 uiState.currentYear,
                                 uiState.currentMonth,
@@ -863,7 +900,14 @@ private fun CalendarModeSwitchRow(
         FilterChip(
             selected = activeTabMode == CalendarTabMode.MONTH_PLANNER,
             onClick = { onSelectTabMode(CalendarTabMode.MONTH_PLANNER) },
-            label = { Text("Month Planner", fontWeight = FontWeight.SemiBold) },
+            label = {
+                Text(
+                    "Month Planner",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             leadingIcon = {
                 Icon(
                     Icons.Default.CalendarMonth,
@@ -878,13 +922,21 @@ private fun CalendarModeSwitchRow(
             ),
             modifier = Modifier
                 .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
                 .desktopHandCursor()
         )
 
         FilterChip(
             selected = activeTabMode == CalendarTabMode.SEMESTER_MILESTONES,
             onClick = { onSelectTabMode(CalendarTabMode.SEMESTER_MILESTONES) },
-            label = { Text("Semester Milestones", fontWeight = FontWeight.SemiBold) },
+            label = {
+                Text(
+                    "Semester Milestones",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             leadingIcon = {
                 Icon(
                     Icons.AutoMirrored.Filled.FormatListBulleted,
@@ -899,6 +951,7 @@ private fun CalendarModeSwitchRow(
             ),
             modifier = Modifier
                 .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
                 .desktopHandCursor()
         )
     }

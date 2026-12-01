@@ -424,6 +424,21 @@ class CalendarViewModel(
         recalculateMonth(selectedDay = now.get(Calendar.DAY_OF_MONTH))
     }
 
+    fun refreshTodayIfNeeded() {
+        val realNow = Calendar.getInstance()
+        val expectedTodayDay = if (
+            realNow.get(Calendar.YEAR) == _uiState.value.currentYear &&
+            realNow.get(Calendar.MONTH) == _uiState.value.currentMonth
+        ) {
+            realNow.get(Calendar.DAY_OF_MONTH)
+        } else {
+            null
+        }
+        if (expectedTodayDay != _uiState.value.todayDay) {
+            _uiState.value = _uiState.value.copy(todayDay = expectedTodayDay)
+        }
+    }
+
     fun saveNote(entry: TimetableEntry, noteText: String, reminderMinutes: Int?) {
         viewModelScope.launch {
             val hadAlarmBefore = _uiState.value.notes[entry.naturalKey]?.alarmMinutes != null
