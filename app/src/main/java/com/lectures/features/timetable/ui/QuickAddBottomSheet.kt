@@ -88,6 +88,7 @@ fun QuickAddBottomSheet(
     var activityCustomMinutesText by remember { mutableStateOf("") }
     var activityNotes by remember { mutableStateOf("") }
     var activityHasError by remember { mutableStateOf(false) }
+    var activityTimeError by remember { mutableStateOf(false) }
 
     // Task state
     var taskTitle by remember { mutableStateOf("") }
@@ -119,14 +120,18 @@ fun QuickAddBottomSheet(
     val submitCurrentMode: () -> Unit = {
         when (currentMode) {
             QuickAddMode.ACTIVITY -> {
-                if (activityTitle.isBlank()) {
-                    activityHasError = true
+                val cleanStart = activityStartTime.trim()
+                val cleanEnd = activityEndTime.trim()
+                val isTimeValid = TimeUtil.toMinutes(cleanEnd) > TimeUtil.toMinutes(cleanStart)
+                if (activityTitle.isBlank() || !isTimeValid) {
+                    if (activityTitle.isBlank()) activityHasError = true
+                    if (!isTimeValid) activityTimeError = true
                 } else {
                     val newEvent = CustomEvent(
                         title = activityTitle.trim(),
                         dayOfWeek = activityDay,
-                        startTime = activityStartTime.trim(),
-                        endTime = activityEndTime.trim(),
+                        startTime = cleanStart,
+                        endTime = cleanEnd,
                         location = activityLocation.trim(),
                         notes = activityNotes.trim(),
                         category = selectedActivityCategory.name,
@@ -143,11 +148,16 @@ fun QuickAddBottomSheet(
                 if (taskTitle.isBlank()) {
                     taskHasError = true
                 } else {
+                    val trimmedTitle = taskTitle.trim()
                     val effectiveCourse = taskCourseCode.ifBlank { "GEN100" }
-                    val fullTitle = if (selectedTaskCategory != TaskCategory.GENERAL && !taskTitle.startsWith(selectedTaskCategory.displayName)) {
-                        "[${selectedTaskCategory.displayName}] ${taskTitle.trim()}"
+                    val expectedPrefix = "[${selectedTaskCategory.displayName}]"
+                    val fullTitle = if (
+                        selectedTaskCategory != TaskCategory.GENERAL &&
+                        !trimmedTitle.startsWith(expectedPrefix, ignoreCase = true)
+                    ) {
+                        "$expectedPrefix $trimmedTitle"
                     } else {
-                        taskTitle.trim()
+                        trimmedTitle
                     }
                     focusManager.clearFocus()
                     keyboardController?.hide()
@@ -255,6 +265,7 @@ fun QuickAddBottomSheet(
                                     activityHasError = false
                                 },
                                 activityHasError = activityHasError,
+                                activityTimeError = activityTimeError,
                                 selectedCategory = selectedActivityCategory,
                                 onCategoryChange = { selectedActivityCategory = it },
                                 activityDay = activityDay,
@@ -262,7 +273,10 @@ fun QuickAddBottomSheet(
                                 activityStartTime = activityStartTime,
                                 onOpenStartTimePicker = { showStartTimePicker = true },
                                 activityEndTime = activityEndTime,
-                                onEndTimeChange = { activityEndTime = it },
+                                onEndTimeChange = {
+                                    activityEndTime = it
+                                    activityTimeError = TimeUtil.toMinutes(it) <= TimeUtil.toMinutes(activityStartTime)
+                                },
                                 onOpenEndTimePicker = { showEndTimePicker = true },
                                 activityLocation = activityLocation,
                                 onLocationChange = { activityLocation = it },
@@ -348,7 +362,7 @@ fun QuickAddBottomSheet(
                                     onClick = submitCurrentMode,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(48.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .desktopHandCursor()
                                         .testTag("save_activity_button"),
                                     shape = RoundedCornerShape(14.dp),
@@ -371,7 +385,7 @@ fun QuickAddBottomSheet(
                                     onClick = submitCurrentMode,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(48.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .desktopHandCursor()
                                         .testTag("save_task_button"),
                                     shape = RoundedCornerShape(14.dp),
@@ -400,7 +414,10 @@ fun QuickAddBottomSheet(
         DedicatedTimePickerDialog(
             initialTime = activityStartTime,
             title = "Set Activity Start Time",
-            onTimeSelected = { activityStartTime = it },
+            onTimeSelected = {
+                activityStartTime = it
+                activityTimeError = TimeUtil.toMinutes(activityEndTime) <= TimeUtil.toMinutes(it)
+            },
             onDismiss = { showStartTimePicker = false }
         )
     }
@@ -409,7 +426,10 @@ fun QuickAddBottomSheet(
         DedicatedTimePickerDialog(
             initialTime = activityEndTime,
             title = "Set Activity End Time",
-            onTimeSelected = { activityEndTime = it },
+            onTimeSelected = {
+                activityEndTime = it
+                activityTimeError = TimeUtil.toMinutes(it) <= TimeUtil.toMinutes(activityStartTime)
+            },
             onDismiss = { showEndTimePicker = false }
         )
     }

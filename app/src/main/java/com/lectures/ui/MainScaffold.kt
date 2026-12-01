@@ -160,9 +160,12 @@ fun MainScaffold(
     var isNotesEditing by rememberSaveable { mutableStateOf(false) }
     var pendingHighlightTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    var hasAutoEnteredMainApp by rememberSaveable { mutableStateOf(initialOnboarding) }
+
     // First app launch resolution via DataStore / Preferences
     LaunchedEffect(onboardingCompleted) {
-        if (onboardingCompleted && (navState is AppNavState.Welcome || navState is AppNavState.FacultySelection)) {
+        if (onboardingCompleted && !hasAutoEnteredMainApp && navState is AppNavState.Welcome) {
+            hasAutoEnteredMainApp = true
             navState = AppNavState.MainApp
         }
     }
@@ -246,6 +249,7 @@ fun MainScaffold(
                                 force = true,
                                 reason = "onboarding_group_selected"
                             )
+                            hasAutoEnteredMainApp = true
                             navState = AppNavState.MainApp
                         }
                     },
@@ -255,13 +259,18 @@ fun MainScaffold(
             is AppNavState.MainApp -> {
                 var currentDestination by rememberSaveable { mutableStateOf(MainScreenDestination.TABS) }
                 var settingsResetNonce by rememberSaveable { mutableIntStateOf(0) }
+                var pendingNotificationNav by remember { mutableStateOf<Pair<Int, Long?>?>(null) }
 
             // Handle notification deep-link intents even when user is inside Settings, Account, or Vacant Rooms.
             LaunchedEffect(notificationIntentFlow) {
                 notificationIntentFlow?.collect { (tab, taskId) ->
-                    currentDestination = MainScreenDestination.TABS
-                    selectedTab = tab
-                    pendingHighlightTaskId = taskId
+                    if (isNotesEditing && currentDestination == MainScreenDestination.TABS && selectedTab == 2 && tab != 2) {
+                        pendingNotificationNav = tab to taskId
+                    } else {
+                        currentDestination = MainScreenDestination.TABS
+                        selectedTab = tab
+                        pendingHighlightTaskId = taskId
+                    }
                 }
             }
 
@@ -403,6 +412,51 @@ fun MainScaffold(
                         showSidebarProfileSheet = false
                         currentDestination = MainScreenDestination.TABS
                         selectedTab = 0
+                    }
+                )
+            }
+
+            pendingNotificationNav?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { pendingNotificationNav = null },
+                    containerColor = ext.surfaceCard,
+                    titleContentColor = ext.textPrimary,
+                    textContentColor = ext.textMuted,
+                    title = {
+                        Text(
+                            text = "Leave Note Editor?",
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "You have an open note in the editor. Opening this notification will discard unsaved changes."
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                currentDestination = MainScreenDestination.TABS
+                                selectedTab = target.first
+                                pendingHighlightTaskId = target.second
+                                pendingNotificationNav = null
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("confirm_leave_note_editor_button")
+                        ) {
+                            Text("Discard & Open")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { pendingNotificationNav = null },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("stay_in_note_editor_button")
+                        ) {
+                            Text("Stay in Editor")
+                        }
                     }
                 )
             }

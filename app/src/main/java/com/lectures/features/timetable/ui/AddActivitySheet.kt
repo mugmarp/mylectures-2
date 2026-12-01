@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.core.util.TimeUtil
@@ -55,6 +56,9 @@ fun AddActivitySheet(
     val windowInfo = rememberLecturesWindow()
 
     val isEditMode = eventToEdit != null
+    val initialAlarm = if (eventToEdit != null) eventToEdit.alarmMinutes else 30
+    val standardAlarmOptions = listOf(10, 15, 30, 60)
+    val isCustomAlarmInitial = initialAlarm != null && initialAlarm !in standardAlarmOptions
 
     var title by remember { mutableStateOf(eventToEdit?.title ?: "") }
     var selectedCategory by remember {
@@ -71,30 +75,53 @@ fun AddActivitySheet(
     var endTime by remember { mutableStateOf(eventToEdit?.endTime ?: "15:30") }
     var location by remember { mutableStateOf(eventToEdit?.location ?: "") }
     var notes by remember { mutableStateOf(eventToEdit?.notes ?: "") }
+    var repeatWeekly by remember { mutableStateOf(eventToEdit?.repeatWeekly ?: true) }
+    var alarmMinutes by remember { mutableStateOf<Int?>(initialAlarm) }
+    var isCustomAlarm by remember { mutableStateOf(isCustomAlarmInitial) }
+    var customMinutesText by remember { mutableStateOf(if (isCustomAlarmInitial) initialAlarm.toString() else "") }
     var hasError by remember { mutableStateOf(false) }
+    var hasTimeError by remember { mutableStateOf(false) }
 
     var showStartTimePicker by remember { mutableStateOf(false) }
     var showEndTimePicker by remember { mutableStateOf(false) }
 
+    val effectiveAlarmMinutes = if (isCustomAlarm) customMinutesText.toIntOrNull() else alarmMinutes
+
     val saveAction: () -> Unit = {
-        if (title.isBlank()) {
-            hasError = true
+        val cleanStart = startTime.trim()
+        val cleanEnd = endTime.trim()
+        val isTimeValid = TimeUtil.toMinutes(cleanEnd) > TimeUtil.toMinutes(cleanStart)
+        if (title.isBlank() || !isTimeValid) {
+            if (title.isBlank()) hasError = true
+            if (!isTimeValid) hasTimeError = true
         } else {
-            val event = CustomEvent(
-                id = eventToEdit?.id ?: 0L,
+            val baseEvent = eventToEdit?.copy(
                 title = title.trim(),
                 dayOfWeek = selectedDay,
-                startTime = startTime.trim(),
-                endTime = endTime.trim(),
+                startTime = cleanStart,
+                endTime = cleanEnd,
                 location = location.trim(),
                 notes = notes.trim(),
-                repeatWeekly = true,
+                repeatWeekly = repeatWeekly,
+                alarmMinutes = effectiveAlarmMinutes,
+                category = selectedCategory.name,
+                colorTag = selectedCategory.colorHex,
+                updatedAt = System.currentTimeMillis()
+            ) ?: CustomEvent(
+                title = title.trim(),
+                dayOfWeek = selectedDay,
+                startTime = cleanStart,
+                endTime = cleanEnd,
+                location = location.trim(),
+                notes = notes.trim(),
+                repeatWeekly = repeatWeekly,
+                alarmMinutes = effectiveAlarmMinutes,
                 category = selectedCategory.name,
                 colorTag = selectedCategory.colorHex
             )
             focusManager.clearFocus()
             keyboardController?.hide()
-            onSave(event)
+            onSave(baseEvent)
             onDismiss()
         }
     }
@@ -371,7 +398,10 @@ fun AddActivitySheet(
                         onClick = { showEndTimePicker = true },
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasTimeError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
@@ -387,7 +417,7 @@ fun AddActivitySheet(
                                 text = "End Time",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (hasTimeError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -398,6 +428,14 @@ fun AddActivitySheet(
                             )
                         }
                     }
+                }
+                if (hasTimeError) {
+                    Text(
+                        text = "End time must be after start time",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    )
                 }
 
                 // Quick time suggestions
@@ -419,6 +457,7 @@ fun AddActivitySheet(
                                 onClick = {
                                     startTime = times.first
                                     endTime = times.second
+                                    hasTimeError = false
                                 },
                                 modifier = Modifier.desktopHandCursor(),
                                 label = { Text(label, fontSize = 11.sp) }
@@ -435,6 +474,7 @@ fun AddActivitySheet(
                                 onClick = {
                                     startTime = times.first
                                     endTime = times.second
+                                    hasTimeError = false
                                 },
                                 modifier = Modifier.desktopHandCursor(),
                                 label = { Text(label, fontSize = 11.sp) }
@@ -465,6 +505,113 @@ fun AddActivitySheet(
                         }
                     }
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Alarm Notification
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Alarm Notification",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val alarmOptions = listOf(
+                    "None" to null,
+                    "10m" to 10,
+                    "15m" to 15,
+                    "30m" to 30,
+                    "1h" to 60
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    alarmOptions.forEach { (label, minutes) ->
+                        val isSelected = !isCustomAlarm && alarmMinutes == minutes
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                isCustomAlarm = false
+                                alarmMinutes = minutes
+                            },
+                            label = { Text(label, fontSize = 12.sp) },
+                            leadingIcon = if (isSelected && minutes != null) {
+                                { Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                            } else null,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.desktopHandCursor()
+                        )
+                    }
+                    FilterChip(
+                        selected = isCustomAlarm,
+                        onClick = {
+                            isCustomAlarm = !isCustomAlarm
+                            if (!isCustomAlarm) {
+                                alarmMinutes = null
+                            } else {
+                                alarmMinutes = customMinutesText.toIntOrNull()
+                            }
+                        },
+                        label = { Text("Custom", fontSize = 12.sp) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.desktopHandCursor()
+                    )
+                }
+                if (isCustomAlarm) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customMinutesText,
+                        onValueChange = { input ->
+                            val filtered = input.filter { it.isDigit() }.take(3)
+                            customMinutesText = filtered
+                            alarmMinutes = filtered.toIntOrNull()
+                        },
+                        label = { Text("Custom lead minutes") },
+                        placeholder = { Text("e.g. 20, 45, 90") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .desktopHandCursor()
+                        .clickable { repeatWeekly = !repeatWeekly }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Repeat weekly",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (repeatWeekly) "Repeats every $selectedDay" else "One-time session on next $selectedDay",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = repeatWeekly,
+                        onCheckedChange = { repeatWeekly = it },
+                        modifier = Modifier.desktopHandCursor()
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -503,7 +650,7 @@ fun AddActivitySheet(
                         onClick = saveAction,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .desktopHandCursor()
                             .testTag("add_activity_save_button"),
                         shape = RoundedCornerShape(14.dp),
@@ -531,6 +678,7 @@ fun AddActivitySheet(
             title = "Select Start Time",
             onTimeSelected = { picked ->
                 startTime = picked
+                hasTimeError = TimeUtil.toMinutes(endTime) <= TimeUtil.toMinutes(picked)
                 showStartTimePicker = false
             },
             onDismiss = { showStartTimePicker = false }
@@ -543,6 +691,7 @@ fun AddActivitySheet(
             title = "Select End Time",
             onTimeSelected = { picked ->
                 endTime = picked
+                hasTimeError = TimeUtil.toMinutes(picked) <= TimeUtil.toMinutes(startTime)
                 showEndTimePicker = false
             },
             onDismiss = { showEndTimePicker = false }

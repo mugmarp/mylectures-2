@@ -124,7 +124,9 @@ fun AddTaskDialog(
         if (dueTime.isNotBlank()) "$dueDateOnly $dueTime".trim() else dueDateOnly
     }
     var priority by rememberSaveable(taskSaveKey) { mutableStateOf(initialTask?.priority ?: "Medium") }
-    var reminderMinutes by rememberSaveable(taskSaveKey) { mutableStateOf<Int?>(initialTask?.reminderMinutes ?: defaultReminderMinutes) }
+    var reminderMinutes by rememberSaveable(taskSaveKey) {
+        mutableStateOf<Int?>(if (initialTask != null) initialTask.reminderMinutes else defaultReminderMinutes)
+    }
     var notes by rememberSaveable(taskSaveKey) { mutableStateOf(initialTask?.notes ?: "") }
 
     var courseDropdownExpanded by rememberSaveable(taskSaveKey) { mutableStateOf(false) }

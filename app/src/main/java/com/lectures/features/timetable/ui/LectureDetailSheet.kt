@@ -95,7 +95,7 @@ fun LectureDetailContent(
         mutableStateOf(if (isCustomInitial) initialReminder.toString() else "")
     }
     var selectedReminder by remember(entry.naturalKey, initialReminder) {
-        mutableStateOf<Int?>(initialReminder ?: 30)
+        mutableStateOf<Int?>(initialReminder)
     }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -270,7 +270,9 @@ fun LectureDetailContent(
                         .clickable {
                             isCustomReminder = !isCustomReminder
                             if (!isCustomReminder) {
-                                selectedReminder = 30
+                                selectedReminder = null
+                            } else {
+                                selectedReminder = customReminderText.toIntOrNull()
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -323,7 +325,7 @@ fun LectureDetailContent(
                 placeholder = { Text("Add lecture takeaways, exam prep notes...", color = textSub) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(100.dp),
+                    .heightIn(min = 100.dp, max = 180.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accentColor,
@@ -352,7 +354,7 @@ fun LectureDetailContent(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .desktopHandCursor(),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(

@@ -426,6 +426,7 @@ class CalendarViewModel(
 
     fun saveNote(entry: TimetableEntry, noteText: String, reminderMinutes: Int?) {
         viewModelScope.launch {
+            val hadAlarmBefore = _uiState.value.notes[entry.naturalKey]?.alarmMinutes != null
             repository.saveQuickClassNote(entry.naturalKey, noteText, reminderMinutes)
             if (reminderMinutes != null) {
                 if (!repository.etagStore.isNotificationsEnabled()) {
@@ -437,7 +438,11 @@ class CalendarViewModel(
                 }
             } else {
                 classAlarmScheduler?.cancelClassAlarm(entry.naturalKey)
-                _userMessage.value = "Alarm turned off for ${entry.courseCode}"
+                _userMessage.value = when {
+                    hadAlarmBefore -> "Alarm turned off for ${entry.courseCode}"
+                    noteText.isNotBlank() -> "Note saved for ${entry.courseCode}"
+                    else -> "Updated ${entry.courseCode}"
+                }
             }
         }
     }

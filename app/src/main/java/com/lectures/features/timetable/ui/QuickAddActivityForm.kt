@@ -43,6 +43,7 @@ internal fun QuickAddActivityForm(
     onActivityTitleChange: (String) -> Unit,
     onSuggestionClick: (String) -> Unit,
     activityHasError: Boolean,
+    activityTimeError: Boolean = false,
     selectedCategory: ActivityCategory,
     onCategoryChange: (ActivityCategory) -> Unit,
     activityDay: String,
@@ -285,7 +286,10 @@ internal fun QuickAddActivityForm(
             onClick = onOpenEndTimePicker,
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(
+                1.dp,
+                if (activityTimeError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
+            ),
             modifier = Modifier
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
@@ -301,7 +305,7 @@ internal fun QuickAddActivityForm(
                     text = "End Time",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (activityTimeError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -312,6 +316,14 @@ internal fun QuickAddActivityForm(
                 )
             }
         }
+    }
+    if (activityTimeError) {
+        Text(
+            text = "End time must be after start time",
+            color = MaterialTheme.colorScheme.error,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+        )
     }
 
     // Duration presets
