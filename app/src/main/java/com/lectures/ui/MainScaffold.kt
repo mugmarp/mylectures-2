@@ -129,10 +129,18 @@ private val AppNavStateSaver: Saver<AppNavState, String> = Saver(
     }
 )
 
+data class TimetableNotificationDeepLink(
+    val dayOfWeek: String? = null,
+    val lectureKey: String? = null,
+    val customEventId: Long? = null,
+    val nonce: Long = System.nanoTime()
+)
+
 @Composable
 fun MainScaffold(
     initialTab: Int = 0,
-    notificationIntentFlow: SharedFlow<Pair<Int, Long?>>? = null
+    notificationIntentFlow: SharedFlow<Pair<Int, Long?>>? = null,
+    timetableDeepLinkFlow: SharedFlow<TimetableNotificationDeepLink>? = null
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as? TimetableApplication
@@ -260,6 +268,8 @@ fun MainScaffold(
                 var currentDestination by rememberSaveable { mutableStateOf(MainScreenDestination.TABS) }
                 var settingsResetNonce by rememberSaveable { mutableIntStateOf(0) }
                 var pendingNotificationNav by remember { mutableStateOf<Pair<Int, Long?>?>(null) }
+                var pendingTimetableDeepLink by remember { mutableStateOf<TimetableNotificationDeepLink?>(null) }
+                var deferredTimetableDeepLink by remember { mutableStateOf<TimetableNotificationDeepLink?>(null) }
 
             // Handle notification deep-link intents even when user is inside Settings, Account, or Vacant Rooms.
             LaunchedEffect(notificationIntentFlow) {
@@ -270,6 +280,15 @@ fun MainScaffold(
                         currentDestination = MainScreenDestination.TABS
                         selectedTab = tab
                         pendingHighlightTaskId = taskId
+                    }
+                }
+            }
+            LaunchedEffect(timetableDeepLinkFlow) {
+                timetableDeepLinkFlow?.collect { deepLink ->
+                    if (isNotesEditing && currentDestination == MainScreenDestination.TABS && selectedTab == 2) {
+                        deferredTimetableDeepLink = deepLink
+                    } else {
+                        pendingTimetableDeepLink = deepLink
                     }
                 }
             }
@@ -418,7 +437,10 @@ fun MainScaffold(
 
             pendingNotificationNav?.let { target ->
                 AlertDialog(
-                    onDismissRequest = { pendingNotificationNav = null },
+                    onDismissRequest = {
+                        pendingNotificationNav = null
+                        deferredTimetableDeepLink = null
+                    },
                     containerColor = ext.surfaceCard,
                     titleContentColor = ext.textPrimary,
                     textContentColor = ext.textMuted,
@@ -439,6 +461,8 @@ fun MainScaffold(
                                 currentDestination = MainScreenDestination.TABS
                                 selectedTab = target.first
                                 pendingHighlightTaskId = target.second
+                                pendingTimetableDeepLink = deferredTimetableDeepLink
+                                deferredTimetableDeepLink = null
                                 pendingNotificationNav = null
                             },
                             modifier = Modifier
@@ -450,7 +474,10 @@ fun MainScaffold(
                     },
                     dismissButton = {
                         TextButton(
-                            onClick = { pendingNotificationNav = null },
+                            onClick = {
+                                pendingNotificationNav = null
+                                deferredTimetableDeepLink = null
+                            },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("stay_in_note_editor_button")
@@ -646,6 +673,8 @@ fun MainScaffold(
                                                         navState = AppNavState.FacultySelection
                                                     },
                                                     onOpenVacantRooms = { currentDestination = MainScreenDestination.VACANT_ROOMS },
+                                                    deepLink = pendingTimetableDeepLink,
+                                                    onDeepLinkConsumed = { pendingTimetableDeepLink = null },
                                                     sharedViewModel = timetableViewModel
                                                 )
                                             }

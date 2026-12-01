@@ -17,10 +17,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
+import com.lectures.core.notification.NotificationHelper
 import com.lectures.ui.AppTheme
 import com.lectures.ui.LocalAppTheme
 import com.lectures.ui.MainScaffold
 import com.lectures.ui.ThemeMode
+import com.lectures.ui.TimetableNotificationDeepLink
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -32,6 +34,10 @@ class MainActivity : ComponentActivity() {
     // Notification taps emit (navTab, taskId) pairs that MainScaffold consumes.
     // replay = 1 ensures cold-start intent events are retained until MainScaffold subscribes.
     private val notificationIntentFlow = MutableSharedFlow<Pair<Int, Long?>>(
+        replay = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    private val timetableDeepLinkFlow = MutableSharedFlow<TimetableNotificationDeepLink>(
         replay = 1,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
     )
@@ -172,7 +178,8 @@ class MainActivity : ComponentActivity() {
 
                 MainScaffold(
                     initialTab = 0,
-                    notificationIntentFlow = notificationIntentFlow
+                    notificationIntentFlow = notificationIntentFlow,
+                    timetableDeepLinkFlow = timetableDeepLinkFlow
                 )
 
                 pendingUpdateInfo?.let { updateInfo ->
@@ -239,10 +246,22 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val navTab = intent.getIntExtra("EXTRA_NAV_TAB", -1)
-        val taskId = intent.getLongExtra("EXTRA_TASK_ID", -1L).takeIf { it != -1L }
+        val navTab = intent.getIntExtra(NotificationHelper.EXTRA_NAV_TAB, -1)
+        val taskId = intent.getLongExtra(NotificationHelper.EXTRA_TASK_ID, -1L).takeIf { it != -1L }
+        val dayOfWeek = intent.getStringExtra(NotificationHelper.EXTRA_DAY_OF_WEEK)?.takeIf { it.isNotBlank() }
+        val lectureKey = intent.getStringExtra(NotificationHelper.EXTRA_LECTURE_KEY)?.takeIf { it.isNotBlank() }
+        val customEventId = intent.getLongExtra(NotificationHelper.EXTRA_CUSTOM_EVENT_ID, -1L).takeIf { it > 0L }
         if (navTab != -1) {
             notificationIntentFlow.tryEmit(navTab to taskId)
+            if (navTab == 0 && (dayOfWeek != null || lectureKey != null || customEventId != null)) {
+                timetableDeepLinkFlow.tryEmit(
+                    TimetableNotificationDeepLink(
+                        dayOfWeek = dayOfWeek,
+                        lectureKey = lectureKey,
+                        customEventId = customEventId
+                    )
+                )
+            }
         }
     }
 }

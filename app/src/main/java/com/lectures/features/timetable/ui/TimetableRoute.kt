@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lectures.TimetableApplication
 import com.lectures.core.alarm.AlarmScheduler
 import com.lectures.core.alarm.TaskAlarmScheduler
+import com.lectures.ui.TimetableNotificationDeepLink
 
 @Composable
 fun TimetableRoute(
@@ -26,6 +27,8 @@ fun TimetableRoute(
     onNavigateToTasks: () -> Unit = {},
     onReconfigureAcademicProfile: () -> Unit = {},
     onOpenVacantRooms: () -> Unit = {},
+    deepLink: TimetableNotificationDeepLink? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     sharedViewModel: TimetableViewModel? = null
 ) {
     val context = LocalContext.current
@@ -89,6 +92,8 @@ fun TimetableRoute(
         onNavigateToNotes = onNavigateToNotes,
         onNavigateToCalendar = onNavigateToCalendar,
         onNavigateToTasks = onNavigateToTasks,
-        onOpenVacantRooms = onOpenVacantRooms
+        onOpenVacantRooms = onOpenVacantRooms,
+        deepLink = deepLink,
+        onDeepLinkConsumed = onDeepLinkConsumed
     )
 }

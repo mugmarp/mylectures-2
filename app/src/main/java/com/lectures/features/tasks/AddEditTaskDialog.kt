@@ -74,6 +74,7 @@ import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
 import com.lectures.ui.components.DedicatedCalendarDatePickerDialog
 import com.lectures.ui.components.DedicatedTimePickerDialog
+import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.onCtrlEnter
 import com.lectures.ui.components.onEscapeKey
@@ -597,6 +598,7 @@ fun AddTaskDialog(
                             items(reminderOptions) { opt -> alertChipContent(opt) }
                         }
                     }
+                    ExactAlarmPermissionNotice(visible = reminderMinutes != null)
                 }
 
                 OutlinedTextField(

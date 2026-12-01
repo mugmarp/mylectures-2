@@ -371,24 +371,13 @@ class SyncRepository(
                 }
                 val changes = snap?.documentChanges ?: return@addSnapshotListener
                 if (changes.isEmpty()) return@addSnapshotListener
+                val snapshotChanges = changes.mapNotNull { change ->
+                    val note = change.document.toLectureNote(userId) ?: return@mapNotNull null
+                    note to (change.type == DocumentChange.Type.REMOVED)
+                }
+                if (snapshotChanges.isEmpty()) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
-                    val existingByKey = db.timetableDao().getAllNotesRawSync().associateBy { it.naturalKey }
-                    val toUpsert = mutableListOf<LectureNote>()
-                    changes.forEach { change ->
-                        val remoteNote = change.document.toLectureNote(userId) ?: return@forEach
-                        val existing = existingByKey[remoteNote.naturalKey]
-                        if (change.type == DocumentChange.Type.REMOVED) {
-                            if (existing != null && !existing.isDeleted) {
-                                toUpsert.add(existing.copy(isDeleted = true, updatedAt = maxOf(existing.updatedAt, remoteNote.updatedAt), ownerId = userId))
-                            }
-                        } else if (existing == null || remoteNote.updatedAt >= existing.updatedAt) {
-                            toUpsert.add(remoteNote.copy(ownerId = userId))
-                        }
-                    }
-                    if (toUpsert.isNotEmpty()) {
-                        db.timetableDao().upsertNotes(toUpsert)
-                        onUserScheduleDataSynced?.invoke()
-                    }
+                    applyNoteSnapshotChanges(userId, snapshotChanges)
                 }
             }
 
@@ -402,29 +391,13 @@ class SyncRepository(
                 }
                 val changes = snap?.documentChanges ?: return@addSnapshotListener
                 if (changes.isEmpty()) return@addSnapshotListener
+                val snapshotChanges = changes.mapNotNull { change ->
+                    val event = change.document.toCustomEvent(userId) ?: return@mapNotNull null
+                    event to (change.type == DocumentChange.Type.REMOVED)
+                }
+                if (snapshotChanges.isEmpty()) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
-                    val existingByUuid = db.customEventDao().getAllRawSync().associateBy { it.clientUuid }
-                    val toUpsert = mutableListOf<CustomEvent>()
-                    changes.forEach { change ->
-                        val remoteEvent = change.document.toCustomEvent(userId) ?: return@forEach
-                        val existing = existingByUuid[remoteEvent.clientUuid]
-                        if (change.type == DocumentChange.Type.REMOVED) {
-                            if (existing != null && !existing.isDeleted) {
-                                toUpsert.add(existing.copy(isDeleted = true, updatedAt = maxOf(existing.updatedAt, remoteEvent.updatedAt), ownerId = userId))
-                            }
-                        } else if (existing == null || remoteEvent.updatedAt >= existing.updatedAt) {
-                            toUpsert.add(
-                                remoteEvent.copy(
-                                    id = existing?.id ?: 0L,
-                                    ownerId = userId
-                                )
-                            )
-                        }
-                    }
-                    if (toUpsert.isNotEmpty()) {
-                        db.customEventDao().upsertAll(toUpsert)
-                        onUserScheduleDataSynced?.invoke()
-                    }
+                    applyEventSnapshotChanges(userId, snapshotChanges)
                 }
             }
 
@@ -438,29 +411,13 @@ class SyncRepository(
                 }
                 val changes = snap?.documentChanges ?: return@addSnapshotListener
                 if (changes.isEmpty()) return@addSnapshotListener
+                val snapshotChanges = changes.mapNotNull { change ->
+                    val assignment = change.document.toAssignment(userId) ?: return@mapNotNull null
+                    assignment to (change.type == DocumentChange.Type.REMOVED)
+                }
+                if (snapshotChanges.isEmpty()) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
-                    val existingByUuid = db.assignmentDao().getAllRawSync().associateBy { it.clientUuid }
-                    val toUpsert = mutableListOf<Assignment>()
-                    changes.forEach { change ->
-                        val remoteAssignment = change.document.toAssignment(userId) ?: return@forEach
-                        val existing = existingByUuid[remoteAssignment.clientUuid]
-                        if (change.type == DocumentChange.Type.REMOVED) {
-                            if (existing != null && !existing.isDeleted) {
-                                toUpsert.add(existing.copy(isDeleted = true, updatedAt = maxOf(existing.updatedAt, remoteAssignment.updatedAt), ownerId = userId))
-                            }
-                        } else if (existing == null || remoteAssignment.updatedAt >= existing.updatedAt) {
-                            toUpsert.add(
-                                remoteAssignment.copy(
-                                    id = existing?.id ?: 0L,
-                                    ownerId = userId
-                                )
-                            )
-                        }
-                    }
-                    if (toUpsert.isNotEmpty()) {
-                        db.assignmentDao().upsertAll(toUpsert)
-                        onUserScheduleDataSynced?.invoke()
-                    }
+                    applyAssignmentSnapshotChanges(userId, snapshotChanges)
                 }
             }
 
@@ -486,6 +443,154 @@ class SyncRepository(
             userListeners.add(eventsListener)
             userListeners.add(assignmentsListener)
             settingsListener?.let { userListeners.add(it) }
+        }
+    }
+
+    internal suspend fun applyNoteSnapshotChanges(
+        userId: String,
+        changes: List<Pair<LectureNote, Boolean>>
+    ) {
+        val existingByKey = db.timetableDao().getAllNotesRawSyncForUser(userId).associateBy { it.naturalKey }
+        val toUpsert = mutableListOf<LectureNote>()
+        val toPush = mutableListOf<LectureNote>()
+
+        changes.forEach { (remoteNote, isRemoved) ->
+            val existing = existingByKey[remoteNote.naturalKey]
+            if (isRemoved) {
+                if (existing != null && !existing.isDeleted) {
+                    toUpsert.add(
+                        existing.copy(
+                            isDeleted = true,
+                            updatedAt = maxOf(existing.updatedAt, remoteNote.updatedAt),
+                            ownerId = existing.ownerId ?: userId
+                        )
+                    )
+                }
+            } else if (existing == null) {
+                toUpsert.add(remoteNote.copy(ownerId = userId))
+            } else {
+                val mergeResult = SyncConflictResolver.mergeNotes(listOf(existing), listOf(remoteNote))
+                val resolved = mergeResult.mergedList.firstOrNull()?.let {
+                    it.copy(ownerId = it.ownerId ?: userId)
+                }
+                if (resolved != null && resolved != existing) {
+                    toUpsert.add(resolved)
+                }
+                mergeResult.toPushToRemote.forEach { pushItem ->
+                    val normalized = pushItem.copy(ownerId = pushItem.ownerId ?: userId)
+                    if (mergeResult.conflictsForkedCount > 0 || normalized.updatedAt > remoteNote.updatedAt) {
+                        toPush.add(normalized)
+                    }
+                }
+            }
+        }
+
+        if (toUpsert.isNotEmpty()) {
+            db.timetableDao().upsertNotes(toUpsert)
+            onUserScheduleDataSynced?.invoke()
+        }
+        if (toPush.isNotEmpty() && firestore != null) {
+            toPush.distinctBy { it.naturalKey }.forEach { note ->
+                pushNoteToCloud(note, userId)
+            }
+        }
+    }
+
+    internal suspend fun applyEventSnapshotChanges(
+        userId: String,
+        changes: List<Pair<CustomEvent, Boolean>>
+    ) {
+        val existingByUuid = db.customEventDao().getAllRawSyncForUser(userId).associateBy { it.clientUuid }
+        val toUpsert = mutableListOf<CustomEvent>()
+        val toPush = mutableListOf<CustomEvent>()
+
+        changes.forEach { (remoteEvent, isRemoved) ->
+            val existing = existingByUuid[remoteEvent.clientUuid]
+            if (isRemoved) {
+                if (existing != null && !existing.isDeleted) {
+                    toUpsert.add(
+                        existing.copy(
+                            isDeleted = true,
+                            updatedAt = maxOf(existing.updatedAt, remoteEvent.updatedAt),
+                            ownerId = existing.ownerId ?: userId
+                        )
+                    )
+                }
+            } else if (existing == null) {
+                toUpsert.add(remoteEvent.copy(id = 0L, ownerId = userId))
+            } else {
+                val mergeResult = SyncConflictResolver.mergeEvents(listOf(existing), listOf(remoteEvent))
+                val resolved = mergeResult.mergedList.firstOrNull()?.let {
+                    it.copy(id = existing.id, ownerId = it.ownerId ?: userId)
+                }
+                if (resolved != null && resolved != existing) {
+                    toUpsert.add(resolved)
+                }
+                mergeResult.toPushToRemote.forEach { pushItem ->
+                    if (pushItem.updatedAt > remoteEvent.updatedAt) {
+                        toPush.add(pushItem.copy(ownerId = pushItem.ownerId ?: userId))
+                    }
+                }
+            }
+        }
+
+        if (toUpsert.isNotEmpty()) {
+            db.customEventDao().upsertAll(toUpsert)
+            onUserScheduleDataSynced?.invoke()
+        }
+        if (toPush.isNotEmpty() && firestore != null) {
+            toPush.distinctBy { it.clientUuid }.forEach { event ->
+                pushEventToCloud(event, userId)
+            }
+        }
+    }
+
+    internal suspend fun applyAssignmentSnapshotChanges(
+        userId: String,
+        changes: List<Pair<Assignment, Boolean>>
+    ) {
+        val existingByUuid = db.assignmentDao().getAllRawSyncForUser(userId).associateBy { it.clientUuid }
+        val toUpsert = mutableListOf<Assignment>()
+        val toPush = mutableListOf<Assignment>()
+
+        changes.forEach { (remoteAssignment, isRemoved) ->
+            val existing = existingByUuid[remoteAssignment.clientUuid]
+            if (isRemoved) {
+                if (existing != null && !existing.isDeleted) {
+                    toUpsert.add(
+                        existing.copy(
+                            isDeleted = true,
+                            updatedAt = maxOf(existing.updatedAt, remoteAssignment.updatedAt),
+                            ownerId = existing.ownerId ?: userId
+                        )
+                    )
+                }
+            } else if (existing == null) {
+                toUpsert.add(remoteAssignment.copy(id = 0L, ownerId = userId))
+            } else {
+                val mergeResult = SyncConflictResolver.mergeAssignments(listOf(existing), listOf(remoteAssignment))
+                val resolved = mergeResult.mergedList.firstOrNull()?.let {
+                    it.copy(id = existing.id, ownerId = it.ownerId ?: userId)
+                }
+                if (resolved != null && resolved != existing) {
+                    toUpsert.add(resolved)
+                }
+                mergeResult.toPushToRemote.forEach { pushItem ->
+                    if (pushItem.updatedAt > remoteAssignment.updatedAt) {
+                        toPush.add(pushItem.copy(ownerId = pushItem.ownerId ?: userId))
+                    }
+                }
+            }
+        }
+
+        if (toUpsert.isNotEmpty()) {
+            db.assignmentDao().upsertAll(toUpsert)
+            onUserScheduleDataSynced?.invoke()
+        }
+        if (toPush.isNotEmpty() && firestore != null) {
+            toPush.distinctBy { it.clientUuid }.forEach { assignment ->
+                pushAssignmentToCloud(assignment, userId)
+            }
         }
     }
 

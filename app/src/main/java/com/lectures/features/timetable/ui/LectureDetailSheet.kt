@@ -35,6 +35,7 @@ import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.ui.LocalAppTheme
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.components.AdaptiveSheetOrDialog
+import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.RoomFloorBadge
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.onCtrlEnter
@@ -312,6 +313,11 @@ fun LectureDetailContent(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
+            }
+
+            if (effectiveMinutesToSave != null && effectiveMinutesToSave > 0) {
+                Spacer(modifier = Modifier.height(10.dp))
+                ExactAlarmPermissionNotice(visible = true)
             }
 
             Spacer(modifier = Modifier.height(20.dp))

@@ -30,6 +30,12 @@ object NotificationHelper {
     const val CHANNEL_DAILY_DIGEST = "daily_class_digest"
     const val CHANNEL_TIMETABLE_UPDATES = "timetable_updates"
 
+    const val EXTRA_NAV_TAB = "EXTRA_NAV_TAB"
+    const val EXTRA_TASK_ID = "EXTRA_TASK_ID"
+    const val EXTRA_DAY_OF_WEEK = "EXTRA_DAY_OF_WEEK"
+    const val EXTRA_LECTURE_KEY = "EXTRA_LECTURE_KEY"
+    const val EXTRA_CUSTOM_EVENT_ID = "EXTRA_CUSTOM_EVENT_ID"
+
     private const val TAG = "NotificationHelper"
 
     internal fun resolveAlertChannelId(context: Context, baseChannelId: String): String {
@@ -266,8 +272,8 @@ object NotificationHelper {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
             data = Uri.parse("lectures://nav/task/$taskId")
-            putExtra("EXTRA_NAV_TAB", 3) // Tasks tab
-            putExtra("EXTRA_TASK_ID", taskId)
+            putExtra(EXTRA_NAV_TAB, 3) // Tasks tab
+            putExtra(EXTRA_TASK_ID, taskId)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -377,7 +383,9 @@ object NotificationHelper {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
             data = Uri.parse("lectures://nav/class_reminder/$notificationId")
-            putExtra("EXTRA_NAV_TAB", 0) // Timetable tab
+            putExtra(EXTRA_NAV_TAB, 0) // Timetable tab
+            dayOfWeek?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_DAY_OF_WEEK, it) }
+            naturalKey?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_LECTURE_KEY, it) }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -473,7 +481,13 @@ object NotificationHelper {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
             data = Uri.parse("lectures://nav/class_alarm/$notificationId")
-            putExtra("EXTRA_NAV_TAB", 0) // Timetable tab
+            putExtra(EXTRA_NAV_TAB, 0) // Timetable tab
+            dayOfWeek?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_DAY_OF_WEEK, it) }
+            if (isCustomEvent && customEventId > 0L) {
+                putExtra(EXTRA_CUSTOM_EVENT_ID, customEventId)
+            } else {
+                naturalKey?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_LECTURE_KEY, it) }
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -589,7 +603,8 @@ object NotificationHelper {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
             data = Uri.parse("lectures://nav/daily_digest")
-            putExtra("EXTRA_NAV_TAB", 0) // Timetable tab
+            putExtra(EXTRA_NAV_TAB, 0) // Timetable tab
+            dayOfWeek.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_DAY_OF_WEEK, it) }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,

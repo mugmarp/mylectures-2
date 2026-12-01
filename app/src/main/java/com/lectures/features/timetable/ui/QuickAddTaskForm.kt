@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.core.alarm.TaskDateTimeParser
 import com.lectures.features.timetable.domain.TaskCategory
+import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.rememberLecturesWindow
 
@@ -465,6 +466,11 @@ internal fun QuickAddTaskForm(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp)
         )
+    }
+
+    if (taskReminderMinutes != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        ExactAlarmPermissionNotice(visible = true)
     }
 
     Spacer(modifier = Modifier.height(16.dp))

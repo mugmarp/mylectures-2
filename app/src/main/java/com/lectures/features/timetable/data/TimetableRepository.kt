@@ -9,15 +9,19 @@ import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 enum class ResetSyncStatus {
     LOCAL_ONLY,
@@ -49,6 +53,10 @@ class TimetableRepository(
         return sync.pushSettingsToCloud(payload, uid)
     }
 
+    private val notePushJobs = ConcurrentHashMap<String, Job>()
+    private val eventPushJobs = ConcurrentHashMap<Long, Job>()
+    private val assignmentPushJobs = ConcurrentHashMap<Long, Job>()
+
     private fun scheduleSettingsAutoPush() {
         val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return
         if (syncRepository == null) return
@@ -56,6 +64,70 @@ class TimetableRepository(
             val payload = userSettingsSyncManager.exportCurrentSettings()
             syncRepository.pushSettingsToCloud(payload, uid)
         }
+    }
+
+    private fun scheduleNoteAutoPush(naturalKey: String) {
+        val scheduledUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return
+        val sync = syncRepository ?: return
+        if (naturalKey.isBlank()) return
+        val job = settingsAutoPushScope.launch {
+            try {
+                delay(AUTO_PUSH_DEBOUNCE_MS)
+                val currentUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return@launch
+                if (currentUid != scheduledUid) return@launch
+                val latest = dao.getNoteRawDirect(naturalKey) ?: return@launch
+                if (latest.ownerId != null && latest.ownerId != currentUid) return@launch
+                sync.pushNoteToCloud(latest.copy(ownerId = currentUid), currentUid)
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+        notePushJobs.put(naturalKey, job)?.cancel()
+        job.invokeOnCompletion { notePushJobs.remove(naturalKey, job) }
+    }
+
+    private fun scheduleEventAutoPush(id: Long) {
+        val scheduledUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return
+        val sync = syncRepository ?: return
+        if (id <= 0L) return
+        val job = settingsAutoPushScope.launch {
+            try {
+                delay(AUTO_PUSH_DEBOUNCE_MS)
+                val currentUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return@launch
+                if (currentUid != scheduledUid) return@launch
+                val latest = eventDao.getById(id) ?: return@launch
+                if (latest.ownerId != null && latest.ownerId != currentUid) return@launch
+                sync.pushEventToCloud(latest.copy(ownerId = currentUid), currentUid)
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+        eventPushJobs.put(id, job)?.cancel()
+        job.invokeOnCompletion { eventPushJobs.remove(id, job) }
+    }
+
+    private fun scheduleAssignmentAutoPush(id: Long) {
+        val scheduledUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return
+        val sync = syncRepository ?: return
+        if (id <= 0L) return
+        val job = settingsAutoPushScope.launch {
+            try {
+                delay(AUTO_PUSH_DEBOUNCE_MS)
+                val currentUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return@launch
+                if (currentUid != scheduledUid) return@launch
+                val latest = assignmentDao.getById(id) ?: return@launch
+                if (latest.ownerId != null && latest.ownerId != currentUid) return@launch
+                sync.pushAssignmentToCloud(latest.copy(ownerId = currentUid), currentUid)
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+        assignmentPushJobs.put(id, job)?.cancel()
+        job.invokeOnCompletion { assignmentPushJobs.remove(id, job) }
+    }
+
+    companion object {
+        private const val AUTO_PUSH_DEBOUNCE_MS = 400L
     }
 
     private data class ScheduleQueryParams(
@@ -152,15 +224,26 @@ class TimetableRepository(
 
     suspend fun getCustomEventByIdSync(id: Long): CustomEvent? = eventDao.getById(id)
 
-    suspend fun saveCustomEvent(event: CustomEvent): Long =
-        eventDao.upsert(
+    suspend fun saveCustomEvent(event: CustomEvent): Long {
+        val rowId = eventDao.upsert(
             event.copy(
                 updatedAt = System.currentTimeMillis(),
                 ownerId = event.ownerId ?: currentUserIdProvider()
             )
         )
+        val resolvedId = if (event.id > 0L) event.id else rowId
+        if (resolvedId > 0L) {
+            scheduleEventAutoPush(resolvedId)
+        }
+        return rowId
+    }
 
-    suspend fun deleteCustomEvent(id: Long) = eventDao.softDelete(id)
+    suspend fun deleteCustomEvent(id: Long) {
+        eventDao.softDelete(id)
+        if (id > 0L) {
+            scheduleEventAutoPush(id)
+        }
+    }
 
     fun getAssignments(): Flow<List<Assignment>> = assignmentDao.getAll()
 
@@ -168,18 +251,33 @@ class TimetableRepository(
 
     suspend fun getAssignmentByIdSync(id: Long): Assignment? = assignmentDao.getById(id)
 
-    suspend fun saveAssignment(assignment: Assignment): Long =
-        assignmentDao.upsert(
+    suspend fun saveAssignment(assignment: Assignment): Long {
+        val rowId = assignmentDao.upsert(
             assignment.copy(
                 updatedAt = System.currentTimeMillis(),
                 ownerId = assignment.ownerId ?: currentUserIdProvider()
             )
         )
+        val resolvedId = if (assignment.id > 0L) assignment.id else rowId
+        if (resolvedId > 0L) {
+            scheduleAssignmentAutoPush(resolvedId)
+        }
+        return rowId
+    }
 
-    suspend fun updateAssignmentCompletion(id: Long, completed: Boolean) =
+    suspend fun updateAssignmentCompletion(id: Long, completed: Boolean) {
         assignmentDao.updateCompletion(id, completed, System.currentTimeMillis())
+        if (id > 0L) {
+            scheduleAssignmentAutoPush(id)
+        }
+    }
 
-    suspend fun deleteAssignment(id: Long) = assignmentDao.softDelete(id)
+    suspend fun deleteAssignment(id: Long) {
+        assignmentDao.softDelete(id)
+        if (id > 0L) {
+            scheduleAssignmentAutoPush(id)
+        }
+    }
 
     suspend fun resetAllNotesCloudAware(): ResetSyncStatus {
         val now = System.currentTimeMillis()
@@ -411,6 +509,7 @@ class TimetableRepository(
             ownerId = currentUserIdProvider()
         )
         dao.upsertNote(note)
+        scheduleNoteAutoPush(naturalKey)
     }
 
     suspend fun saveQuickClassNote(
@@ -435,6 +534,7 @@ class TimetableRepository(
 
     suspend fun upsertNote(note: LectureNote) {
         dao.upsertNote(note.copy(ownerId = note.ownerId ?: currentUserIdProvider()))
+        scheduleNoteAutoPush(note.naturalKey)
     }
 
     suspend fun togglePinNote(naturalKey: String) {
@@ -443,9 +543,11 @@ class TimetableRepository(
             dao.upsertNote(
                 existing.copy(
                     isPinned = !existing.isPinned,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    ownerId = existing.ownerId ?: currentUserIdProvider()
                 )
             )
+            scheduleNoteAutoPush(naturalKey)
         }
     }
 
@@ -474,6 +576,7 @@ class TimetableRepository(
 
     suspend fun deleteNote(naturalKey: String) {
         dao.softDeleteNote(naturalKey)
+        scheduleNoteAutoPush(naturalKey)
     }
 
     suspend fun getTimetableEntryByNaturalKey(naturalKey: String): TimetableEntry? {

@@ -208,12 +208,18 @@ fun TasksScreen(
         mutableStateOf(NotificationPermissionHelper.areNotificationsEnabled(context))
     }
     var isTaskChannelBlocked by remember {
-        mutableStateOf(NotificationPermissionHelper.isChannelBlocked(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS))
+        mutableStateOf(
+            NotificationPermissionHelper.isChannelBlocked(
+                context,
+                NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS)
+            )
+        )
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val currentChannelId = NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS)
         areNotificationsAllowed = NotificationPermissionHelper.areNotificationsEnabled(context)
-        isTaskChannelBlocked = NotificationPermissionHelper.isChannelBlocked(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS)
+        isTaskChannelBlocked = NotificationPermissionHelper.isChannelBlocked(context, currentChannelId)
         if (areNotificationsAllowed && !isTaskChannelBlocked) {
             isNotificationBannerDismissed = false
             NotificationPermissionHelper.setTaskBannerDismissed(context, false)
@@ -228,8 +234,9 @@ fun TasksScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
         NotificationPermissionHelper.setPromptedNotificationPermission(context, true)
+        val currentChannelId = NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS)
         areNotificationsAllowed = NotificationPermissionHelper.areNotificationsEnabled(context)
-        isTaskChannelBlocked = NotificationPermissionHelper.isChannelBlocked(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS)
+        isTaskChannelBlocked = NotificationPermissionHelper.isChannelBlocked(context, currentChannelId)
         if (areNotificationsAllowed && !isTaskChannelBlocked) {
             isNotificationBannerDismissed = false
             NotificationPermissionHelper.setTaskBannerDismissed(context, false)
@@ -270,7 +277,7 @@ fun TasksScreen(
     val primaryInk = contrastOnColor(primaryColor)
 
     var hasScrolledForHighlight by remember(highlightTaskId) { mutableStateOf(false) }
-    LaunchedEffect(highlightTaskId, filteredTasks, windowInfo.isExtraLargeWidth) {
+    LaunchedEffect(highlightTaskId, filteredTasks, windowInfo.isDualPane, windowInfo.isExtraLargeWidth) {
         val targetId = highlightTaskId ?: return@LaunchedEffect
         if (hasScrolledForHighlight) return@LaunchedEffect
         val index = filteredTasks.indexOfFirst { it.id == targetId }
@@ -279,7 +286,8 @@ fun TasksScreen(
             if (windowInfo.isDualPane && windowInfo.isExtraLargeWidth) {
                 gridState.animateScrollToItem((index + 2).coerceAtLeast(0))
             } else {
-                listState.animateScrollToItem((index + 3).coerceAtLeast(0))
+                val headerCount = if (windowInfo.isDualPane) 2 else 3
+                listState.animateScrollToItem((index + headerCount).coerceAtLeast(0))
             }
         }
     }
@@ -442,7 +450,10 @@ fun TasksScreen(
                                         NotificationPermissionHelper.openAppNotificationSettings(context)
                                     }
                                 } else {
-                                    NotificationPermissionHelper.openChannelSettings(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS)
+                                    NotificationPermissionHelper.openChannelSettings(
+                                        context,
+                                        NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_ACADEMIC_TASKS)
+                                    )
                                 }
                             },
                             onDismiss = {

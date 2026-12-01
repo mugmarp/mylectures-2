@@ -27,6 +27,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.lectures.core.util.TimeUtil
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.ui.LocalAppTheme
+import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.RoomFloorBadge
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.onEscapeKey
@@ -267,6 +268,9 @@ fun ClassAlarmPickerDialog(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                ExactAlarmPermissionNotice(visible = effectiveMinutes != null && effectiveMinutes > 0)
             }
         },
         confirmButton = {

@@ -8,7 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,7 +32,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -96,7 +102,9 @@ fun TimetableScreen(
     onNavigateToNotes: () -> Unit = {},
     onNavigateToCalendar: () -> Unit = {},
     onNavigateToTasks: () -> Unit = {},
-    onOpenVacantRooms: () -> Unit = {}
+    onOpenVacantRooms: () -> Unit = {},
+    deepLink: com.lectures.ui.TimetableNotificationDeepLink? = null,
+    onDeepLinkConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDark = LocalAppTheme.current.isDark
@@ -126,7 +134,7 @@ fun TimetableScreen(
         }
     }
 
-    var todayName by remember { mutableStateOf(TimeUtil.todayName()) }
+    var todayName by rememberSaveable { mutableStateOf(TimeUtil.todayName()) }
     val daysList = remember { TimeUtil.DAYS }
 
     var detailLectureKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,7 +158,48 @@ fun TimetableScreen(
         editingActivityId?.let { id -> customEvents.firstOrNull { it.id == id } }
     }
 
-    val dayInfoList = remember(todayName) {
+    LaunchedEffect(deepLink, isLoading, entries, customEvents) {
+        val link = deepLink ?: return@LaunchedEffect
+        if (isLoading) return@LaunchedEffect
+        val matchedDay = link.dayOfWeek?.let { targetDay ->
+            daysList.firstOrNull { it.equals(targetDay, ignoreCase = true) }
+        } ?: link.lectureKey?.let { key ->
+            entries.firstOrNull { it.naturalKey == key }?.dayOfWeek
+        } ?: link.customEventId?.let { id ->
+            customEvents.firstOrNull { it.id == id }?.dayOfWeek
+        }
+        if (matchedDay != null) {
+            onDaySelected(matchedDay)
+        }
+        val matchedEntry = link.lectureKey?.let { key ->
+            entries.firstOrNull { it.naturalKey == key }
+        }
+        val matchedActivity = link.customEventId?.let { id ->
+            customEvents.firstOrNull { it.id == id }
+        }
+        if (matchedActivity != null) {
+            detailLectureKey = null
+            detailActivityId = matchedActivity.id
+        } else if (matchedEntry != null) {
+            detailActivityId = null
+            detailLectureKey = matchedEntry.naturalKey
+        }
+        onDeepLinkConsumed()
+    }
+
+    val clockPulse = rememberLiveClockPulse()
+    LaunchedEffect(clockPulse) {
+        val realTodayName = TimeUtil.todayName()
+        if (!todayName.equals(realTodayName, ignoreCase = true)) {
+            val previousToday = todayName
+            todayName = realTodayName
+            if (selectedDay.equals(previousToday, ignoreCase = true)) {
+                onDaySelected(realTodayName)
+            }
+        }
+    }
+
+    val dayInfoList = remember(todayName, clockPulse) {
         val now = Calendar.getInstance()
         val currentDayOfWeek = now.get(Calendar.DAY_OF_WEEK)
         val daysFromMonday = when (currentDayOfWeek) {
@@ -174,12 +223,6 @@ fun TimetableScreen(
             }
             Triple(dayName, dayCal.get(Calendar.DAY_OF_MONTH), dateFormat.format(dayCal.time))
         }
-    }
-
-    val clockPulse = rememberLiveClockPulse()
-    val realTodayName = TimeUtil.todayName()
-    if (!todayName.equals(realTodayName, ignoreCase = true)) {
-        todayName = realTodayName
     }
 
     val globalNextUp = remember(entries, todayName, clockPulse) {
@@ -307,7 +350,7 @@ fun TimetableScreen(
             } else false
         },
         topBar = {
-            val semesterWeekLabel = remember { TimeUtil.currentSemesterWeekLabel() }
+            val semesterWeekLabel = remember(todayName, clockPulse) { TimeUtil.currentSemesterWeekLabel() }
             TimetableTopAppBar(
                 program = programme,
                 subtitle = if (programme.isNotBlank()) semesterWeekLabel else "Select Programme",
@@ -407,39 +450,58 @@ fun TimetableScreen(
                 onSettingsClick = onSettingsClick
             )
         } else {
+        val density = LocalDensity.current
+        val layoutDirection = LocalLayoutDirection.current
+        val systemGestures = WindowInsets.systemGestures
+        val leftEdgeExclusionPx = with(density) {
+            maxOf(systemGestures.getLeft(this, layoutDirection).toFloat(), 24.dp.toPx())
+        }
+        val rightEdgeExclusionPx = with(density) {
+            maxOf(systemGestures.getRight(this, layoutDirection).toFloat(), 24.dp.toPx())
+        }
         Box(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(selectedDay, daysList) {
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            dragTotal = 0f
-                            isDraggingDay = true
-                        },
-                        onDragEnd = {
-                            val threshold = 70f
-                            val currentIndex = daysList.indexOfFirst { it.equals(selectedDay, ignoreCase = true) }
-                            if (currentIndex != -1) {
-                                if (dragTotal < -threshold) {
-                                    onDaySelected(daysList[(currentIndex + 1) % daysList.size])
-                                } else if (dragTotal > threshold) {
-                                    val prevIndex = if (currentIndex - 1 < 0) daysList.size - 1 else currentIndex - 1
-                                    onDaySelected(daysList[prevIndex])
-                                }
-                            }
-                            dragTotal = 0f
-                            isDraggingDay = false
-                        },
-                        onDragCancel = {
-                            dragTotal = 0f
-                            isDraggingDay = false
-                        },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            dragTotal += dragAmount
+                .pointerInput(selectedDay, daysList, leftEdgeExclusionPx, rightEdgeExclusionPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startX = down.position.x
+                        if (startX < leftEdgeExclusionPx || startX > size.width - rightEdgeExclusionPx) {
+                            return@awaitEachGesture
                         }
-                    )
+                        var accumulated = 0f
+                        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                            change.consume()
+                            accumulated += over
+                        }
+                        if (drag != null) {
+                            dragTotal = accumulated
+                            isDraggingDay = true
+                            try {
+                                val completed = horizontalDrag(drag.id) { change ->
+                                    val delta = change.positionChange().x
+                                    change.consume()
+                                    dragTotal += delta
+                                }
+                                val threshold = with(density) { 48.dp.toPx() }.coerceAtLeast(70f)
+                                if (completed) {
+                                    val currentIndex = daysList.indexOfFirst { it.equals(selectedDay, ignoreCase = true) }
+                                    if (currentIndex != -1) {
+                                        if (dragTotal < -threshold) {
+                                            onDaySelected(daysList[(currentIndex + 1) % daysList.size])
+                                        } else if (dragTotal > threshold) {
+                                            val prevIndex = if (currentIndex - 1 < 0) daysList.size - 1 else currentIndex - 1
+                                            onDaySelected(daysList[prevIndex])
+                                        }
+                                    }
+                                }
+                            } finally {
+                                dragTotal = 0f
+                                isDraggingDay = false
+                            }
+                        }
+                    }
                 }
         ) {
             LazyColumn(
@@ -619,24 +681,29 @@ fun TimetableScreen(
                                     key(entryKey) {
                                         val entryNote = notes[entry.naturalKey]
                                         val hasConflict = TimetableConflictDetector.hasConflict(entry, dayEntries)
-                                        val startsIn = if (isViewingToday) {
-                                            val now = Calendar.getInstance()
-                                            val curMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-                                            val startMin = TimeUtil.toMinutes(entry.startTime)
-                                            val endMin = TimeUtil.toMinutes(entry.endTime)
-                                            val diff = startMin - curMin
-                                            when {
-                                                endMin > startMin && curMin in startMin until endMin -> "Live now"
-                                                diff in 1..120 -> "in ${diff}m"
-                                                else -> null
-                                            }
-                                        } else null
+                                        val startsIn = remember(isViewingToday, entry.startTime, entry.endTime, clockPulse) {
+                                            if (isViewingToday) {
+                                                val now = Calendar.getInstance()
+                                                val curMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+                                                val startMin = TimeUtil.toMinutes(entry.startTime)
+                                                val endMin = TimeUtil.toMinutes(entry.endTime)
+                                                val diff = startMin - curMin
+                                                when {
+                                                    endMin > startMin && curMin in startMin until endMin -> "Live now"
+                                                    diff in 1..120 -> "in ${diff}m"
+                                                    else -> null
+                                                }
+                                            } else null
+                                        }
+                                        val liveCardProgress = remember(isViewingToday, entry.startTime, entry.endTime, entry.dayOfWeek, clockPulse) {
+                                            if (isViewingToday) TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek) else null
+                                        }
 
                                         val specSession = entry.toSpecClassSession(
                                             currentProgramme = programme,
                                             hasConflict = hasConflict,
                                             note = entryNote,
-                                            progress = if (isViewingToday) TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek) else null,
+                                            progress = liveCardProgress,
                                             startsInText = startsIn
                                         )
                                         TimelineClassCard(

@@ -453,7 +453,8 @@ class SettingsViewModel(
                 )
                 return
             }
-            if (NotificationPermissionHelper.isChannelBlocked(context, NotificationHelper.CHANNEL_CLASSES)) {
+            val resolvedClassChannel = NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_CLASSES)
+            if (NotificationPermissionHelper.isChannelBlocked(context, resolvedClassChannel)) {
                 _uiState.value = _uiState.value.copy(
                     errorMessage = "The 'Upcoming Class Reminders' channel is muted in OS Channels."
                 )
@@ -704,32 +705,47 @@ class SettingsViewModel(
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, successMessage = null)
             try {
                 var remoteSynced = false
+                var entriesDownloaded = false
                 var assetFallbackLoaded = false
                 var totalEntries = 0
                 withContext(ioDispatcher) {
                     val existingCount = repository.dao.getEntryCount()
+                    val localMeta = repository.getTimetableMetadata()
                     val remoteMeta = repository.syncRepository?.fetchRemoteTimetableMetadata()
                     if (remoteMeta != null) {
-                        val syncedEntries = repository.syncRepository.syncRemoteTimetableEntries()
-                        val resolvedMeta = if (remoteMeta.totalSessions > 0) {
-                            remoteMeta.copy(lastUpdated = System.currentTimeMillis())
-                        } else if (syncedEntries > 0) {
-                            remoteMeta.copy(lastUpdated = System.currentTimeMillis(), totalSessions = syncedEntries)
+                        val needsEntriesFetch = existingCount == 0 ||
+                            com.lectures.core.sync.TimetableSyncWorker.isNewerVersion(localMeta, remoteMeta)
+                        if (needsEntriesFetch) {
+                            val syncedEntries = repository.syncRepository.syncRemoteTimetableEntries()
+                            if (syncedEntries > 0) {
+                                val resolvedMeta = remoteMeta.copy(
+                                    lastUpdated = if (remoteMeta.lastUpdated > 0L) remoteMeta.lastUpdated else System.currentTimeMillis(),
+                                    totalSessions = if (remoteMeta.totalSessions > 0) remoteMeta.totalSessions else syncedEntries
+                                )
+                                repository.updateTimetableMetadata(resolvedMeta)
+                                AlarmSyncCoordinator.resyncAll(
+                                    context = getApplication(),
+                                    repository = repository,
+                                    force = true,
+                                    preserveImminentExisting = true,
+                                    dispatcher = ioDispatcher,
+                                    reason = "manual_settings_sync"
+                                )
+                                remoteSynced = true
+                                entriesDownloaded = true
+                            } else if (existingCount == 0 && dataLoader != null) {
+                                val entries = dataLoader.loadFromAssets()
+                                if (entries.isNotEmpty()) {
+                                    dataLoader.replaceTimetableEntries(entries)
+                                }
+                                dataLoader.loadMetadataFromAssets()?.let { meta ->
+                                    repository.updateTimetableMetadata(meta.copy(lastUpdated = System.currentTimeMillis()))
+                                }
+                                assetFallbackLoaded = true
+                            }
                         } else {
-                            remoteMeta.copy(lastUpdated = System.currentTimeMillis())
+                            remoteSynced = true
                         }
-                        repository.updateTimetableMetadata(resolvedMeta)
-                        if (syncedEntries > 0) {
-                            AlarmSyncCoordinator.resyncAll(
-                                context = getApplication(),
-                                repository = repository,
-                                force = true,
-                                preserveImminentExisting = true,
-                                dispatcher = ioDispatcher,
-                                reason = "manual_settings_sync"
-                            )
-                        }
-                        remoteSynced = true
                     } else if (dataLoader != null && (repository.syncRepository == null || existingCount == 0)) {
                         val entries = dataLoader.loadFromAssets()
                         if (entries.isNotEmpty()) {
@@ -743,20 +759,28 @@ class SettingsViewModel(
                     }
                     totalEntries = repository.dao.getEntryCount()
                 }
-                val format = SimpleDateFormat("h:mm a, MMM d", Locale.getDefault())
-                val timeString = "Synced at ${format.format(Date())}"
-                repository.setLastSyncTime(timeString)
-                val syncStatus = when {
-                    remoteSynced -> "Cloud release verified · $totalEntries lectures"
-                    assetFallbackLoaded -> "$totalEntries lectures loaded"
-                    else -> "Offline mode · $totalEntries cached lectures preserved"
+                if (remoteSynced || assetFallbackLoaded) {
+                    val format = SimpleDateFormat("h:mm a, MMM d", Locale.getDefault())
+                    val timeString = "Synced at ${format.format(Date())}"
+                    repository.setLastSyncTime(timeString)
+                    val successMsg = when {
+                        remoteSynced && entriesDownloaded -> "Timetable synchronized (Updated from cloud · $totalEntries lectures)"
+                        remoteSynced -> "Timetable up to date (Cloud release verified · $totalEntries lectures)"
+                        else -> "Timetable synchronized ($totalEntries lectures loaded)"
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        isSyncing = false,
+                        lastSyncTime = timeString,
+                        successMessage = successMsg
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isSyncing = false,
+                        successMessage = "Offline mode · $totalEntries cached lectures preserved (cloud unreachable)"
+                    )
                 }
-                _uiState.value = _uiState.value.copy(
-                    isSyncing = false,
-                    lastSyncTime = timeString,
-                    successMessage = "Timetable synchronized ($syncStatus)"
-                )
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
                     errorMessage = "Synchronization failed: ${e.localizedMessage ?: "Unknown network/database error"}"

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.core.util.TimeUtil
 import com.lectures.features.timetable.domain.ActivityCategory
+import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.RoomFloorBadge
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.rememberLecturesWindow
@@ -472,6 +473,11 @@ internal fun QuickAddActivityForm(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp)
         )
+    }
+
+    if (activityAlarmMinutes != null && activityAlarmMinutes > 0) {
+        Spacer(modifier = Modifier.height(8.dp))
+        ExactAlarmPermissionNotice(visible = true)
     }
 
     Spacer(modifier = Modifier.height(16.dp))

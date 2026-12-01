@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.ui.components.RoomFloorBadge
+import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
 
@@ -566,6 +567,10 @@ internal fun PreClassAlertReminderCard(
                             )
                         }
                     }
+                }
+                if (selectedAlarmMinutes != null && selectedAlarmMinutes > 0) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExactAlarmPermissionNotice(visible = true)
                 }
             }
         }

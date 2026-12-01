@@ -37,6 +37,7 @@ import com.lectures.features.timetable.domain.ActivityCategory
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.ui.components.AdaptiveSheetOrDialog
 import com.lectures.ui.components.DedicatedTimePickerDialog
+import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.RoomFloorBadge
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.onCtrlEnter
@@ -579,6 +580,11 @@ fun AddActivitySheet(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
+                }
+
+                if (alarmMinutes != null && alarmMinutes!! > 0) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ExactAlarmPermissionNotice(visible = true)
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
