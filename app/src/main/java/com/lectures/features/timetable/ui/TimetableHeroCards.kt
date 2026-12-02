@@ -77,7 +77,7 @@ fun NextUpHeroCard(
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
@@ -97,12 +97,17 @@ fun NextUpHeroCard(
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.5.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
+                Spacer(modifier = Modifier.weight(1f))
+
                 Row(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -118,7 +123,9 @@ fun NextUpHeroCard(
                         text = session.startsInText ?: if (session.startTime.isNotBlank()) "Starts ${session.startTime}" else "Upcoming",
                         color = Color.White,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -300,7 +307,9 @@ fun NextUpHeroCard(
                     Text(
                         text = if (session.isAlarmSet) "Alarm Set (${leadMins}m)" else "Set ${leadMins}m Alarm",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -326,7 +335,9 @@ fun NextUpHeroCard(
                     Text(
                         text = "Quick Note",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -385,19 +396,23 @@ fun DockedUpNextBar(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "UP NEXT • ${session.startTime}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = accentColor
+                            color = accentColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "• ${session.courseCode}",
                             fontSize = 11.sp,
-                            color = ext.textMuted
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
@@ -405,10 +420,13 @@ fun DockedUpNextBar(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = textPrimary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(10.dp))
 
             Box(
                 modifier = Modifier
@@ -419,7 +437,9 @@ fun DockedUpNextBar(
                     text = startsInText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = accentColor
+                    color = accentColor,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

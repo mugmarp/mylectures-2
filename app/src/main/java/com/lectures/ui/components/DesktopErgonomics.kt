@@ -32,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -172,7 +175,11 @@ fun AdaptiveSheetOrDialog(
             )
         ) {
             var entered by remember { mutableStateOf(reducedMotion) }
-            LaunchedEffect(Unit) { entered = true }
+            val dialogFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                entered = true
+                try { dialogFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
             val dialogScale by animateFloatAsState(
                 targetValue = if (entered) 1f else 0.95f,
                 animationSpec = if (reducedMotion) snap() else MotionSpec.standardSpring(),
@@ -194,6 +201,8 @@ fun AdaptiveSheetOrDialog(
                 .widthIn(min = 400.dp, max = dialogMaxW)
                 .heightIn(max = dialogMaxH)
                 .fillMaxWidth()
+                .focusRequester(dialogFocusRequester)
+                .focusTarget()
                 .onEscapeKey(onDismissRequest)
                 .let { if (sheetTestTag != null) it.testTag(sheetTestTag) else it }
                 .then(modifier)

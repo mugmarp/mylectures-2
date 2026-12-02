@@ -547,21 +547,27 @@ fun OfflineArchiveCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Offline Archive",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = textPrimary
+                        color = textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Original imported schedule fallback",
                         fontSize = 12.sp,
-                        color = textMuted
+                        color = textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(10.dp))
 
             OutlinedButton(
                 onClick = onViewClick,

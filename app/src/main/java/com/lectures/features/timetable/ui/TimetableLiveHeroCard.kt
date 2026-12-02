@@ -80,7 +80,7 @@ fun HappeningNowHeroCard(
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LivePulseBadge(
@@ -95,8 +95,11 @@ fun HappeningNowHeroCard(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                 )
 
+                Spacer(modifier = Modifier.weight(1f))
+
                 Row(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -112,7 +115,9 @@ fun HappeningNowHeroCard(
                         text = remainingText,
                         color = Color.White,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

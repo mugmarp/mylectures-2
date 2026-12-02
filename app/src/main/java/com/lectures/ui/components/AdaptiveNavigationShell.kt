@@ -241,6 +241,7 @@ fun AdaptiveNavigationRailOrSidebar(
                             border = BorderStroke(1.dp, progBorderColor),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .desktopHoverable()
                                 .clickable(onClick = onOpenAcademicProfile)
@@ -546,7 +547,8 @@ private fun CompactUtilityRailButton(
                 fontSize = 10.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = contentTint,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

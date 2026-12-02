@@ -111,7 +111,7 @@ fun VacantRoomsScreen(
                         nowCal.get(Calendar.HOUR_OF_DAY),
                         nowCal.get(Calendar.MINUTE)
                     )
-                    kotlinx.coroutines.delay(60_000L)
+                    kotlinx.coroutines.delay(15_000L)
                 }
             }
         }

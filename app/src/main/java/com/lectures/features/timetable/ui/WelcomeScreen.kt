@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -366,7 +367,7 @@ fun WelcomeScreen(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.MeetingRoom,
                     iconBg = if (isDark) Color(0xFF064E3B).copy(alpha = 0.45f) else Color(0xFFDCFCE7),
-                    iconTint = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
+                    iconTint = if (isDark) Color(0xFF34D399) else Color(0xFF047857),
                     tag = "Campus",
                     title = "Free Rooms",
                     description = "Locate empty halls for revision",
@@ -385,7 +386,7 @@ fun WelcomeScreen(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.TaskAlt,
                     iconBg = if (isDark) Color(0xFF78350F).copy(alpha = 0.4f) else Color(0xFFFEF3C7),
-                    iconTint = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+                    iconTint = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
                     tag = "Tasks",
                     title = "Coursework",
                     description = "Track assignments, tests & deadlines",
@@ -423,10 +424,13 @@ fun WelcomeScreen(
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             Icons.Default.VerifiedUser,
                             contentDescription = null,
@@ -438,7 +442,9 @@ fun WelcomeScreen(
                             text = "Disclaimer & Terms",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = textPrimary
+                            color = textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -685,7 +691,8 @@ fun WelcomeBentoCard(
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 color = textPrimary,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -693,7 +700,8 @@ fun WelcomeBentoCard(
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
                 color = textSecondary,
-                maxLines = 2
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

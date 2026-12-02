@@ -239,18 +239,29 @@ fun CalendarScreen(
 
     Scaffold(
         modifier = Modifier.onKeyEvent { event ->
-            if (event.type == KeyEventType.KeyDown && !hasOverlayOpen) {
+            if (event.type == KeyEventType.KeyDown) {
                 val cmdOrCtrl = event.isCtrlPressed || event.isMetaPressed
                 when {
-                    cmdOrCtrl && event.key == Key.N -> {
+                    event.key == Key.Escape && hasOverlayOpen -> {
+                        showAddActivitySheet = false
+                        editingActivityId = null
+                        editingTaskId = null
+                        showProfileSheet = false
+                        detailActivityId = null
+                        detailLectureKey = null
+                        deleteEventId = null
+                        deleteTaskId = null
+                        true
+                    }
+                    !hasOverlayOpen && cmdOrCtrl && event.key == Key.N -> {
                         showAddActivitySheet = true
                         true
                     }
-                    event.key == Key.DirectionLeft && uiState.activeTabMode == CalendarTabMode.MONTH_PLANNER -> {
+                    !hasOverlayOpen && event.key == Key.DirectionLeft && uiState.activeTabMode == CalendarTabMode.MONTH_PLANNER -> {
                         viewModel.previousDay()
                         true
                     }
-                    event.key == Key.DirectionRight && uiState.activeTabMode == CalendarTabMode.MONTH_PLANNER -> {
+                    !hasOverlayOpen && event.key == Key.DirectionRight && uiState.activeTabMode == CalendarTabMode.MONTH_PLANNER -> {
                         viewModel.nextDay()
                         true
                     }

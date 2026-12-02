@@ -359,7 +359,9 @@ fun QuickChangeProgrammeDialog(
                                 )
                             },
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.desktopHandCursor()
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .desktopHandCursor()
                         )
                     }
                 }
@@ -411,7 +413,9 @@ fun QuickChangeProgrammeDialog(
                                     )
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.desktopHandCursor()
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .desktopHandCursor()
                             )
                         }
                     }

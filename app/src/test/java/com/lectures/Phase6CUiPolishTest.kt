@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -194,5 +195,62 @@ class Phase6CUiPolishTest {
         }
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodesWithText("Add New Task").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun calendarScreenDismissesOpenOverlayOnEscapeKey() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides configuredCopy(1280, 800)) {
+                AppTheme(themeMode = ThemeMode.LIGHT) {
+                    CalendarScreen()
+                }
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Academic Calendar").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("topbar_academic_info_btn").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Academic Info").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNode(isDialog()).performKeyInput {
+            pressKey(Key.Escape)
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("Academic Info").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun welcomeScreenNarrowLargeFontScaleRendersAndMeetsTouchTargets() {
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current.density
+            val config = configuredCopy(320, 640, fontScale = 1.5f)
+            CompositionLocalProvider(
+                LocalConfiguration provides config,
+                LocalDensity provides Density(density = baseDensity, fontScale = 1.5f)
+            ) {
+                AppTheme(themeMode = ThemeMode.LIGHT) {
+                    WelcomeScreen(onGetStarted = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("welcome_disclaimer_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("welcome_terms_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("get_started_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
     }
 }
