@@ -25,45 +25,63 @@ gradle :app:compileDebugKotlin
 gradle assembleDebug
 gradle :app:assembleRelease
 
-# Run full unit + Robolectric + Compose UI test suite
+# Run full unit + Robolectric + Compose UI test suite (auto-uses local robolectric.dependency.dir if present)
 gradle :app:testDebugUnitTest
 
-# Verify Roborazzi visual snapshots
+# Record & verify Roborazzi visual snapshots
+gradle :app:recordRoborazziDebug
 gradle :app:verifyRoborazziDebug
+
+# Verify prepackaged SQLite asset matches Room v12 schema
+python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
 
 # Run code style and Android lint checks
 gradle check
 ```
 > Use `gradle` directly (not `./gradlew`).
 
+### Firebase, Signing & CI Configuration
+* **Firebase (`app/google-services.json`, `firestore.rules`)**: Builds succeed even without `app/google-services.json` (`missingGoogleServicesStrategy = WARN`), though Firestore sync, Google Sign-In, and App Check require a valid project config. Debug builds attach `DebugAppCheckProviderFactory` via reflection; release builds enforce `PlayIntegrityAppCheckProviderFactory`.
+* **Local Release Signing**: Copy `signing.properties.example` to understand required variables (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`, alias `upload`). When absent, `signingConfigs.release` automatically falls back to `debug.keystore`.
+* **GitHub Actions CI Secrets**: Configure `GOOGLE_SERVICES_JSON`, `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in repository secrets so `.github/workflows/android-ci.yml` signs release APKs with the upload keystore.
+
 ---
 
 ## 2. Adding a New Academic Programme or Timetable Dataset
 
 Timetable schedules are bundled inside the assets folder:
-* Location: `app/src/main/assets/timetable_export.json`
+* Primary prepackaged DB: `app/src/main/assets/mustime_prepopulated.db`
+* Source JSON & Metadata: `app/src/main/assets/timetable_export.json` and `app/src/main/assets/timetable_metadata.json`
 
-### JSON Structure:
+### JSON Structure (`timetable_export.json`):
 ```json
 [
   {
-    "courseCode": "BCS 2101",
-    "courseTitle": "Data Structures & Algorithms",
-    "dayOfWeek": "Monday",
-    "startTime": "08:00",
-    "endTime": "10:00",
-    "room": "LT 2",
+    "natural_key": "BCS II|BCS 2101|Monday|08:00",
+    "program_group": "BCS II",
+    "day": "Monday",
+    "time_slot": "08:00-10:00",
+    "start_time": "08:00",
+    "end_time": "10:00",
+    "course_code": "BCS 2101",
+    "course_title": "Data Structures & Algorithms",
+    "session_type": "Lecture",
     "lecturer": "Dr. Sarah Namubiru",
-    "sessionType": "Lecture",
-    "program_group": "BCS II"
+    "room": "LT 2",
+    "shared_with": ["BSE II"]
   }
 ]
 ```
 
-### Steps to Add:
-1. Append new JSON entries with the corresponding `programmeGroup` string.
+### Steps to Update:
+1. Append or edit JSON entries in `timetable_export.json` using the `program_group` string (plus unique `natural_key`).
 2. In `app/src/main/java/com/lectures/features/onboarding/FacultyData.kt`, ensure the faculty, programme name, and years are registered in the `FACULTIES` list.
-3. Upon launch, `DataLoader.kt` automatically verifies hashes and updates SQLite via Room.
+3. Regenerate and validate the bundled Room prepackaged database so fresh installs receive the updated rows immediately:
+   ```bash
+   python3 tools/generate_prepopulated_db.py --schemas app/schemas
+   python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
+   ```
+4. On first install, Room copies `mustime_prepopulated.db` via `createFromAsset`. `DataLoader.kt` only parses `timetable_export.json` if `entryCount < 1000`, and refreshes remote updates via `ETagStore`.
 
 ---
 

@@ -65,7 +65,7 @@
 ### B. ViewModel Layer (`com.lectures.features.*`)
 * Dedicated lifecycle-aware `ViewModel`s (`TimetableViewModel`, `CalendarViewModel`, `NotesViewModel`, `TasksViewModel`, `SettingsViewModel`) expose immutable `StateFlow` UI state with zero `Activity`/`View` references.
 * `TimetableViewModel` drives schedule queries, live countdown ticks, and temporary Preview Mode (`peekingProgramme`).
-* `SettingsViewModel` manages notification lead times, daily digest scheduling, theme/accent persistence, manual timetable/cloud sync, JSON backup export, and update dialog state.
+* `SettingsViewModel` manages notification lead times, daily digest scheduling, theme/accent persistence, anonymous diagnostics opt-out, manual timetable/cloud sync, JSON backup export/import, and update dialog state.
 
 ### C. Data & Repository Layer (`com.lectures.features.timetable.data`)
 * **`TimetableRepository`**:
@@ -73,9 +73,9 @@
   * Employs `getLocalSchedule(programme)` which resolves programme aliases, queries Room candidate entries via `getScheduleCandidates`, filters by `entryMatchesGroup`, and runs deterministic in-memory deduplication.
 * **Strict Non-Destructive Migrations (`AppDatabase` v12)**:
   * Guarantees preservation of student notes, coursework deadlines, and custom activities across upgrades.
-  * Uses `fallbackToDestructiveMigrationFrom(1)` with explicit migrations `MIGRATION_2_3` through `MIGRATION_11_12`, adding `AttachmentStore` relative paths (`attachmentPath`), soft-delete tombstones (`isDeleted`), UUID deduplication (`clientUuid`), and multi-tenant isolation (`ownerId`).
+  * Uses `fallbackToDestructiveMigrationFrom(true, 1)` with explicit migrations `MIGRATION_2_3` through `MIGRATION_11_12`, adding `AttachmentStore` relative paths (`attachmentPath`), soft-delete tombstones (`isDeleted`), UUID deduplication (`clientUuid`), and multi-tenant isolation (`ownerId`).
 * **`DataLoader`**:
-  * Pre-populates the local database on initial launch from bundled academic assets (`mustime_prepopulated.db` / `timetable_export.json`) with `ETagStore` change tracking.
+  * Copies `app/src/main/assets/mustime_prepopulated.db` on first install via `Room.databaseBuilder(...).createFromAsset(...)`, falls back to parsing `timetable_export.json` if `entryCount < 1000`, and seeds `timetable_metadata` plus a first-launch sample note and assignment (`ETagStore` tracks HTTP sync headers separately).
 
 ### D. Timetable Matching & Specialization Architecture (`com.lectures.features.timetable.domain`)
 * **`TimetableMatcher`**:
@@ -108,7 +108,7 @@
 * **`AlarmReceiver`, `ClassAlarmReceiver`, `TaskReminderReceiver`, `TaskActionReceiver`**:
   * Guard `goAsync()` background work with bounded `withTimeout(...)` limits inside Android's broadcast execution window.
 * **`TimetableSyncWorker`** (`androidx.work.WorkManager`):
-  * Periodically syncs remote timetable updates (24h cadence), flushes queued anonymous feedback, and throttles release notifications to every 36 hours.
+  * Periodically syncs remote timetable updates (12h cadence), flushes queued anonymous feedback, and throttles release notifications to every 36 hours.
 
 ---
 
@@ -120,7 +120,7 @@
   * **Live Preview Syntax Transformation (`MarkdownLiveVisualTransformation`)**: Implements `VisualTransformation` with `OffsetMapping.Identity` for Compose `BasicTextField` with 1:1 character mapping.
 * **Desktop Master-Detail & 3-Zone Editor (`NotesScreen`, `NoteEditorScreen`)**:
   * Compact/medium screens switch cleanly between the notes library and full-screen editor (`BackHandler`-managed).
-  * Wide workspaces (`windowInfo.isWideWorkspace`) present a split library/preview pane on `NotesScreen`, plus a 3-mode editor (`Split` / `Write` / `Preview`), live word/read-time counter, keyboard shortcuts (`Ctrl+B`, `Ctrl+I`, `Ctrl+S`), and docked `Inspector` pane for course tags, class alarms, and attachments.
+  * Wide workspaces (`windowInfo.isWideWorkspace`) present a split library/preview pane on `NotesScreen`, plus a 3-mode editor (`Split` / `Write` / `Preview`), live word/read-time counter, keyboard shortcuts (`Ctrl+B`, `Ctrl+I`, `Ctrl+K`, `Ctrl+S`, `Ctrl+/`, `Esc`), and docked `Inspector` pane for course tags, class alarms, and attachments.
 * **`AttachmentStore` (`core/storage/AttachmentStore.kt`)**:
   * Copies picked documents via zero-permission Android SAF / Photo Picker (`ActivityResultContracts.OpenDocument`) into internal `files/attachments/` storage, enforces size/filename sanitization, and deletes orphaned files cleanly when notes are deleted.
 
@@ -131,7 +131,7 @@
 * **`AuthRepository` (`core/auth/AuthRepository.kt`)**:
   * Integrates Google Sign-In via Jetpack `CredentialManager` (`GetSignInWithGoogleOption`) and Firebase Auth without relying on unprovisioned anonymous authentication.
 * **`SyncRepository` & `SyncConflictResolver` (`core/sync/`)**:
-  * Bidirectional synchronization between local Room SQLite (`ownerId`-scoped) and Firestore (`/users/{uid}/notes|events|assignments|settings`), attaching snapshot error listeners, promoting guest-mode records on first sign-in, forking simultaneous note edits into conflict drafts (`"[Sync Conflict]"`), and purging signed-out user data via `purgeUserDataOnSignOut(uid)`.
+  * Bidirectional synchronization between local Room SQLite (`ownerId`-scoped) and Firestore (`/users/{uid}/notes|events|assignments|settings`), attaching snapshot error listeners, promoting guest-mode records on first sign-in, merging simultaneous note edits with inline conflict dividers (`--- [Offline Draft from This Device] ---` / `--- [Conflicting Revision from Remote Device] ---`), and purging signed-out user data via `purgeUserDataOnSignOut(uid)`.
 * **`FeedbackManager` (`features/feedback/FeedbackManager.kt`)**:
   * Submits anonymous feedback to Firestore `/feedback/{feedbackId}` bounded by `withTimeoutOrNull(1200L)` so offline submissions queue immediately into `pending_feedback_retry_queue` for retry on launch.
 
@@ -148,8 +148,8 @@
 
 ## 7. Automated Verification & Visual Regression Architecture
 
-The test suite under `app/src/test/java/com/lectures/` covers six integrated verification layers:
+The test suite under `app/src/test/java/com/lectures/` (36 test files, 269 `@Test` cases) covers six integrated verification layers:
 * **Phase 1–2**: Firestore rules parity, multi-user sync & conflict resolution (`Phase1SecurityAndSyncAuditTest`, `SyncConflictResolverTest`), Room schema migrations v2–v12, and DataStore/prefs consistency (`Phase2PersistenceAndMigrationTest`, `DatabaseMigrationTest`).
 * **Phase 3–4**: Deterministic alarm/boot recovery, permission non-nagging, Calendar/Room/Markdown/Attachment/`InAppUpdateManager` boundary suites (`Phase3AlarmAndNotificationTest`, `Phase4DomainAndUpdaterTest`).
-* **Phase 5 & Roborazzi**: Compose CUJs across phone (`360x800`), foldable (`674x841`), and desktop (`1280x800` + `fontScale = 1.5f`) qualifiers (`Phase5UiAndAdaptiveTabletTest`, `RoborazziVisualSnapshotTest`).
+* **Phase 5 & Roborazzi**: Compose CUJs across phone (`360x800`), foldable (`674x841`), and desktop (`1280x800` + `fontScale = 1.5f`) qualifiers (`Phase5UiAndAdaptiveTabletTest`, `RoborazziVisualSnapshotTest` with 5 snapshot targets).
 * **Phase 6**: R8/ProGuard keep rules, manifest/export/Play Policy compliance, and release APK assembly (`Phase6BuildHardeningAndPlayPolicyTest`).

@@ -11,7 +11,9 @@ This document details the local database architecture implemented using **Androi
 ## 1. Overview
 
 * **Database Class**: `com.lectures.core.database.AppDatabase`
-* **Version**: `12` (`MIGRATION_2_3` through `MIGRATION_11_12`)
+* **Database File**: `mustime_db` (bootstrapped on first install via `createFromAsset("mustime_prepopulated.db")`)
+* **Version**: `12` (`MIGRATION_2_3` through `MIGRATION_11_12`, `exportSchema = true` under `app/schemas/`)
+* **Type Converters**: `@TypeConverters(Converters::class)` (JSON serialization for `List<String>` fields)
 * **Entities**:
   1. `TimetableEntry` (`timetable`)
   2. `Assignment` (`assignments`)
@@ -26,26 +28,30 @@ This document details the local database architecture implemented using **Androi
 ### A. `timetable` (`TimetableEntry`)
 Stores academic lecture sessions, practical labs, and clinical rotations.
 
+**Indices**: `(program_group, start_time)`, `(day, start_time)`, `(course_code)`
+
 | Column | Type | Primary Key | Description |
 |---|---|:---:|---|
-| `natural_key` | `TEXT` | ✅ | Composite unique hash (e.g. `BCS II|BCS2101|Monday|08:00`) |
-| `course_code` | `TEXT` | ❌ | Course code (e.g. `BCS2101`) |
-| `course_title` | `TEXT` | ❌ | Full course title |
+| `natural_key` | `TEXT` | ✅ | Composite unique key (e.g. `BCS II|BCS2101|Monday|08:00`) |
+| `program_group` | `TEXT` | ❌ | Associated academic programme cohort |
 | `day` | `TEXT` | ❌ | Day name (`Monday`, `Tuesday`...) |
 | `time_slot` | `TEXT` | ❌ | Original time slot string from source data (e.g. `08:00-9:00`) |
 | `start_time` | `TEXT` | ❌ | Format `HH:mm` (e.g. `08:00`) |
-| `end_time` | `TEXT` | ❌ | Format `HH:mm` (e.g. `10:00`) |
-| `session_type` | `TEXT` | ❌ | `Lecture`, `Lab`, `Clinical`, `Practical`, `Association` |
-| `lecturer` | `TEXT` | ❌ | Lecturer / Professor name |
-| `room` | `TEXT` | ❌ | Classroom / Hall name (e.g. `S211`, `GFL02`) |
-| `floor` | `INTEGER` | ❌ | Building floor index (0 = Ground, 1 = 1st, 2 = 2nd, 3 = 3rd, 4 = 4th; nullable) |
-| `program_group` | `TEXT` | ❌ | Associated academic programme cohort |
-| `shared_with` | `TEXT` | ❌ | Serialized list of other programme cohorts sharing the session |
+| `end_time` | `TEXT?` | ❌ | Format `HH:mm` (e.g. `10:00`; nullable, derived from `time_slot` or `start_time + 60m` when null) |
+| `course_code` | `TEXT` | ❌ | Course code (e.g. `BCS2101`) |
+| `course_title` | `TEXT` | ❌ | Full course title |
+| `session_type` | `TEXT?` | ❌ | `Lecture`, `Lab`, `Clinical`, `Practical`, `Association` (nullable) |
+| `lecturer` | `TEXT?` | ❌ | Lecturer / Professor name (nullable) |
+| `room` | `TEXT?` | ❌ | Classroom / Hall name (e.g. `S211`, `GFL02`; nullable) |
+| `shared_with` | `TEXT` | ❌ | JSON-serialized `List<String>` of sharing programme cohorts via `Converters` |
+| `floor` | `INTEGER?` | ❌ | Building floor index (0 = Ground, 1 = 1st, 2 = 2nd, 3 = 3rd, 4 = 4th; nullable) |
 
 ---
 
 ### B. `assignments` (`Assignment`)
 Stores student tasks, coursework deadlines, and reminders.
+
+**Indices**: `(completed)`, `(dueDate)`, `(courseCode)`, `(clientUuid)` `UNIQUE`, `(ownerId)`
 
 | Column | Type | Primary Key | Description |
 |---|---|:---:|---|
@@ -54,18 +60,20 @@ Stores student tasks, coursework deadlines, and reminders.
 | `title` | `TEXT` | ❌ | Title of task / assignment |
 | `courseCode` | `TEXT` | ❌ | Linked course code |
 | `dueDate` | `TEXT` | ❌ | Due date string (e.g. `2026-10-14 17:00`) |
-| `reminderMinutes` | `INTEGER` | ❌ | Minutes before deadline for alarm notification (nullable) |
-| `priority` | `TEXT` | ❌ | `Urgent`, `High`, `Medium`, `Low` |
+| `reminderMinutes` | `INTEGER?` | ❌ | Minutes before deadline for alarm notification (nullable) |
+| `priority` | `TEXT` | ❌ | `High`, `Medium`, `Low` (default `Medium`) |
 | `notes` | `TEXT` | ❌ | Additional assignment details |
 | `completed` | `INTEGER` | ❌ | Boolean flag (0 = false, 1 = true) |
 | `updatedAt` | `INTEGER` | ❌ | Unix timestamp in milliseconds |
 | `isDeleted` | `INTEGER` | ❌ | Soft-delete tombstone flag for sync (0 = active, 1 = deleted) |
-| `ownerId` | `TEXT` | ❌ | Firebase UID owner or `NULL` in local Guest mode |
+| `ownerId` | `TEXT?` | ❌ | Firebase UID owner or `NULL` in local Guest mode (nullable) |
 
 ---
 
 ### C. `custom_events` (`CustomEvent`)
 Stores personal student activities (e.g. group discussions, gym, library revision).
+
+**Indices**: `(dayOfWeek, startTime)`, `(clientUuid)` `UNIQUE`, `(ownerId)`
 
 | Column | Type | Primary Key | Description |
 |---|---|:---:|---|
@@ -78,33 +86,35 @@ Stores personal student activities (e.g. group discussions, gym, library revisio
 | `location` | `TEXT` | ❌ | Optional venue or library room |
 | `notes` | `TEXT` | ❌ | Optional notes |
 | `repeatWeekly` | `INTEGER` | ❌ | Weekly recurrence flag (0 = one-off, 1 = weekly) |
-| `alarmMinutes` | `INTEGER` | ❌ | Reminder alert in minutes (nullable) |
+| `alarmMinutes` | `INTEGER?` | ❌ | Reminder alert in minutes (nullable) |
 | `category` | `TEXT` | ❌ | `Study`, `Lab`, `Sports`, `Club`, `Personal`, `Exam` |
 | `colorTag` | `TEXT` | ❌ | Hex accent color (default `#2563EB`) |
 | `updatedAt` | `INTEGER` | ❌ | Unix timestamp in milliseconds |
 | `isDeleted` | `INTEGER` | ❌ | Soft-delete tombstone flag for sync (0 = active, 1 = deleted) |
-| `ownerId` | `TEXT` | ❌ | Firebase UID owner or `NULL` in local Guest mode |
+| `ownerId` | `TEXT?` | ❌ | Firebase UID owner or `NULL` in local Guest mode (nullable) |
 
 ---
 
 ### D. `lecture_notes` (`LectureNote`)
 Stores rich summaries, linked class notes, attachments, and revision checklists.
 
+**Indices**: `(updatedAt)`, `(isDeleted)`, `(ownerId)`
+
 | Column | Type | Primary Key | Description |
 |---|---|:---:|---|
 | `naturalKey` | `TEXT` | ✅ | Unique key linking to timetable class or standalone UUID |
 | `content` | `TEXT` | ❌ | Full Markdown note content |
 | `updatedAt` | `INTEGER` | ❌ | Unix timestamp in milliseconds |
-| `colourTag` | `TEXT` | ❌ | Course/note grouping tag (legacy column name) |
-| `alarmMinutes` | `INTEGER` | ❌ | Pre-class alert minutes (nullable) |
-| `title` | `TEXT` | ❌ | Note title (nullable) |
-| `tag` | `TEXT` | ❌ | Academic tag (e.g. `Lecture`, `Revision`) |
-| `attachedClass` | `TEXT` | ❌ | Class description string if linked to a session |
-| `attachmentName` | `TEXT` | ❌ | Display name of attached file |
-| `attachmentPath` | `TEXT` | ❌ | Stable internal path inside `files/attachments/` |
+| `colourTag` | `TEXT?` | ❌ | Course/note grouping tag (legacy column name; nullable) |
+| `alarmMinutes` | `INTEGER?` | ❌ | Pre-class alert minutes (nullable) |
+| `title` | `TEXT?` | ❌ | Note title (nullable) |
+| `tag` | `TEXT?` | ❌ | Academic tag (e.g. `Lecture`, `Revision`; nullable) |
+| `attachedClass` | `TEXT?` | ❌ | Class description string if linked to a session (nullable) |
+| `attachmentName` | `TEXT?` | ❌ | Display name of attached file (nullable) |
+| `attachmentPath` | `TEXT?` | ❌ | Stable internal path inside `files/attachments/` (nullable) |
 | `isPinned` | `INTEGER` | ❌ | Pinned priority flag (0 = false, 1 = true) |
 | `isDeleted` | `INTEGER` | ❌ | Soft-delete tombstone flag for sync (0 = active, 1 = deleted) |
-| `ownerId` | `TEXT` | ❌ | Firebase UID owner or `NULL` in local Guest mode |
+| `ownerId` | `TEXT?` | ❌ | Firebase UID owner or `NULL` in local Guest mode (nullable) |
 
 ---
 
@@ -117,13 +127,13 @@ Tracks the current timetable release version and sync status.
 | `versionLabel` | `TEXT` | ❌ | e.g. `Draft 2`, `Final Timetable` |
 | `status` | `TEXT` | ❌ | e.g. `Active Draft`, `Official Final` |
 | `isFinal` | `INTEGER` | ❌ | 1 = final release, 0 = draft |
-| `draftNumber` | `INTEGER` | ❌ | null when final; 1, 2, 3… during drafts |
+| `draftNumber` | `INTEGER?` | ❌ | `NULL` when final; 1, 2, 3… during drafts |
 | `academicYear` | `TEXT` | ❌ | e.g. `2026/2027` |
 | `semester` | `TEXT` | ❌ | e.g. `Semester 1` |
-| `releaseNotes` | `TEXT` | ❌ | Optional release notes |
+| `releaseNotes` | `TEXT?` | ❌ | Optional release notes (nullable) |
 | `lastUpdated` | `INTEGER` | ❌ | Unix timestamp in milliseconds |
 | `source` | `TEXT` | ❌ | e.g. `MUST Academic Registrar` |
-| `totalSessions` | `INTEGER` | ❌ | Total scheduled sessions in this release |
+| `totalSessions` | `INTEGER` | ❌ | Total scheduled sessions in this release (default `1304`) |
 
 ---
 

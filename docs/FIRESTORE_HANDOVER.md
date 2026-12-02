@@ -38,21 +38,21 @@ The active `firestore.rules` file enforces a strict **Least-Privilege & Zero-Tru
 - **Write Policy:** All writes are completely closed to clients (`allow write: if false;`). Seeding and updates must be executed via administrative service accounts (Admin SDK / Cloud Functions / developer scripts).
 
 #### Document Schema Contract (`TimetableEntry`):
+The Firestore document ID equals `natural_key`, and `SyncRepository.toTimetableEntry()` maps the following fields:
 ```json
 {
-  "natural_key": "BCS II|BCS2101|Monday|08:00",
-  "course_code": "BCS2101",
-  "course_title": "Data Structures and Algorithms",
+  "program_group": "BCS II",
   "day": "Monday",
+  "time_slot": "08:00-10:00",
   "start_time": "08:00",
   "end_time": "10:00",
+  "course_code": "BCS2101",
+  "course_title": "Data Structures and Algorithms",
+  "session_type": "Lecture",
+  "lecturer": "Silver Onyango",
   "room": "S211",
   "floor": 2,
-  "lecturer": "Silver Onyango",
-  "session_type": "Lecture",
-  "program_group": "BCS II",
-  "shared_with": ["BSE II"],
-  "updated_at": 1729864200000
+  "shared_with": ["BSE II"]
 }
 ```
 
@@ -66,7 +66,7 @@ The client's `SyncRepository` and `TimetableVersionResolver` continuously listen
   "semester": "Semester 1",
   "release_notes": "Added practical sessions for Chemistry and Biology laboratories.",
   "total_sessions": 1304,
-  "published_at": 1729864200000
+  "last_updated": 1729864200000
 }
 ```
 
@@ -145,7 +145,7 @@ The client's `SyncRepository` and `TimetableVersionResolver` continuously listen
 2. **Google Sign-In Implementation:**
    - Real authentication is implemented in `com.lectures.core.auth.AuthRepository` via Jetpack **Credential Manager** (`GetSignInWithGoogleOption`).
    - The SHA-1 and SHA-256 fingerprint hashes from the debug and release keystores must be registered in the Firebase Console under Project Settings -> Android App (`com.lectures.must`).
-   - The Web Client ID for Credential Manager should be populated in `strings.xml` (`default_web_client_id`) when Google Sign-In is activated in the UI.
+   - The Web Client ID (`default_web_client_id`) for Credential Manager is auto-generated into Android resources by the `com.google.gms.google-services` Gradle plugin from `app/google-services.json` (do not hardcode it manually in `strings.xml`).
 
 ---
 
@@ -161,7 +161,7 @@ The university timetable portal publishes sessions under specific track cohorts.
   - Year 3: `BIOLOGY`, `CHEMISTRY`, `MATHEMATICS`, `PHYSICS`
 - **HEAP (Higher Education Access Certificate):**
   - Cohorts: `Biology-Chemistry`, `Physics-Maths`, `Chemistry- Maths`
-- **DLT (Diploma in Medical Laboratory Technology):**
+- **DLT (Diploma in Science Laboratory Technology):**
   - Year 1: `DLT I`
   - Year 2: `DLT-BIOLOGY II`, `DLT-CHEMISTRY II`, `DLT-PHYSICS II`
 - **BBA (Bachelor of Business Administration):**
@@ -189,9 +189,9 @@ When ingesting new HTML tables from `timetable.must.ac.ug`:
 - Metadata listener updates Room's `TimetableMetadata` entity, dynamically reflecting version badges on the top bar.
 
 ### 5.2 Conflict Resolution & Tombstones (`SyncConflictResolver.kt`)
-- **Strategy:** Additive Union with Last-Write-Wins (LWW) based on `updatedAt` / `lastModified`.
-- **Lecture Notes Safety:** If both client and remote edited a note on the exact same lecture slot (`naturalKey`), the conflict is **forked into a conflict draft** (`"[Sync Conflict] Note content..."`) rather than overwritten, preventing student note loss.
-- **Tombstones:** Soft deletions write `isDeleted = true` and `deletedAt = timestamp`. Every 30 days, tombstones are permanently pruned by `purgeNoteTombstones()`.
+- **Strategy:** Additive Union with Last-Write-Wins (LWW) based on `updatedAt` / `updated_at`.
+- **Lecture Notes Safety:** If both client and remote edited distinct non-empty content on the exact same lecture slot (`naturalKey`), `SyncConflictResolver` preserves both contributions inside a unified note using explicit inline dividers (`--- [Offline Draft from This Device] ---` or `--- [Conflicting Revision from Remote Device] ---`) rather than overwriting or orphaning the slot key.
+- **Tombstones:** Soft deletions write `isDeleted = true` (`is_deleted = true`) and update `updatedAt` (`updated_at` timestamp; there is no separate `deletedAt` column). Whenever a full sync completes with `pushFailures == 0`, tombstones older than 30 days are pruned across all three user entities via `purgeNoteTombstones()`, `customEventDao().purgeTombstones()`, and `assignmentDao().purgeTombstones()`.
 
 ---
 
@@ -209,6 +209,6 @@ The Android client bundles `app/src/main/assets/mustime_prepopulated.db` for zer
 ## 7. Operational Checklist for Incoming Engineers
 
 - [ ] **Rules Deployment:** When editing `firestore.rules`, deploy immediately using `deploy_firebase` or Firebase CLI (`firebase deploy --only firestore:rules`).
-- [ ] **App Check Verification:** Debug builds register `DebugAppCheckProviderFactory` (only loaded in debug builds); release builds enforce `PlayIntegrityAppCheckProviderFactory`. Register a debug token (`FIREBASE_APPCHECK_DEBUG_TOKEN`) when testing with enforcement enabled.
+- [ ] **App Check Verification:** Debug builds register `DebugAppCheckProviderFactory` via reflection in `TimetableApplication` (keeping debug artifacts off release classpaths); release builds enforce `PlayIntegrityAppCheckProviderFactory`. Register a debug token (`FIREBASE_APPCHECK_DEBUG_TOKEN`) when testing with enforcement enabled. Note that the Secrets Gradle Plugin is disabled in `app/build.gradle.kts`.
 - [ ] **Index Verification:** The client executes single-document lookups and snapshot listeners. No composite queries requiring complex indexing are mandated by default. If adding queries with multiple `where` and `orderBy` clauses, generate the required composite indexes in `firestore.indexes.json`.
 - [ ] **Build & Verification Gate:** Always run `gradle :app:testDebugUnitTest`, `gradle :app:verifyRoborazziDebug`, `gradle :app:assembleRelease`, and `compile_applet` after modifying Kotlin data classes, Firestore mapping extensions, or UI components.
