@@ -312,7 +312,12 @@ Students can optionally link their Google Account (via Jetpack Credential Manage
 | [Database Schema](docs/DATABASE_SCHEMA.md) | Room entities, indexes, DAOs |
 | [User Guide](docs/USER_GUIDE.md) | Walkthrough for students |
 | [Developer Guide](docs/DEVELOPER_GUIDE.md) | Setup, adding faculties/programmes, code standards |
-| [Terms & Regulations](docs/TERMS_AND_REGULATIONS.md) | Legal terms and disclaimers |
+| [Release & Testing](docs/RELEASE_AND_TESTING.md) | CI/CD, signing, HTTP schemas, Play Data Safety, 36 test suites |
+| [Firestore Handover](docs/FIRESTORE_HANDOVER.md) | Cloud collections, security rules, sync & prepopulated DB |
+| [Audit History](docs/ROOMS_AND_CURRICULUM_AUDIT.md) | Curriculum, rooms, responsiveness & security audits |
+| [Screenshots](docs/SCREENSHOTS.md) | Mobile screenshots & Roborazzi desktop/tablet snapshots |
+| [Changelog](CHANGELOG.md) | Documented milestones and release notes |
+| [Terms & Regulations](docs/TERMS_AND_REGULATIONS.md) | Legal terms and privacy disclosures |
 
 ---
 
@@ -334,4 +339,4 @@ All university names, faculty titles, and course codes are referenced solely to 
 
 ## License
 
-All rights reserved © 2026.
+All rights reserved © 2026. See [`LICENSE`](LICENSE).

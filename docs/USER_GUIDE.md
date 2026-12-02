@@ -45,8 +45,8 @@ When you first launch Lectures, you will be prompted to select your academic pro
 ## 3. Preview Mode: Viewing Other Class Schedules Safely
 
 Need to check when a friend has a lecture or verify a room without disrupting your own alarms? Use **Preview Mode**:
-1. Tap the **Profile** icon in the top bar.
-2. Tap **Switch Programme**.
+1. Tap the **Academic Info** menu button in the top bar.
+2. Tap **Change Programme / Class Group**.
 3. Choose the faculty, programme, year, and track you want to inspect.
 4. Tap the outlined **Preview <Class>** button (e.g. `Preview BCS II`).
 5. A persistent amber banner will confirm you are in preview mode:
@@ -141,7 +141,7 @@ Lectures features a full Obsidian-grade Markdown editor with real-time Live Prev
 2. Tap **Google Account & Cloud Backup → Sign In with Google**:
    * Authenticate via the Android Credential Manager sheet.
    * Your lecture notes, assignments, custom calendar activities, and preferences sync to your private cloud storage.
-3. Tap **Sync Now** inside **Account & Cloud Sync** anytime to synchronize across devices, or **Delete Cloud Data** / **Sign Out** to manage cloud storage.
+3. Tap **Sync Now** inside **Account & Cloud Sync** anytime to synchronize across devices, or **Delete Cloud Backup Data** / **Sign Out** to manage cloud storage.
 4. Prefer local file backups? Use **Export Data Backup (JSON)** (`lectures_backup_YYYYMMDD.json`) or **Import Data Backup (JSON)** in **Settings → Data, Sync & Reset** via the Android document picker, or use the guarded reset actions for Notes, Tasks, or Custom Activities.
 
 ---

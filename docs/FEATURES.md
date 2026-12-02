@@ -22,7 +22,7 @@ This document details the functional specifications, user interface behaviors, a
       * Year II: `BS BIOLOGICAL II`, `BS CHEM MATHS II`, `BS PHYSICAL II`
       * Year III: `BS BIOLOGICAL III`, `BS CHEMISTRY III`, `BS MATHEMATICS III`, `BS PHYSICS III`
       * *Elimination of synthetic parent groups*: Fictitious general parent groups (`BS I`, `BS II`, `BS III`) have been removed to prevent duplicate course overlaps and false schedule conflicts.
-    * `HEAP` (Higher Education Access Certificate): Full support under the Faculty of Science for all 3 official combinations: `Biology-Chemistry`, `Chemistry- Maths`, and `Physics-Maths`.
+    * `HEAP` (Higher Education Access Certificate): Full support under Science for all 3 official combinations: `Biology-Chemistry`, `Chemistry- Maths`, and `Physics-Maths`.
     * `DLT` (Science Laboratory Technology): Year I (`DLT I`) and Year II tracks: `DLT BIOLOGY II`, `DLT CHEMISTRY II`, `DLT PHYSICS II`. Synthetic empty `DLT II` has been eliminated.
     * `BBA` (Business Administration): Year I (`BBA I`), Year II (`BBA II`), and Year III specializations: `ACCOUNTING`, `BANKING AND FINANCE`, `HUMAN RESOURCE`, `MARKETING`, `PROCUREMENT`. Synthetic empty `BBA III` has been eliminated.
     * `BPCD` (Planning & Community Development): Year I (`BPCD I`), Year II (`BPCD II`), and Year III tracks: `SUSTAINABLE RURAL DEVELOPMENT`, `URBAN POLICY`. Synthetic empty `BPCD III` has been eliminated.
@@ -46,9 +46,9 @@ This document details the functional specifications, user interface behaviors, a
     * `NSAMBU` course code placeholder normalized to `BBA3105 · Taxation II · Dr. Nsambu Kijjambu Frederick`.
 * **Academic Week Indicator**: The profile sheet and timetable header display the current academic week (e.g. `Week 7 · Sem 1`), computed from the semester start date.
 * **Dynamic Campus Resolution**: Campus is derived from the enrolled programme — Kihumuro for Engineering/Computing/Science, Town for Medicine/Nursing/Business — not hardcoded.
-* **Timetable Version & Status**: The profile sheet and Settings display the current timetable release (e.g. `Final Timetable · Official Release` or `Draft 2 · Active Draft`), synced from Firestore metadata on launch and refreshable via Settings → Sync Now.
+* **Timetable Version & Status**: The profile sheet and Settings display the current timetable release (e.g. `Final Timetable · Official Release` or `Draft 2 · Active Draft`), synced from Firestore metadata on launch and refreshable via **Settings → Data, Sync & Reset → Synchronize Timetable (Sync Now)**.
 * **Sound Profiles**: Four notification sound options — System Default (uses device notification sound), Chime, Gentle Bell, and Standard — applied to all three notification channels immediately on selection.
-* **Anonymous Feedback**: Settings → Anonymous Feedback & Bugs opens a sheet with category chips (Bug Report, Timetable Discrepancy, Feature Request, Room Finder Issue, General), a message field, and optional diagnostics. Submissions are sent to Firestore `/feedback/` with an anonymous install UUID; offline submissions are queued and retried on next launch.
+* **Anonymous Feedback**: **Settings → About, Updates & Legal → Anonymous Feedback & Bugs** opens a sheet with category chips (*Bug Report*, *Timetable Discrepancy*, *Feature Request*, *Room Finder Issue*, *General Thought*), a message field, and optional diagnostics. Submissions are sent to Firestore `/feedback/` with an anonymous install UUID; offline submissions are queued and retried on next launch.
 * **Happening Now / Next Up Hero Card**:
   * Dynamically computes the active class session in real-time.
   * **Live Mode**: Displays an animated glowing `LIVE NOW` badge, real-time progress bar (percentage completed), elapsed time ("35m elapsed"), and remaining time ("45m left · Ends 15:30").
@@ -220,7 +220,7 @@ The Academic Calendar is the student's unified macro-planning horizon, bridging 
 ## 8. ☁️ Google Account & Cloud Synchronization
 
 * **Offline-First Guest Mode**: The entire app functions with zero network connection and no account required.
-* **Jetpack Credential Manager Sign-In**: Optional Google Sign-In with official Google Identity services and dedicated Account workspace screen (`AccountScreen`), including **Delete Cloud Data** (with optional local wipe) and **Sign Out** with local user-data purge.
+* **Jetpack Credential Manager Sign-In**: Optional Google Sign-In with official Google Identity services and dedicated Account workspace screen (`AccountScreen`), including **Delete Cloud Backup Data** (with optional local wipe) and **Sign Out** with local user-data purge.
 * **Bidirectional Cloud Sync**: Automatically backs up lecture notes, assignments, custom calendar activities, and schedule preferences to owner-scoped Firestore documents (`/users/{uid}/...`).
 * **Smart Conflict Resolution**: Client timestamp tracking merges offline changes cleanly, preserves concurrent note edits inline inside the same note using `--- [Offline Draft from This Device] ---` / `--- [Conflicting Revision from Remote Device] ---` dividers, and enforces strict `ownerId` isolation on sign-out.
 * **Offline Export, Import & Sync Controls**: Preserved local record counts, on-demand **Sync Now** / **Sync Cloud**, and local JSON backup export & import restore.

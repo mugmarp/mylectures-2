@@ -1,0 +1,126 @@
+# Release, CI, Endpoints & Testing Reference — Lectures
+
+This guide documents build signing, GitHub Actions CI, R8/ProGuard hardening, remote HTTP endpoint schemas, Play Policy / Data Safety compliance, and the automated test & Roborazzi verification suite for **Lectures** (`com.lectures.must`).
+
+---
+
+## 1. Release Configuration & Build Identity
+
+Defined in [`app/build.gradle.kts`](../app/build.gradle.kts):
+
+| Setting | Value |
+|---|---|
+| `applicationId` | `com.lectures.must` |
+| `namespace` | `com.lectures` |
+| `versionCode` | `3` |
+| `versionName` | `1.1.1` |
+| `compileSdk` | `36` (minor API level `1`) |
+| `minSdk` / `targetSdk` | `26` / `35` |
+| Release R8 / Shrink | `isMinifyEnabled = true`, `isShrinkResources = true`, `isCrunchPngs = false` |
+| Release ProGuard File | `app/proguard-rules.pro` |
+
+### Signing Configuration (`signingConfigs.release`)
+1. Reads `KEYSTORE_PATH` (default `${rootDir}/my-upload-key.jks`), `STORE_PASSWORD`, and `KEY_PASSWORD` with fixed `keyAlias = "upload"` (documented in [`signing.properties.example`](../signing.properties.example) and [`.env.example`](../.env.example)).
+2. When no upload keystore exists on disk, `signingConfigs.release` automatically falls back to `${rootDir}/debug.keystore` (`androiddebugkey` / `android`) so local and unconfigured CI builds still assemble a signed APK.
+
+---
+
+## 2. GitHub Actions CI/CD (`.github/workflows/android-ci.yml`)
+
+Triggered on pushes to `main` and `test`, pull requests to `main`, and manual `workflow_dispatch`.
+
+### Pipeline Steps
+1. **SDK & Gradle Setup**: Sets up Temurin JDK 21, installs `platforms;android-36` / `platforms;android-36.1`, generates Gradle wrapper `9.3.1` (not checked into git), and generates an ephemeral `debug.keystore`.
+2. **Optional Secrets Injection**:
+   * `GOOGLE_SERVICES_JSON` → writes `app/google-services.json` if present (otherwise relies on `missingGoogleServicesStrategy = WARN`).
+   * `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD` → decodes `my-upload-key.jks` and validates alias `upload`.
+3. **Compile, Assemble & Verify Signature**:
+   * Runs `compileDebugKotlin`, `assembleDebug`, and `assembleRelease`.
+   * Extracts SHA-1/SHA-256 via `apksigner` and asserts the release APK certificate matches the active upload or fallback keystore.
+4. **Test & Prepackaged DB Integrity**:
+   * Runs `./gradlew testDebugUnitTest` (gating step — no `continue-on-error`).
+   * Runs `python3 tools/generate_prepopulated_db.py --schemas app/schemas` and `--check`, surfacing SHA-256 drift warnings if `app/src/main/assets/mustime_prepopulated.db` differs from `app/schemas/com.lectures.core.database.AppDatabase/12.json`.
+5. **Uploaded Artifacts**: `lectures-debug-apk`, `lectures-release-apk`, `test-report`, `prepopulated-db`, and `room-schemas`.
+
+---
+
+## 3. Remote HTTP Endpoints & JSON Contracts
+
+### A. App Release Checker (`InAppUpdateManager.kt`)
+* **Primary URL**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/version.json`
+* **Fallback API / Web URL**: `https://api.github.com/repos/mugmarp/mylectures-2/releases/latest` → `https://github.com/mugmarp/mylectures-2/releases/latest`
+* **Transport & Security**: Requires strict HTTPS (`isSecureHttpsUrl`), caches responses in memory for 15 minutes (`CACHE_TTL_MS`), and opens release pages via `Intent.ACTION_VIEW` (no APK downloads).
+
+Supported `version.json` fields (top-level or nested under `"app_update"`):
+```json
+{
+  "versionName": "1.1.2",
+  "versionCode": 4,
+  "releaseNotes": "Updated Semester 1 schedule adjustments.",
+  "downloadUrl": "https://github.com/mugmarp/mylectures-2/releases/latest",
+  "sha256": null,
+  "fileSizeBytes": 0,
+  "force_update": false,
+  "published_at": "2026-10-15T12:00:00Z"
+}
+```
+*(Snake-case aliases `latest_version_name`, `latest_version_code`, `release_notes`, `download_url`, `file_size_bytes`, and `isMandatory` are also accepted by `parseUpdateJson`.)*
+
+### B. Timetable Metadata & Schedule Endpoints (`TimetableSyncWorker.kt`)
+* **Metadata URL (`PREF_REMOTE_METADATA_URL`)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/timetable_metadata.json`
+* **Schedule Export URL (`PREF_REMOTE_TIMETABLE_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/timetable_export.json`
+* **Worker Behavior**: Runs every **12 hours** (`TimetableApplication.schedulePeriodicTimetableSync()`), accepts `https://` URLs (plus `http://127.0.0.1|localhost|::1` for local tests), falls back to Firestore `/timetable/metadata` and `/timetable`, validates downloaded entries before overwriting Room, re-arms alarms, and throttles non-mandatory app update notifications to 36 hours.
+* **Repository Note**: Bundled copies of `timetable_metadata.json` and `timetable_export.json` live in `app/src/main/assets/` inside the repository; publishing live HTTP updates requires hosting `version.json`, `timetable_metadata.json`, and `timetable_export.json` at the repo root on `main`.
+
+---
+
+## 4. Play Policy, Backup Rules & Data Safety Summary
+
+### Permissions & Component Hardening (`AndroidManifest.xml`)
+* **Declared Permissions**: `INTERNET`, `ACCESS_NETWORK_STATE`, `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `VIBRATE`.
+* **Excluded Permissions**: No `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_*`, or `REQUEST_INSTALL_PACKAGES`. Document picking uses `ActivityResultContracts.OpenDocument` and copies files into `files/attachments/`, served via a non-exported `FileProvider` (`${applicationId}.fileprovider`).
+* **Exported Components**: Only `MainActivity` (launcher) and `BootReceiver` (boot/time/package/exact-alarm broadcasts) are `exported="true"`; alarm/notification receivers and `FileProvider` are `exported="false"`.
+
+### Android Auto Backup & Device Transfer (`backup_rules.xml`, `data_extraction_rules.xml`)
+Excludes SQLite write-ahead journals (`mustime_db-wal`, `mustime_db-shm`, `mustime_db-journal`), WorkManager internals (`androidx.work.workdb*`), sync/notification watermarks, analytics preferences (`mustime_analytics.xml`), in-app notifications, update prefs, and armed alarm state (`mustime_armed_alarms.xml`) from both cloud backups and device transfers.
+
+### Play Console Data Safety Reference
+| Data Category | Collected / Stored | Purpose | Optional / Controls |
+|---|---|---|---|
+| **Google Name, Email, Firebase UID** | Only when signed in (`AuthRepository`, `/users/{uid}`) | Multi-device cloud backup & sync | Optional (Guest mode requires no account); removable via Sign Out or **Delete Cloud Backup Data** |
+| **Notes, Assignments, Custom Events, Preferences** | Local Room DB + optional `/users/{uid}/...` | Academic schedule organization & backup | Stays device-only unless signed in; JSON export/import & cloud deletion supported |
+| **Diagnostics (`/user_telemetry/{installId}`)** | Random `install_id`, programme, device model, Android OS/SDK, feature counters | Stability & usage diagnostics | Opt-out via **Settings → About, Updates & Legal → Share Anonymous Diagnostics** |
+| **Anonymous Feedback (`/feedback/{feedbackId}`)** | Separate anonymous `instanceId`, category, message (`<= 4000` chars), programme, device/OS metadata | Bug & timetable correction reports | User-initiated only; zero PII collected |
+
+---
+
+## 5. Automated Testing & Visual Regression Matrix
+
+The test source set under `app/src/test/java/com/lectures/` comprises **36 Kotlin test files (`269` `@Test` cases)** plus **5 Roborazzi visual snapshot tests** under `app/src/test/screenshots/`.
+
+### Verification Commands
+```bash
+# Run all 36 Robolectric, Room, security, UI & policy suites
+gradle :app:testDebugUnitTest
+
+# Verify Roborazzi screenshots against committed PNGs (or update with recordRoborazziDebug)
+gradle :app:verifyRoborazziDebug
+gradle :app:recordRoborazziDebug
+
+# Verify bundled SQLite asset against Room v12 schema JSON
+python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
+
+# Build minified release APK and verify ProGuard/R8 shrinking
+gradle :app:assembleRelease
+```
+*(In environments where `/home/appuser/.m2/.../16-robolectric-13921718-i7` exists, `app/build.gradle.kts` automatically injects `robolectric.dependency.dir` for offline execution.)*
+
+### Test Coverage by Layer
+| Area | Test Suites |
+|---|---|
+| **Security, Sync & Reset** | `Phase1SecurityAndSyncAuditTest`, `Phase2CloudResetAndBackupTest`, `Phase2PerformanceAndSyncTest`, `Phase4SyncDataLossAndAuthFixesTest`, `SyncConflictResolverTest` |
+| **Database & Persistence** | `DatabaseMigrationTest`, `Phase2PersistenceAndMigrationTest`, `OnboardingDataStoreTest`, `AttachmentStoreTest`, `SettingsAndErrorHandlingTest` |
+| **Alarms, Notifications & Locale** | `AlarmAndNotificationTest`, `ClassAlarmAndNotificationTriggerTest`, `NotificationPermissionPersistenceTest`, `Phase3AlarmAndNotificationTest`, `Phase3PolishAndLocaleTest`, `DayNavigationTest` |
+| **Timetable, Rooms, Tasks & Updater** | `TimetableMatcherTest`, `TimetableFilteringAndConflictTest`, `TimetableQuickAddTest`, `TimetableVersionResolverTest`, `FloorIndicatorResolutionTest`, `ProgrammeLocationDefaultsTest`, `TaskDashboardMetricsTest`, `Phase4DomainAndUpdaterTest`, `AppAuditComprehensiveTest` |
+| **UI, Adaptive Layouts & Roborazzi** | `DesktopAdaptiveLayoutTest`, `MainScaffoldSettingsNavigationTest`, `NotesAndSettingsFixesTest`, `Phase3SettingsAndNavigationPolishTest`, `Phase5UiAndAdaptiveTabletTest`, `Phase5TelemetrySyncVibrationAndPolishTest`, `Phase6CUiPolishTest`, `SettingsReorganizationAndAdaptiveTest`, `ThemeAndDarkModeTest`, `RoborazziVisualSnapshotTest` |
+| **Release Hardening & Play Policy** | `Phase6BuildHardeningAndPlayPolicyTest` |
