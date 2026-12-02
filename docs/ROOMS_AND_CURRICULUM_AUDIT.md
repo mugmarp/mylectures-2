@@ -1,6 +1,6 @@
 # Audit & Architectural Improvements: Curriculum, Vacant Room Finder & Modal Dialogs
 
-This document details the issues identified during the comprehensive audit of the MUST Lectures App, the root causes, and the architectural solutions implemented.
+This document details the issues identified during the chronological audits of **Lectures**, the root causes, and the architectural solutions implemented.
 
 ---
 
@@ -108,6 +108,8 @@ At Mbarara University of Science and Technology (MUST) for the 2026/2027 academi
 ---
 
 ## 7. In-App Update Engine: Deep Audit, Vulnerability Analysis & Hardening
+
+> **Superseded in Play-Compliant Refactor:** Sections 7 and 8.9 below record the original in-app APK downloader hardening audit. To comply with Google Play policy, APK downloading, `FileProvider`/`PackageInstaller` execution, SHA-256 package archive checks (`verifyPackageArchive`), and `REQUEST_INSTALL_PACKAGES` / `canRequestPackageInstalls()` were subsequently removed. Current builds keep `Result<AppUpdateInfo?>`, `CACHE_TTL_MS` (15-min cache), `purgeStaleUpdateFiles`, 36-hour worker notification throttling, strict HTTPS validation (`isSecureHttpsUrl`), and the offline escape hatch, while opening the verified HTTPS GitHub Releases page via `Intent.ACTION_VIEW`.
 
 ### Identified Vulnerabilities & Flaws
 
@@ -227,12 +229,12 @@ Our audit evaluated the application against the real-world device distribution c
    - **Flaw:** `DedicatedTimePickerDialog` (dial + controls $\approx 470\text{dp}$), `DedicatedCalendarDatePickerDialog` ($\approx 460\text{dp}$), `DedicatedSchedulePickerDialog`, and `DedicatedDayPickerDialog` lacked vertical scrolling. In landscape mode or Android multi-window split-screen (<550dp height), the confirm/dismiss buttons were clipped off-screen.
    - **Fix:** Applied `Modifier.verticalScroll(rememberScrollState())` to all dialog card Columns. Users on small screens or in split-screen mode can now scroll smoothly to reach the "OK", "Select", and "Cancel" buttons.
 
-9. **App Update Dialog Action Button Below-the-Fold Starvation (`AppUpdateDialog.kt`):**
+9. **App Update Dialog Action Button Below-the-Fold Starvation (`AppUpdateDialog.kt`) *(Historical — APK download flow later replaced by `Intent.ACTION_VIEW`)*:**
    - **Flaw:** The primary action button ("Download & Update" / "Install & Restart") was placed at the very bottom of the card inside a single monolithic `verticalScroll` Column along with release highlights. When release notes were long, the update button was pushed completely below the fold.
    - **Fix:** Decoupled layout into 3 distinct sections:
      1. **Pinned Header:** App update icon, version names, close button.
      2. **Scrollable Body:** Changelog highlights and status banners wrapped in `Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))`.
-     3. **Pinned Footer:** Action buttons anchored at the bottom outside the scrollable body, ensuring 1-tap installation is immediately accessible without scrolling.
+     3. **Pinned Footer:** Action buttons anchored at the bottom outside the scrollable body, ensuring primary release actions stay immediately accessible without scrolling.
 
 ---
 
@@ -318,7 +320,7 @@ A deep-dive audit was conducted to uncover silent runtime bugs, concurrency haza
 
 ### 3. Path Traversal Vulnerability (CWE-22) in `AttachmentStore.kt`
 - **Vulnerability:** In `AttachmentStore.resolveFile()` and `AttachmentStore.delete()`, paths were resolved as `File(context.filesDir, relativePath)`.
-- **Exploitation Risk:** If a relative path containing upward traversal sequences (e.g. `"../databases/mustime_app.db"` or `"../shared_prefs/mustime_settings.xml"`) was passed to `resolveFile()` or `delete()`, the app could delete or expose critical database and configuration files through `FileProvider`.
+- **Exploitation Risk:** If a relative path containing upward traversal sequences (e.g. `"../databases/mustime_db"` or `"../shared_prefs/mustime_settings.xml"`) was passed to `resolveFile()` or `delete()`, the app could delete or expose critical database and configuration files through `FileProvider`.
 - **Architectural Solution:**
   - Added strict prefix guards rejecting any `relativePath` starting with `/`, `\`, or containing `..`.
   - Enforced canonical path containment: `canonicalFile.startsWith(canonicalBase + File.separator)`, guaranteeing that file operations can never escape the private `filesDir/attachments/` directory.
@@ -464,9 +466,9 @@ Per **Material Design 3 Adaptive Guidelines**, applications must not simply stre
 
 ## 13. Comprehensive Implementation of Adaptive Layouts for Tablets & Large Screens
 
-Following the exhaustive architectural audit in Section 12, the entire user-facing surface was refactored to implement native **Material Design 3 Adaptive Canonical Layouts** for Window Size Classes (`Compact`, `Medium`, and `Expanded` / $w \ge 600\text{dp}$ and $w \ge 840\text{dp}$).
+> **Current Desktop & Multi-Tier Evolution:** Subsequent responsive work extended `Chrome.kt` and `AdaptiveNavigationShell.kt` beyond the initial values below: `WindowWidthTier` adds `LARGE` (`1200–1599dp`) and `EXTRA_LARGE` (`>= 1600dp`), `NavigationRailWidth` is `80.dp`, `ExpandedSidebarWidth` is `228.dp`, `fabBottomPadding` uses `72.dp` (phone) / `16.dp` (rail/sidebar), mobile bottom dock has 4 primary tabs (not 5), `VacantRoomsScreen` upgrades to a 3-pane workspace on `isWideWorkspace` (`>= 960dp` pane width), and `NoteEditorScreen` offers a 3-mode `Split`/`Write`/`Preview` editor with a docked Inspector pane.
 
-### 13.1 Infrastructure & Window Metrics (`Chrome.kt`)
+### 13.1 Infrastructure & Window Metrics (`Chrome.kt` — Initial Rollout)
 1. **Window Size Classes Extracted:**
    - `isCompact`: $w < 600\text{dp}$
    - `isMedium`: $600\text{dp} \le w < 840\text{dp}$
@@ -475,9 +477,8 @@ Following the exhaustive architectural audit in Section 12, the entire user-faci
    - `useNavigationRail`: $w \ge 600\text{dp} \text{ and } h \ge 440\text{dp}$
    - `isDualPane`: $w \ge 840\text{dp}$
 2. **Dynamic Inset & Content Padding:**
-   - `Chrome.NavigationRailWidth` established at $76\text{dp}$.
-   - `listBottomPadding(navBarBottom, useNavigationRail)`: Injects floating dock padding on phones ($110\text{dp}$) while reclaiming vertical space on tablets ($24\text{dp}$), preventing awkward empty bottom gutters on tablets.
-   - `fabBottomPadding(useNavigationRail)`: Repositions FABs on phones ($88\text{dp}$) and tablets ($24\text{dp}$).
+   - Initial `Chrome.NavigationRailWidth` was set to $76\text{dp}$ (later refined to `80.dp` with a `228.dp` desktop `ExpandedSidebar`).
+   - `listBottomPadding(navBarBottom, useNavigationRail)` and `fabBottomPadding(useNavigationRail)` coordinate clearance across floating dock (`DockHeight = 60.dp`, `FabAboveDockGap = 12.dp`) and rail/sidebar modes.
 
 ### 13.2 Ergonomic Adaptive Navigation Shell (`MainScaffold.kt`)
 1. **Material 3 Leading NavigationRail:**
@@ -525,5 +526,5 @@ A second rigorous audit was conducted across all files modified during the respo
 
 ### 14.2 Build & Unit Test Verification
 - **Compilation Check**: `compile_applet` passed cleanly with 0 errors.
-- **Unit Test Execution**: `gradle :app:testDebugUnitTest` executed and verified all 33 test suites without failure.
+- **Unit Test Execution**: `gradle :app:testDebugUnitTest` verified 33 suites at the time of this audit (subsequently expanded to **36 test suites / 269 `@Test` cases**, plus **5 Roborazzi snapshot targets** under `app/src/test/screenshots/`).
 ---

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Build app/src/main/assets/mustime_prepopulated.db — a Room-valid prepackaged
-database for AppDatabase v9.
+database for AppDatabase v12.
 
-Schema authority: the JSON Room itself exports (app/schemas/<db>/9.json).
+Schema authority: the JSON Room itself exports (app/schemas/<db>/12.json).
 This script reads that file and executes Room's own createSql statements with
 ${TABLE_NAME} substituted, so the asset can never drift from the entities.
 

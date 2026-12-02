@@ -158,7 +158,7 @@ data class RoomVacancyStatus(
 object UniversityDirectory {
 
     // ============================================================
-    // BUILDING CATALOG  (6 buildings, 2 campuses)
+    // BUILDING CATALOG  (7 buildings, 2 campuses)
     // ============================================================
     val BUILDINGS = listOf(
         Building("FCI", "FCI Building", Campus.KIHUMURO.displayName, 14, 14),

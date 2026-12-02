@@ -23,7 +23,7 @@ All screens from the current release, grouped by feature area (previous screensh
 | | |
 |---|---|
 | [![Tasks](screenshots/tasks_screen.png)](screenshots/tasks_screen.png) | [![Note editor](screenshots/take_note_screen.png)](screenshots/take_note_screen.png) |
-| *Tasks & deadlines — week progress dashboard, daily breakdown, search, and priority filters.* | *Lecture notes — Markdown editor with Write/Preview toggle, highlight/callout/table tools, course linking, templates, pre-class reminders, and attachments.* |
+| *Tasks & deadlines — week progress dashboard, daily breakdown, search, and priority filters.* | *Lecture notes — Markdown editor (mobile `Write`/`Preview`; desktop `Split`/`Write`/`Preview` + docked Inspector) with highlight/callout/table tools, course linking, templates, pre-class reminders, and attachments.* |
 
 ## Vacant Room Finder
 
@@ -33,3 +33,17 @@ All screens from the current release, grouped by feature area (previous screensh
 | *Vacant Room Finder — Kihumuro campus, FCI Building selector with 14 rooms and live availability.* | *Vacant Room Finder — Kihumuro campus, FCI Building time-slot preview (Wednesday 10:30) showing free-until windows and occupied classes.* |
 | [![Vacant rooms — Town](screenshots/vacant_room_finder_on_town_campus.png)](screenshots/vacant_room_finder_on_town_campus.png) | |
 | *Vacant Room Finder — Town campus, Science Block (SCI) time-slot check (Tuesday 10:37) with free & occupied rooms.* | |
+
+## Adaptive & Desktop Snapshots (Roborazzi)
+
+Automated visual regression baselines in [`app/src/test/screenshots/`](../app/src/test/screenshots/) (`RoborazziVisualSnapshotTest`) cover multi-form-factor views including Settings (`Phone`, `Tablet Dark`, `Desktop Dark 1.5× fontScale`), Welcome (`Phone`), and the Desktop `Split` Note Editor (`Calendar`, `Account`, and the 3-pane desktop `VacantRoomsScreen` are verified via Compose UI tests and remain candidates for future live capture):
+
+| | |
+|---|---|
+| [![Welcome phone snapshot](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotPhoneLightWelcome.png)](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotPhoneLightWelcome.png) | [![Settings phone snapshot](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotPhoneLightSettings.png)](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotPhoneLightSettings.png) |
+| *Welcome (`360dp`, Light)* | *Settings (`360dp`, Light)* |
+| [![Settings tablet snapshot](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotTabletDarkSettings.png)](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotTabletDarkSettings.png) | [![Settings desktop 1.5x font scale](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotDesktopDarkLargeFontScaleSettings.png)](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotDesktopDarkLargeFontScaleSettings.png) |
+| *Settings (`674dp`, Dark)* | *Settings (`1280dp`, Dark, `fontScale = 1.5f`)* |
+| [![Desktop split note editor](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotDesktopLightNoteEditorSplit.png)](../app/src/test/screenshots/com.lectures.RoborazziVisualSnapshotTest.snapshotDesktopLightNoteEditorSplit.png) | |
+| *NoteEditorScreen Desktop Split Workspace (`1280dp`, Light)* | |
+
