@@ -59,23 +59,25 @@ Under no circumstances shall the developer (**Mark Paul M**) be held liable for 
 5.1. **Personal Content Sovereignty & Local Storage**:  
 Lectures primarily stores student coursework tasks, lecture notes, custom calendar activities, and alarm preferences directly on the user's Android device using sandboxed AndroidX Room (SQLite) database files. Users retain full ownership and control of their personal coursework data.
 
-5.2. **Essential Service Quality Telemetry & Feature Analytics**:  
-To maintain high service availability, guarantee schedule accuracy across all academic programmes and class cohorts, plan infrastructure capacity, and accurately determine active student cohorts versus dormant installations, Lectures collects essential, non-invasive operational telemetry. This telemetry includes:
-* A pseudonymous, random installation identifier (UUID) generated at first launch, disconnected from any personal hardware IMEI or device serial numbers;
-* Enrolled academic programme code (e.g. `BSE II`, `PHA I`, `BGWH III`) to verify timetable curriculum completeness and detect missing cohort schedules;
-* Essential diagnostic metrics (application build version, Android OS version, and launch frequency heartbeat);
-* Aggregate feature utilization counts (e.g., timetable views, vacant room searches, note creations, task scheduling, and timetable sync checks) to understand which core capabilities provide the most student value and prioritize upcoming enhancements.
+5.2. **Essential Service Quality Telemetry & User Opt-Out**:  
+To maintain timetable accuracy across academic programmes and monitor device compatibility, Lectures can transmit pseudonymous operational diagnostics when enabled. This telemetry includes:
+* A pseudonymous, random installation identifier (UUID) generated at first launch, disconnected from hardware IMEI or device serial numbers;
+* Enrolled academic programme code (e.g. `BSE II`, `PHA I`, `BGWH III`) to verify curriculum completeness and detect missing cohort schedules;
+* Essential diagnostic metrics (application build version, Android OS version, SDK level, and launch frequency heartbeat);
+* Aggregate feature utilization counts (e.g., timetable views, vacant room searches, note creations, task scheduling, and timetable sync checks).
 
-5.3. **Strict Privacy Safeguards**:  
-* **Zero PII**: Telemetry never collects student names, registration numbers, phone numbers, email addresses, precise geolocation, personal note text, or attached media files.
-* **No Commercial Data Sharing**: No telemetry or user engagement metrics are ever monetized, sold, rented, or distributed to third-party advertising networks. The telemetry described in 5.2 is used exclusively for application stability, timetable discrepancy resolution, and capacity planning.
-* **Service Improvement Only**: Collected metrics are used exclusively for application stability, timetable discrepancy resolution, and capacity planning.
+Users can pause diagnostics at any time under **Settings → About, Updates & Legal → Share Anonymous Diagnostics**, which clears local telemetry counters and stops future transmissions.
+
+5.3. **Anonymous Feedback & Privacy Safeguards**:  
+* **Anonymous Feedback (`FeedbackManager`)**: Voluntary bug reports and timetable corrections are stored separately in `/feedback/` with a pseudonymous app instance UUID and optional device/programme diagnostics, without attaching a student's name or email. Unsent entries queue locally for retry when offline.
+* **Zero PII in Telemetry/Feedback**: Neither diagnostics nor feedback ever collect student registration numbers, phone numbers, precise geolocation, personal note text, or attached media files.
+* **No Commercial Data Sharing**: No diagnostics, feedback, or user records are ever monetized, sold, rented, or distributed to third-party advertising networks.
 
 5.4. **Timetable Data & Dynamic Version Synchronization**:  
-Academic schedules and venue configurations are bundled with the application and kept up to date via automated or user-initiated version synchronization (reflecting Draft iterations and Final semester publications). Synchronisation requests query the central timetable repository to ensure students receive critical venue and lecture time adjustments promptly.
+Academic schedules and venue configurations are bundled with the application and kept up to date via automated or user-initiated version synchronization (reflecting Draft iterations and Final semester publications). Synchronization requests query the configured timetable endpoints / Firestore schedule store to ensure students receive critical venue and lecture time adjustments promptly.
 
-5.5. **Optional Cloud Synchronisation**:  
-Users may optionally choose to enable secure cloud synchronization for personal lecture notes and academic deadlines across their personal devices. When active, notes and task data are synced securely via private cloud storage tied to the user's account with strict zero-trust access control rules. Synchronisation remains optional and can be paused or reset by the user at any time.
+5.5. **Optional Google Sign-In, Cloud Backup & Data Deletion**:  
+Students may use the entire app offline in Guest mode with zero account linkage. If a user chooses to sign in with Google via Jetpack Credential Manager, Firebase Authentication links the user's **Google name, email address, and Firebase user ID** solely to back up and synchronize personal lecture notes, coursework tasks, custom events, and app preferences inside owner-scoped Cloud Firestore (`/users/{uid}`). Signing out clears synced personal records from the device and reverts to Guest mode; users may also permanently delete their Cloud Firestore backup (with optional local wipe) directly from **Account & Cloud Sync → Delete Cloud Data**.
 
 ---
 

@@ -75,7 +75,7 @@ Derived from the university's own room allocation data: **93 rooms across 7 buil
 ### 📝 Obsidian-Grade Lecture Notes
 Distraction-free Markdown editor equipped with an Obsidian-style reading and editing experience, scaling from focused mobile editing to a 3-zone desktop workspace:
 - **Live Preview Syntax Highlighting**: Real-time syntax coloring inside the editor for headers, bold, italics, code, strikethrough, highlights, and WikiLinks.
-- **3-Mode Desktop Split Workspace**: Switch cleanly between `Split` (side-by-side live editor & preview), `Write`, and `Preview` with a docked Inspector pane on wide screens (`>= 960dp`), keyboard shortcuts (`Ctrl+B/I/S`), and internal `files/attachments/` file persistence.
+- **3-Mode Desktop Split Workspace**: Switch cleanly between `Split` (side-by-side live editor & preview), `Write`, and `Preview` with a docked Inspector pane on wide screens (`>= 960dp`), keyboard shortcuts (`Ctrl+B/I/K/S`, `Ctrl+/`, `Esc`), and internal `files/attachments/` file persistence.
 - **Obsidian Callouts & Admonitions**: Styled cards for `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!DANGER]`, and `> [!SUCCESS]`.
 - **Formatted Tables & Math Equations**: Alignment-aware tables (`| Header |`) and LaTeX-style math formulas (`$inline$` and `$$block$$`).
 - **Smart Formatting**: Text highlights (`==key term==`), internal WikiLinks (`[[Course Unit]]`), smart Enter continuation for checklists and lists, Cornell note-taking template, and 1-tap copyable code blocks.
@@ -83,20 +83,20 @@ Distraction-free Markdown editor equipped with an Obsidian-style reading and edi
 
 ### 📱 Adaptive Phone, Foldable, Tablet & Desktop Shell
 - **Responsive Breakpoints (`Chrome.kt` + `LocalLecturesWindow`)**: Switches automatically from the floating mobile bottom pill dock (`< 600dp`), to a leading `NavigationRail` (`600–1199dp`), to a collapsible `228dp` `ExpandedSidebar` (`>= 1200dp`), propagating pane-accurate widths so split views adapt gracefully alongside the sidebar.
-- **Multi-Pane Workspaces**: Master-detail / split workspaces across Timetable, Notes, Calendar, Tasks, Settings, and a 3-pane Vacant Room Finder, plus desktop hover states and `Ctrl+1..6` / `Ctrl+,` keyboard navigation.
+- **Multi-Pane Workspaces**: Master-detail / split workspaces across Timetable, Notes, Calendar, Tasks, Settings, and a 3-pane Vacant Room Finder, plus desktop hover states and keyboard navigation (`Ctrl+1..6`, `Ctrl+,`, `Ctrl+N`, `Ctrl+F`, `←`/`→`, `Esc`).
 
 ### 🎨 Unified Appearance & Notifications
 - **Single Appearance & Theme Hub (`Settings → Appearance & Theme`)**: Choose `Light`, `Dark`, or `System` mode alongside 5 curated accent palettes (*Royal Blue*, *Emerald*, *Violet*, *Amber*, *Ocean Teal*) with a live WCAG-checked preview card.
 - **Flexible Reminder Controls**: Configure pre-lecture and task deadline lead times, a daily 7:30 AM Morning Schedule Digest, exact-alarm health diagnostics, and Android channel sound profiles.
 
 ### ✅ Tasks & deadlines
-Assignments organized across Urgent / High / Medium / Low priority with completion toggles, deadline alarms, read-only enrolled course dropdowns, and an interactive weekly progress dashboard with daily breakdown stacked charts.
+Assignments organized across High / Medium / Low priority with completion toggles, deadline alarms, read-only enrolled course dropdowns, and an interactive weekly progress dashboard with daily breakdown stacked charts.
 
 ### 📆 Academic calendar
 Merges your timetable with personal study activities into one day view, with a month grid, dot matrices, semester milestones roadmap, and quick "today" jump.
 
 ### ☁️ Google Cloud Backup, Export & Feedback
-100% functional offline by default in Guest mode. Optional Google Sign-In via Jetpack Credential Manager allows students to back up and sync their notes, coursework tasks, and schedule preferences across devices with bidirectional conflict resolution, guest-to-UID ownership isolation, offline JSON export backups, and an offline-queued anonymous feedback sheet.
+100% functional offline by default in Guest mode. Optional Google Sign-In via Jetpack Credential Manager allows students to back up and sync their notes, coursework tasks, and schedule preferences across devices with bidirectional conflict resolution, guest-to-UID ownership isolation, offline JSON export & import backups, and an offline-queued anonymous feedback sheet.
 
 ### 🔄 Play-Compliant Release Checks
 Lectures periodically checks verified release metadata (`version.json` and GitHub Releases API with 15-minute caching), enforces HTTPS URLs and semantic-version downgrade protection, displays concise release highlights, and opens the official GitHub Releases page in the browser via `Intent.ACTION_VIEW` (no `REQUEST_INSTALL_PACKAGES` permission).
@@ -116,35 +116,35 @@ Lectures periodically checks verified release metadata (`version.json` and GitHu
 
 ## Privacy
 
-**Local-first. No accounts. Pseudonymous diagnostics only.**
+**Local-first. Optional Google Sign-In. Opt-out pseudonymous diagnostics.**
 
 Everything that matters — timetable, notes, tasks, alarms, preferences — is stored in a private SQLite database on your device and works with no connection.
 
-The only data that leaves the device is **pseudonymous technical diagnostics**: an anonymous installation UUID, device model, Android version, launch count, and enrolled programme. This helps maintain timetable reliability across MUST cohorts. No names, emails, phone numbers, or note contents are ever collected, transmitted, or sold.
+By default in Guest mode, the only telemetry sent is **pseudonymous technical diagnostics**: an anonymous installation UUID, device model, Android version, launch count, feature usage counters, and enrolled programme. You can disable this anytime under **Settings → About, Updates & Legal → Share Anonymous Diagnostics**. If you choose to sign in with Google for Cloud Backup, Firebase Authentication links your Google name, email, and user ID to isolate your private Firestore data; signing out clears synced personal records from the device.
 
 ### What is NOT collected
 - No Firebase Analytics, Google Analytics, AdMob, Crashlytics, Facebook, Sentry, Amplitude, Mixpanel, AppsFlyer, Adjust, Bugsnag, or New Relic — all absent from the APK
-- No behavioural tracking of feature usage or screen views
+- No behavioural tracking of screen views or user profiles
 - No advertising or data harvesting
-- No personal identity of any kind
+- No note contents or personal identifiers in telemetry or anonymous feedback
 
 ### Network behaviour, precisely
 
 | | Status |
 |---|---|
 | Analytics / advertising SDKs | **None packaged** — Firebase Analytics, Google Analytics, AdMob, Crashlytics, Facebook, Sentry, Amplitude, Mixpanel, AppsFlyer, Adjust, Bugsnag, New Relic all absent from the DEX |
-| Accounts or sign-in required | **No** |
-| Network requests | **Yes** — pseudonymous diagnostics to Firestore `/user_telemetry/` and `/feedback/` collections; no behavioural or advertising tracking |
+| Accounts or sign-in required | **No** (Guest mode is full-featured; Google Sign-In is strictly optional for cloud backup) |
+| Network requests | **Yes** — timetable sync, optional Google Cloud Backup (`/users/{uid}`), anonymous feedback (`/feedback/`), release metadata checks, and opt-out pseudonymous diagnostics (`/user_telemetry/`) |
 | Works with no connection | **Yes** — the timetable ships in the APK and the app is fully functional offline |
 
-**Firebase SDKs are bundled in the APK** — `firebase-common`, `firebase-firestore`, `firebase-auth`, `firebase-appcheck`. Since `startTimetableSync()` runs at app launch and `AnalyticsManager` writes telemetry on first use, network requests **are** made. The data sent is limited to:
+**Firebase SDKs are bundled in the APK** — `firebase-common`, `firebase-firestore`, `firebase-auth`, `firebase-appcheck`. When online, `startTimetableSync()` observes schedule updates and `AnalyticsManager` transmits launch diagnostics (unless paused in Settings). Without Google Sign-In, payloads are limited to:
 
 - Anonymous installation UUID (no IMEI, MAC, or account linkage)
 - Device model and Android OS version
 - Launch count and enrolled programme code
 - Aggregate feature usage counters
 
-No names, emails, phone numbers, note contents, or personal data of any kind is collected without explicit consent. The `INTERNET` and `ACCESS_NETWORK_STATE` permissions exist solely for timetable metadata updates, pseudonymous service diagnostics, anonymous feedback, and optional Google account cloud backup.
+No names, emails, phone numbers, note contents, or personal identifiers are collected unless you explicitly opt into Google Sign-In for private cloud backup. The `INTERNET` and `ACCESS_NETWORK_STATE` permissions exist solely for timetable updates, release checks, opt-out diagnostics, anonymous feedback, and optional Google cloud backup.
 
 ### Permissions
 
@@ -203,8 +203,8 @@ Room DAOs return `Flow<List<T>>`, so any write propagates to the UI without manu
 | Persistence | Room (SQLite), DataStore for preferences |
 | Background | `AlarmManager` (exact, Doze-resilient) + `BootReceiver` re-arming |
 | Build | Gradle 9.3.1, AGP 9.1.1, KSP |
-| Min / Target SDK | 26 (Android 8.0) / 35 (Compile SDK 36) |
-| CI | GitHub Actions — compiles, assembles, tests, uploads APK |
+| Min / Target SDK | 26 (Android 8.0) / 35 (Compile SDK 36 minor 1) |
+| CI | GitHub Actions — compiles, assembles, tests, verifies signing & DB asset |
 
 ---
 
@@ -284,7 +284,7 @@ The workflow generates a throwaway debug keystore, since `debug.keystore` is git
 
 Timetable and room data come from the university's public timetable pages:
 
-- `index_teaching.html` — one table per programme (1,348 entries)
+- `index_teaching.html` — one table per programme (1,304 bundled sessions)
 - `index_rooms_teaching.html` — one table per room (93 rooms catalogued across 7 buildings)
 
 Room campus assignment is **derived from the faculties of the cohorts that actually use each room**, not guessed from room names.
@@ -293,13 +293,13 @@ Room campus assignment is **derived from the faculties of the cohorts that actua
 
 **Offline-first snapshot + automatic background & cloud sync.** The dataset ships bundled in the APK (`mustime_prepopulated.db` / `timetable_export.json`) and loads locally on first launch.
 
-1. **On launch & background worker** — `startTimetableSync()` observes the central `/timetable` and `/timetable/metadata` Firestore documents, while `TimetableSyncWorker` schedules periodic 24-hour timetable syncs and 36-hour throttled release checks.
-2. **Manual refresh** — **Settings → Data & Synchronization → Sync Now** refreshes live Firestore schedule metadata on demand, falling back cleanly to local Room storage when offline.
+1. **On launch & background worker** — `startTimetableSync()` observes the central `/timetable` and `/timetable/metadata` Firestore collections while foregrounded, while `TimetableSyncWorker` schedules periodic 12-hour timetable syncs, offline feedback flushes, and 36-hour throttled release checks.
+2. **Manual refresh** — **Settings → Data, Sync & Reset → Synchronize Timetable (Sync Now)** refreshes live schedule metadata on demand, falling back cleanly to local Room storage when offline.
 3. **Anonymous feedback & offline queue** — Feedback submissions timeout-guard network writes and persist unsent entries in an offline retry queue (`pending_feedback_retry_queue`) for automatic retry on next launch.
 
 ### Cloud Backup & Synchronization
 
-Students can optionally link their Google Account (via Jetpack Credential Manager) under **Account & Cloud Backup** (accessible from Settings or the adaptive desktop sidebar). Coursework notes, assignments, calendar events, and preferences synchronize bidirectionally with Firestore using `ownerId` tenant isolation, `SyncConflictResolver` draft preservation on conflicting notes, and offline JSON export backups.
+Students can optionally link their Google Account (via Jetpack Credential Manager) under **Google Account & Cloud Backup** (accessible from **Settings → Data, Sync & Reset** or the adaptive desktop sidebar). Coursework notes, assignments, calendar events, and preferences synchronize bidirectionally with Firestore using `ownerId` tenant isolation, `SyncConflictResolver` inline draft preservation on conflicting notes, cloud/local deletion controls, and offline JSON export & import backups.
 
 ---
 
