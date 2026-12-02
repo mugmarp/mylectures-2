@@ -879,8 +879,10 @@ internal fun NotesDesktopPreviewPane(
                             onToggleChecklist = onToggleChecklist?.let { cb -> { lineIdx -> cb(activeNote, lineIdx) } },
                             onWikiLinkClick = onWikiLinkClick,
                             onUrlClick = { rawUrl ->
-                                val safe = if (rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true)) rawUrl else "https://$rawUrl"
-                                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safe))) } catch (_: Exception) {}
+                                val safe = MarkdownUtils.sanitizeWebUrl(rawUrl)
+                                if (safe != null) {
+                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safe))) } catch (_: Exception) {}
+                                }
                             }
                         )
                     }

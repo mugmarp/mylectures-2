@@ -103,6 +103,37 @@ object MarkdownUtils {
             .toList()
     }
 
+    private val SCHEME_PREFIX_REGEX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
+
+    /**
+     * Validates external web URLs from user-authored markdown, allowing only HTTP/HTTPS
+     * targets with a non-blank host and rejecting schemes such as javascript:, file:, or intent:.
+     */
+    fun sanitizeWebUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+
+        val schemeMatch = SCHEME_PREFIX_REGEX.find(trimmed)
+        val normalized = if (schemeMatch != null) {
+            val scheme = schemeMatch.groupValues[1].lowercase(java.util.Locale.ROOT)
+            if (scheme != "http" && scheme != "https") return null
+            if (!trimmed.startsWith("$scheme://", ignoreCase = true)) return null
+            scheme + trimmed.substring(scheme.length)
+        } else {
+            val cleanHostPath = trimmed.removePrefix("//")
+            if (cleanHostPath.isBlank() || !cleanHostPath.contains('.')) return null
+            "https://$cleanHostPath"
+        }
+
+        val parsed = runCatching { android.net.Uri.parse(normalized) }.getOrNull() ?: return null
+        val parsedScheme = parsed.scheme?.lowercase(java.util.Locale.ROOT)
+        val host = parsed.host?.trim()
+        if ((parsedScheme != "http" && parsedScheme != "https") || host.isNullOrBlank()) {
+            return null
+        }
+        return normalized
+    }
+
     /**
      * Strips Markdown syntax for clean card previews and subtitles.
      */
@@ -592,20 +623,20 @@ object MarkdownUtils {
                         if (closeParen != -1) {
                             val linkTitle = text.substring(i + 1, closeBracket)
                             val linkUrl = text.substring(closeBracket + 2, closeParen).trim()
-                            val safeUrl = if (linkUrl.startsWith("http://", true) || linkUrl.startsWith("https://", true)) {
-                                linkUrl
+                            val safeUrl = sanitizeWebUrl(linkUrl)
+                            if (safeUrl != null) {
+                                withLink(
+                                    LinkAnnotation.Url(
+                                        url = safeUrl,
+                                        styles = TextLinkStyles(style = linkStyle),
+                                        linkInteractionListener = onUrlClick?.let { cb ->
+                                            { cb(safeUrl) }
+                                        }
+                                    )
+                                ) {
+                                    append(linkTitle)
+                                }
                             } else {
-                                "https://$linkUrl"
-                            }
-                            withLink(
-                                LinkAnnotation.Url(
-                                    url = safeUrl,
-                                    styles = TextLinkStyles(style = linkStyle),
-                                    linkInteractionListener = onUrlClick?.let { cb ->
-                                        { cb(safeUrl) }
-                                    }
-                                )
-                            ) {
                                 append(linkTitle)
                             }
                             i = closeParen + 1

@@ -928,15 +928,15 @@ fun NoteEditorScreen(
     ) { innerPadding ->
         if (useDesktopSplitWorkspace) {
             val openUrlAction: (String) -> Unit = { rawUrl ->
-                val safeUrl = if (rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true)) {
-                    rawUrl
+                val safeUrl = MarkdownUtils.sanitizeWebUrl(rawUrl)
+                if (safeUrl == null) {
+                    onAttachmentError?.invoke("Unsupported or invalid link")
                 } else {
-                    "https://$rawUrl"
-                }
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-                } catch (_: Exception) {
-                    onAttachmentError?.invoke("Unable to open link")
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                    } catch (_: Exception) {
+                        onAttachmentError?.invoke("Unable to open link")
+                    }
                 }
             }
             val openAttachmentAction: () -> Unit = {
@@ -1566,15 +1566,15 @@ fun NoteEditorScreen(
                                         onToggleChecklist = toggleChecklistInPreview,
                                         onWikiLinkClick = handleWikiLinkRequest,
                                         onUrlClick = { rawUrl ->
-                                            val safeUrl = if (rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true)) {
-                                                rawUrl
+                                            val safeUrl = MarkdownUtils.sanitizeWebUrl(rawUrl)
+                                            if (safeUrl == null) {
+                                                onAttachmentError?.invoke("Unsupported or invalid link")
                                             } else {
-                                                "https://$rawUrl"
-                                            }
-                                            try {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-                                            } catch (_: Exception) {
-                                                onAttachmentError?.invoke("Unable to open link")
+                                                try {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                                                } catch (_: Exception) {
+                                                    onAttachmentError?.invoke("Unable to open link")
+                                                }
                                             }
                                         }
                                     )

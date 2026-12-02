@@ -103,11 +103,46 @@ class Phase6BuildHardeningAndPlayPolicyTest {
             "mustime_db-wal",
             "mustime_db-shm",
             "androidx.work.workdb",
-            "mustime_sync_prefs.xml"
+            "mustime_sync_prefs.xml",
+            "mustime_armed_alarms.xml"
         )
         expectedExclusions.forEach { entry ->
             assertTrue("backup_rules.xml missing exclusion for $entry", backupXml.contains(entry))
             assertTrue("data_extraction_rules.xml missing exclusion for $entry", extractionXml.contains(entry))
+        }
+    }
+
+    @Test
+    fun markdownUrlSanitizerAllowsHttpsAndRejectsUnsafeSchemes() {
+        assertEquals(
+            "https://kotlinlang.org/docs/home.html",
+            com.lectures.features.notes.MarkdownUtils.sanitizeWebUrl("https://kotlinlang.org/docs/home.html")
+        )
+        assertEquals(
+            "http://example.com/lecture",
+            com.lectures.features.notes.MarkdownUtils.sanitizeWebUrl("http://example.com/lecture")
+        )
+        assertEquals(
+            "https://must.ac.ug/timetable",
+            com.lectures.features.notes.MarkdownUtils.sanitizeWebUrl("must.ac.ug/timetable")
+        )
+
+        val unsafeInputs = listOf(
+            "",
+            "   ",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,<script>alert(1)</script>",
+            "intent://scan/#Intent;end",
+            "content://com.lectures.must.fileprovider/attachments/x.pdf",
+            "https://example.com/has space"
+        )
+        unsafeInputs.forEach { bad ->
+            assertEquals(
+                "Unsafe URL should be rejected: $bad",
+                null,
+                com.lectures.features.notes.MarkdownUtils.sanitizeWebUrl(bad)
+            )
         }
     }
 

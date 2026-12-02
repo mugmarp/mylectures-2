@@ -14,5 +14,6 @@
     <exclude domain="sharedpref" path="app_update_prefs.xml" />
     <exclude domain="sharedpref" path="mustime_analytics.xml" />
     <exclude domain="sharedpref" path="mustime_inapp_notifications.xml" />
+    <exclude domain="sharedpref" path="mustime_armed_alarms.xml" />
 </full-backup-content>
 
