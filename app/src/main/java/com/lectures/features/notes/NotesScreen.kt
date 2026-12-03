@@ -79,7 +79,8 @@ fun NotesScreen(
     activeProgrammeOverride: String? = null,
     enrolledProgrammeOverride: String? = null,
     isPeeking: Boolean = false,
-    onEditingChanged: (Boolean) -> Unit = {}
+    onEditingChanged: (Boolean) -> Unit = {},
+    onDirtyEditingChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as? TimetableApplication
@@ -132,10 +133,12 @@ fun NotesScreen(
 
     LaunchedEffect(isEditing) {
         onEditingChanged(isEditing)
+        if (!isEditing) onDirtyEditingChanged(false)
     }
     DisposableEffect(Unit) {
         onDispose {
             onEditingChanged(false)
+            onDirtyEditingChanged(false)
         }
     }
 
@@ -240,7 +243,8 @@ fun NotesScreen(
                 onCancel = {
                     isEditing = false
                     editingNoteKey = null
-                }
+                },
+                onDirtyChanged = onDirtyEditingChanged
             )
         } else {
         val hasOverlayOpen = deleteNoteKey != null || showProfileSheet

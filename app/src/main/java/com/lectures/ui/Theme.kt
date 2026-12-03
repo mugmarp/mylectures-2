@@ -1,6 +1,6 @@
 package com.lectures.ui
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
@@ -17,11 +17,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -219,10 +223,6 @@ fun AppTheme(
     val (darkContainer, onDarkContainer) = AccentDarkContainers[safeAccentIndex]
 
     val reducedMotion = rememberPrefersReducedMotion()
-    val animSpec = MotionSpec.stateTween<Color>(
-        durationMillis = MotionSpec.THEME_TRANSITION_MS,
-        reducedMotion = reducedMotion
-    )
 
     val targetPrimary = if (isDark) primaryDark else primaryColor
     val targetOnPrimary = contrastOnColor(targetPrimary)
@@ -230,38 +230,6 @@ fun AppTheme(
     val targetOnPrimaryContainer = if (isDark) onDarkContainer else onLightContainer
     val targetTertiary = if (isDark) AccentTertiaryDark[safeAccentIndex] else AccentTertiaryLight[safeAccentIndex]
     val targetExtended = if (isDark) DarkExtendedColors else LightExtendedColors
-
-    val animatedPrimary by animateColorAsState(targetPrimary, animSpec, label = "theme_primary")
-    val animatedOnPrimary by animateColorAsState(targetOnPrimary, animSpec, label = "theme_on_primary")
-    val animatedPrimaryContainer by animateColorAsState(targetPrimaryContainer, animSpec, label = "theme_primary_container")
-    val animatedOnPrimaryContainer by animateColorAsState(targetOnPrimaryContainer, animSpec, label = "theme_on_primary_container")
-    val animatedTertiary by animateColorAsState(targetTertiary, animSpec, label = "theme_tertiary")
-
-    val animSurfaceBase by animateColorAsState(targetExtended.surfaceBase, animSpec, label = "ext_surface_base")
-    val animSurfaceCard by animateColorAsState(targetExtended.surfaceCard, animSpec, label = "ext_surface_card")
-    val animSurfaceElevated by animateColorAsState(targetExtended.surfaceElevated, animSpec, label = "ext_surface_elevated")
-    val animSurfaceSubtle by animateColorAsState(targetExtended.surfaceSubtle, animSpec, label = "ext_surface_subtle")
-    val animBorderSubtle by animateColorAsState(targetExtended.borderSubtle, animSpec, label = "ext_border_subtle")
-    val animBorderStrong by animateColorAsState(targetExtended.borderStrong, animSpec, label = "ext_border_strong")
-    val animTextPrimary by animateColorAsState(targetExtended.textPrimary, animSpec, label = "ext_text_primary")
-    val animTextSecondary by animateColorAsState(targetExtended.textSecondary, animSpec, label = "ext_text_secondary")
-    val animTextMuted by animateColorAsState(targetExtended.textMuted, animSpec, label = "ext_text_muted")
-    val animSuccessBg by animateColorAsState(targetExtended.successBg, animSpec, label = "ext_success_bg")
-    val animSuccessBorder by animateColorAsState(targetExtended.successBorder, animSpec, label = "ext_success_border")
-    val animSuccessText by animateColorAsState(targetExtended.successText, animSpec, label = "ext_success_text")
-    val animSuccessIcon by animateColorAsState(targetExtended.successIcon, animSpec, label = "ext_success_icon")
-    val animWarningBg by animateColorAsState(targetExtended.warningBg, animSpec, label = "ext_warning_bg")
-    val animWarningBorder by animateColorAsState(targetExtended.warningBorder, animSpec, label = "ext_warning_border")
-    val animWarningText by animateColorAsState(targetExtended.warningText, animSpec, label = "ext_warning_text")
-    val animWarningIcon by animateColorAsState(targetExtended.warningIcon, animSpec, label = "ext_warning_icon")
-    val animDangerBg by animateColorAsState(targetExtended.dangerBg, animSpec, label = "ext_danger_bg")
-    val animDangerBorder by animateColorAsState(targetExtended.dangerBorder, animSpec, label = "ext_danger_border")
-    val animDangerText by animateColorAsState(targetExtended.dangerText, animSpec, label = "ext_danger_text")
-    val animDangerIcon by animateColorAsState(targetExtended.dangerIcon, animSpec, label = "ext_danger_icon")
-    val animInfoBg by animateColorAsState(targetExtended.infoBg, animSpec, label = "ext_info_bg")
-    val animInfoBorder by animateColorAsState(targetExtended.infoBorder, animSpec, label = "ext_info_border")
-    val animInfoText by animateColorAsState(targetExtended.infoText, animSpec, label = "ext_info_text")
-
     val targetContainerLowest = if (isDark) Color(0xFF0C0E12) else Color.White
     val targetContainerLow = if (isDark) Color(0xFF14171D) else Color(0xFFF8FAFC)
     val targetContainerHighest = if (isDark) Color(0xFF282D38) else Color(0xFFE2E8F0)
@@ -272,129 +240,117 @@ fun AppTheme(
     val targetErrorContainer = if (isDark) Color(0xFF7F1D1D).copy(alpha = 0.55f) else Color(0xFFFEE2E2)
     val targetOnErrorContainer = if (isDark) Color(0xFFFECACA) else Color(0xFF991B1B)
 
-    val animContainerLowest by animateColorAsState(targetContainerLowest, animSpec, label = "theme_lowest")
-    val animContainerLow by animateColorAsState(targetContainerLow, animSpec, label = "theme_low")
-    val animContainerHighest by animateColorAsState(targetContainerHighest, animSpec, label = "theme_highest")
-    val animOutline by animateColorAsState(targetOutline, animSpec, label = "theme_outline")
-    val animOutlineVariant by animateColorAsState(targetOutlineVariant, animSpec, label = "theme_outline_var")
-    val animErrorContainer by animateColorAsState(targetErrorContainer, animSpec, label = "theme_error_container")
-
-    val colorScheme: ColorScheme = if (isDark) {
-        darkColorScheme(
-            primary = animatedPrimary,
-            onPrimary = animatedOnPrimary,
-            primaryContainer = animatedPrimaryContainer,
-            onPrimaryContainer = animatedOnPrimaryContainer,
-            secondary = animatedPrimary,
-            onSecondary = animatedOnPrimary,
-            secondaryContainer = animatedPrimaryContainer,
-            onSecondaryContainer = animatedOnPrimaryContainer,
-            tertiary = animatedTertiary,
-            onTertiary = contrastOnColor(animatedTertiary),
-            background = animSurfaceBase,
-            onBackground = animTextPrimary,
-            surface = animSurfaceCard,
-            onSurface = animTextPrimary,
-            surfaceVariant = animSurfaceElevated,
-            onSurfaceVariant = animTextMuted,
-            surfaceContainerLowest = animContainerLowest,
-            surfaceContainerLow = animContainerLow,
-            surfaceContainer = animSurfaceCard,
-            surfaceContainerHigh = animSurfaceElevated,
-            surfaceContainerHighest = animContainerHighest,
-            outline = animOutline,
-            outlineVariant = animOutlineVariant,
+    val targetPalette = remember(isDark, safeAccentIndex) {
+        ResolvedThemePalette(
+            primary = targetPrimary,
+            onPrimary = targetOnPrimary,
+            primaryContainer = targetPrimaryContainer,
+            onPrimaryContainer = targetOnPrimaryContainer,
+            tertiary = targetTertiary,
+            containerLowest = targetContainerLowest,
+            containerLow = targetContainerLow,
+            containerHighest = targetContainerHighest,
+            outline = targetOutline,
+            outlineVariant = targetOutlineVariant,
             error = targetError,
             onError = targetOnError,
-            errorContainer = animErrorContainer,
+            errorContainer = targetErrorContainer,
             onErrorContainer = targetOnErrorContainer,
-            scrim = Color.Black.copy(alpha = 0.65f)
-        )
-    } else {
-        lightColorScheme(
-            primary = animatedPrimary,
-            onPrimary = animatedOnPrimary,
-            primaryContainer = animatedPrimaryContainer,
-            onPrimaryContainer = animatedOnPrimaryContainer,
-            secondary = animatedPrimary,
-            onSecondary = animatedOnPrimary,
-            secondaryContainer = animatedPrimaryContainer,
-            onSecondaryContainer = animatedOnPrimaryContainer,
-            tertiary = animatedTertiary,
-            onTertiary = contrastOnColor(animatedTertiary),
-            background = animSurfaceBase,
-            onBackground = animTextPrimary,
-            surface = animSurfaceCard,
-            onSurface = animTextPrimary,
-            surfaceVariant = animSurfaceElevated,
-            onSurfaceVariant = animTextMuted,
-            surfaceContainerLowest = animContainerLowest,
-            surfaceContainerLow = animContainerLow,
-            surfaceContainer = animSurfaceElevated,
-            surfaceContainerHigh = animSurfaceSubtle,
-            surfaceContainerHighest = animContainerHighest,
-            outline = animOutline,
-            outlineVariant = animOutlineVariant,
-            error = targetError,
-            onError = targetOnError,
-            errorContainer = animErrorContainer,
-            onErrorContainer = targetOnErrorContainer,
-            scrim = Color(0xFF0F172A).copy(alpha = 0.45f)
+            extended = targetExtended
         )
     }
 
-    val extendedColors = remember(
-        animSurfaceBase,
-        animSurfaceCard,
-        animSurfaceElevated,
-        animSurfaceSubtle,
-        animBorderSubtle,
-        animBorderStrong,
-        animTextPrimary,
-        animTextSecondary,
-        animTextMuted,
-        animSuccessBg,
-        animSuccessBorder,
-        animSuccessText,
-        animSuccessIcon,
-        animWarningBg,
-        animWarningBorder,
-        animWarningText,
-        animWarningIcon,
-        animDangerBg,
-        animDangerBorder,
-        animDangerText,
-        animDangerIcon,
-        animInfoBg,
-        animInfoBorder,
-        animInfoText
-    ) {
-        AppExtendedColors(
-            surfaceBase = animSurfaceBase,
-            surfaceCard = animSurfaceCard,
-            surfaceElevated = animSurfaceElevated,
-            surfaceSubtle = animSurfaceSubtle,
-            borderSubtle = animBorderSubtle,
-            borderStrong = animBorderStrong,
-            textPrimary = animTextPrimary,
-            textSecondary = animTextSecondary,
-            textMuted = animTextMuted,
-            successBg = animSuccessBg,
-            successBorder = animSuccessBorder,
-            successText = animSuccessText,
-            successIcon = animSuccessIcon,
-            warningBg = animWarningBg,
-            warningBorder = animWarningBorder,
-            warningText = animWarningText,
-            warningIcon = animWarningIcon,
-            dangerBg = animDangerBg,
-            dangerBorder = animDangerBorder,
-            dangerText = animDangerText,
-            dangerIcon = animDangerIcon,
-            infoBg = animInfoBg,
-            infoBorder = animInfoBorder,
-            infoText = animInfoText
-        )
+    var fromPalette by remember { mutableStateOf(targetPalette) }
+    var toPalette by remember { mutableStateOf(targetPalette) }
+    val transitionProgress = remember { Animatable(1f) }
+
+    LaunchedEffect(targetPalette, reducedMotion) {
+        if (targetPalette != toPalette) {
+            if (reducedMotion) {
+                fromPalette = targetPalette
+                toPalette = targetPalette
+                transitionProgress.snapTo(1f)
+            } else {
+                fromPalette = lerpThemePalette(fromPalette, toPalette, transitionProgress.value)
+                toPalette = targetPalette
+                transitionProgress.snapTo(0f)
+                transitionProgress.animateTo(1f, tween(durationMillis = MotionSpec.THEME_TRANSITION_MS))
+            }
+        } else if (reducedMotion && transitionProgress.value < 1f) {
+            fromPalette = targetPalette
+            transitionProgress.snapTo(1f)
+        }
+    }
+
+    val palette = remember(fromPalette, toPalette, transitionProgress.value) {
+        lerpThemePalette(fromPalette, toPalette, transitionProgress.value)
+    }
+    val extendedColors = palette.extended
+
+    val colorScheme: ColorScheme = remember(isDark, palette) {
+        if (isDark) {
+            darkColorScheme(
+                primary = palette.primary,
+                onPrimary = palette.onPrimary,
+                primaryContainer = palette.primaryContainer,
+                onPrimaryContainer = palette.onPrimaryContainer,
+                secondary = palette.primary,
+                onSecondary = palette.onPrimary,
+                secondaryContainer = palette.primaryContainer,
+                onSecondaryContainer = palette.onPrimaryContainer,
+                tertiary = palette.tertiary,
+                onTertiary = contrastOnColor(palette.tertiary),
+                background = extendedColors.surfaceBase,
+                onBackground = extendedColors.textPrimary,
+                surface = extendedColors.surfaceCard,
+                onSurface = extendedColors.textPrimary,
+                surfaceVariant = extendedColors.surfaceElevated,
+                onSurfaceVariant = extendedColors.textMuted,
+                surfaceContainerLowest = palette.containerLowest,
+                surfaceContainerLow = palette.containerLow,
+                surfaceContainer = extendedColors.surfaceCard,
+                surfaceContainerHigh = extendedColors.surfaceElevated,
+                surfaceContainerHighest = palette.containerHighest,
+                outline = palette.outline,
+                outlineVariant = palette.outlineVariant,
+                error = palette.error,
+                onError = palette.onError,
+                errorContainer = palette.errorContainer,
+                onErrorContainer = palette.onErrorContainer,
+                scrim = Color.Black.copy(alpha = 0.65f)
+            )
+        } else {
+            lightColorScheme(
+                primary = palette.primary,
+                onPrimary = palette.onPrimary,
+                primaryContainer = palette.primaryContainer,
+                onPrimaryContainer = palette.onPrimaryContainer,
+                secondary = palette.primary,
+                onSecondary = palette.onPrimary,
+                secondaryContainer = palette.primaryContainer,
+                onSecondaryContainer = palette.onPrimaryContainer,
+                tertiary = palette.tertiary,
+                onTertiary = contrastOnColor(palette.tertiary),
+                background = extendedColors.surfaceBase,
+                onBackground = extendedColors.textPrimary,
+                surface = extendedColors.surfaceCard,
+                onSurface = extendedColors.textPrimary,
+                surfaceVariant = extendedColors.surfaceElevated,
+                onSurfaceVariant = extendedColors.textMuted,
+                surfaceContainerLowest = palette.containerLowest,
+                surfaceContainerLow = palette.containerLow,
+                surfaceContainer = extendedColors.surfaceElevated,
+                surfaceContainerHigh = extendedColors.surfaceSubtle,
+                surfaceContainerHighest = palette.containerHighest,
+                outline = palette.outline,
+                outlineVariant = palette.outlineVariant,
+                error = palette.error,
+                onError = palette.onError,
+                errorContainer = palette.errorContainer,
+                onErrorContainer = palette.onErrorContainer,
+                scrim = Color(0xFF0F172A).copy(alpha = 0.45f)
+            )
+        }
     }
 
     val themeState = remember(themeMode, isDark, safeAccentIndex, onThemeModeChange, onAccentChange) {
@@ -425,3 +381,77 @@ fun AppTheme(
         }
     }
 }
+
+@Immutable
+private data class ResolvedThemePalette(
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val tertiary: Color,
+    val containerLowest: Color,
+    val containerLow: Color,
+    val containerHighest: Color,
+    val outline: Color,
+    val outlineVariant: Color,
+    val error: Color,
+    val onError: Color,
+    val errorContainer: Color,
+    val onErrorContainer: Color,
+    val extended: AppExtendedColors
+)
+
+private fun lerpThemePalette(
+    from: ResolvedThemePalette,
+    to: ResolvedThemePalette,
+    fraction: Float
+): ResolvedThemePalette {
+    val t = fraction.coerceIn(0f, 1f)
+    if (t >= 1f || from == to) return to
+    if (t <= 0f) return from
+    return ResolvedThemePalette(
+        primary = lerp(from.primary, to.primary, t),
+        onPrimary = lerp(from.onPrimary, to.onPrimary, t),
+        primaryContainer = lerp(from.primaryContainer, to.primaryContainer, t),
+        onPrimaryContainer = lerp(from.onPrimaryContainer, to.onPrimaryContainer, t),
+        tertiary = lerp(from.tertiary, to.tertiary, t),
+        containerLowest = lerp(from.containerLowest, to.containerLowest, t),
+        containerLow = lerp(from.containerLow, to.containerLow, t),
+        containerHighest = lerp(from.containerHighest, to.containerHighest, t),
+        outline = lerp(from.outline, to.outline, t),
+        outlineVariant = lerp(from.outlineVariant, to.outlineVariant, t),
+        error = lerp(from.error, to.error, t),
+        onError = lerp(from.onError, to.onError, t),
+        errorContainer = lerp(from.errorContainer, to.errorContainer, t),
+        onErrorContainer = lerp(from.onErrorContainer, to.onErrorContainer, t),
+        extended = lerpExtendedColors(from.extended, to.extended, t)
+    )
+}
+
+private fun lerpExtendedColors(from: AppExtendedColors, to: AppExtendedColors, t: Float): AppExtendedColors =
+    AppExtendedColors(
+        surfaceBase = lerp(from.surfaceBase, to.surfaceBase, t),
+        surfaceCard = lerp(from.surfaceCard, to.surfaceCard, t),
+        surfaceElevated = lerp(from.surfaceElevated, to.surfaceElevated, t),
+        surfaceSubtle = lerp(from.surfaceSubtle, to.surfaceSubtle, t),
+        borderSubtle = lerp(from.borderSubtle, to.borderSubtle, t),
+        borderStrong = lerp(from.borderStrong, to.borderStrong, t),
+        textPrimary = lerp(from.textPrimary, to.textPrimary, t),
+        textSecondary = lerp(from.textSecondary, to.textSecondary, t),
+        textMuted = lerp(from.textMuted, to.textMuted, t),
+        successBg = lerp(from.successBg, to.successBg, t),
+        successBorder = lerp(from.successBorder, to.successBorder, t),
+        successText = lerp(from.successText, to.successText, t),
+        successIcon = lerp(from.successIcon, to.successIcon, t),
+        warningBg = lerp(from.warningBg, to.warningBg, t),
+        warningBorder = lerp(from.warningBorder, to.warningBorder, t),
+        warningText = lerp(from.warningText, to.warningText, t),
+        warningIcon = lerp(from.warningIcon, to.warningIcon, t),
+        dangerBg = lerp(from.dangerBg, to.dangerBg, t),
+        dangerBorder = lerp(from.dangerBorder, to.dangerBorder, t),
+        dangerText = lerp(from.dangerText, to.dangerText, t),
+        dangerIcon = lerp(from.dangerIcon, to.dangerIcon, t),
+        infoBg = lerp(from.infoBg, to.infoBg, t),
+        infoBorder = lerp(from.infoBorder, to.infoBorder, t),
+        infoText = lerp(from.infoText, to.infoText, t)
+    )

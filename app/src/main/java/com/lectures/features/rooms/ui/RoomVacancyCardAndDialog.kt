@@ -117,6 +117,7 @@ fun RoomVacancyCard(
                 hoverContainerColor = primaryColor.copy(alpha = 0.06f)
             )
             .clickable { onClick() }
+            .testTag("vacant_room_card")
     ) {
         Row(
             modifier = Modifier

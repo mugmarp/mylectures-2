@@ -72,24 +72,8 @@ private fun PickerDesktopDialogWrapper(
             dismissOnClickOutside = true
         )
     ) {
-        var entered by remember { mutableStateOf(reducedMotion || !windowInfo.preferDesktopDialogs) }
-        LaunchedEffect(Unit) { entered = true }
-        val dialogScale by animateFloatAsState(
-            targetValue = if (entered) 1f else 0.95f,
-            animationSpec = if (reducedMotion || !windowInfo.preferDesktopDialogs) snap() else MotionSpec.standardSpring(),
-            label = "picker_dialog_scale"
-        )
-        val dialogAlpha by animateFloatAsState(
-            targetValue = if (entered) 1f else 0f,
-            animationSpec = if (reducedMotion || !windowInfo.preferDesktopDialogs) snap() else tween(MotionSpec.DIALOG_ENTER_MS),
-            label = "picker_dialog_alpha"
-        )
-        val dialogModifier = Modifier
-            .graphicsLayer {
-                scaleX = dialogScale
-                scaleY = dialogScale
-                alpha = dialogAlpha
-            }
+        val entranceModifier = com.lectures.ui.rememberDialogEntranceModifier(reducedMotion)
+        val dialogModifier = entranceModifier
             .then(
                 if (windowInfo.preferDesktopDialogs) {
                     Modifier

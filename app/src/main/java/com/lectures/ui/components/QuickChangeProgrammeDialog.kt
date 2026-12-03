@@ -1,9 +1,5 @@
 package com.lectures.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,21 +20,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lectures.TimetableApplication
+import com.lectures.features.onboarding.CLINICAL_PROGRAMMES
 import com.lectures.features.onboarding.FACULTIES
+import com.lectures.features.onboarding.Programme
+import com.lectures.features.onboarding.extractGroupYear
+import com.lectures.features.onboarding.formatTrackDisplayName
+import com.lectures.features.onboarding.searchAcademicCatalog
+import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
 import com.lectures.ui.LocalExtendedColors
-import com.lectures.ui.MotionSpec
+import com.lectures.ui.rememberDialogEntranceModifier
 import com.lectures.ui.rememberLecturesWindow
 import com.lectures.ui.rememberPrefersReducedMotion
-import java.util.Locale
+import kotlinx.coroutines.flow.flowOf
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickChangeProgrammeDialog(
     viewingProgramme: String,
@@ -46,55 +53,82 @@ fun QuickChangeProgrammeDialog(
     onDismiss: () -> Unit,
     onPeekSelected: (String) -> Unit = {},
     onProgrammeSelected: (String) -> Unit,
-    onOpenFullReconfigure: () -> Unit
+    onOpenFullReconfigure: () -> Unit,
+    entryCounts: Map<String, Int>? = null,
+    sampleEntries: List<TimetableEntry>? = null
 ) {
+    val context = LocalContext.current
+    val repository = (context.applicationContext as? TimetableApplication)?.repository
+    val liveEntries by (repository?.getAllEntries() ?: flowOf(emptyList()))
+        .collectAsState(initial = emptyList())
+    val activeEntries = sampleEntries ?: liveEntries
+
     val effectiveActive = viewingProgramme.ifBlank { enrolledProgramme }
     val currentProgCode = effectiveActive.substringBefore(" ").trim()
+    val parsedCurrent = remember(effectiveActive) { TimetableMatcher.parseGroupParts(effectiveActive) }
+    val initialYear = parsedCurrent?.year?.ifBlank { "I" } ?: "I"
 
-    var selectedFacultyId by remember {
-        val found = FACULTIES.find { f -> f.programmes.any { it.code.equals(currentProgCode, ignoreCase = true) } }
-        mutableStateOf(found?.id ?: FACULTIES.first().id)
+    val initialFaculty = remember(currentProgCode) {
+        FACULTIES.find { f -> f.programmes.any { it.code.equals(currentProgCode, ignoreCase = true) } }
+            ?: FACULTIES.first()
     }
+    val initialProg = remember(initialFaculty, currentProgCode) {
+        initialFaculty.programmes.find { it.code.equals(currentProgCode, ignoreCase = true) }
+            ?: initialFaculty.programmes.first()
+    }
+    val initialSelectedYear = remember(initialProg, initialYear) {
+        if (initialYear in initialProg.defaultYears) initialYear else initialProg.defaultYears.firstOrNull() ?: "I"
+    }
+    val initialTracksForYear = initialProg.tracks[initialSelectedYear].orEmpty()
+    val initialSelectedTrack = remember(initialTracksForYear, parsedCurrent) {
+        val found = initialTracksForYear.find { track ->
+            parsedCurrent != null && (
+                track.equals(parsedCurrent.subject, ignoreCase = true) ||
+                    parsedCurrent.subject.contains(track, ignoreCase = true) ||
+                    track.contains(parsedCurrent.subject, ignoreCase = true) ||
+                    (parsedCurrent.subject.startsWith("BIOLOG") && track.startsWith("BIOLOG"))
+                )
+        }
+        found ?: initialTracksForYear.firstOrNull().orEmpty()
+    }
+
+    var selectedFacultyId by remember { mutableStateOf(initialFaculty.id) }
+    var selectedProgrammeCode by remember { mutableStateOf(initialProg.code) }
+    var selectedYear by remember { mutableStateOf(initialSelectedYear) }
+    var selectedTrack by remember { mutableStateOf(initialSelectedTrack) }
+    var quickSearchQuery by remember { mutableStateOf("") }
 
     val selectedFaculty = remember(selectedFacultyId) {
         FACULTIES.find { it.id == selectedFacultyId } ?: FACULTIES.first()
     }
-
-    var selectedProgrammeCode by remember(selectedFacultyId) {
-        val prog = selectedFaculty.programmes.find { it.code.equals(currentProgCode, ignoreCase = true) }
-            ?: selectedFaculty.programmes.first()
-        mutableStateOf(prog.code)
-    }
-
     val selectedProgramme = remember(selectedFaculty, selectedProgrammeCode) {
         selectedFaculty.programmes.find { it.code == selectedProgrammeCode } ?: selectedFaculty.programmes.first()
     }
-
-    val parsedCurrent = TimetableMatcher.parseGroupParts(effectiveActive)
-    val initialYear = parsedCurrent?.year?.ifBlank { "I" } ?: "I"
-
-    var selectedYear by remember(selectedProgramme) {
-        val defaultYear = if (initialYear in selectedProgramme.defaultYears) initialYear else selectedProgramme.defaultYears.firstOrNull() ?: "I"
-        mutableStateOf(defaultYear)
-    }
-
     val tracksForYear = remember(selectedProgramme, selectedYear) {
         selectedProgramme.tracks[selectedYear] ?: emptyList()
     }
 
-    var selectedTrack by remember(selectedProgramme, selectedYear) {
-        val found = tracksForYear.find { track ->
-            parsedCurrent != null && (
-                track.equals(parsedCurrent.subject, ignoreCase = true) ||
-                parsedCurrent.subject.contains(track, ignoreCase = true) ||
-                track.contains(parsedCurrent.subject, ignoreCase = true) ||
-                (parsedCurrent.subject.startsWith("BIOLOG") && track.startsWith("BIOLOG"))
-            )
-        }
-        mutableStateOf(found ?: tracksForYear.firstOrNull() ?: "")
+    val selectYearAndTrack: (Programme, String) -> Unit = { prog, yr ->
+        selectedYear = yr
+        val tracks = prog.tracks[yr].orEmpty()
+        selectedTrack = if (selectedTrack in tracks) selectedTrack else tracks.firstOrNull().orEmpty()
     }
 
-    val selectedClassGroup = remember(selectedProgramme, selectedYear, selectedTrack) {
+    val selectProgramme: (Programme) -> Unit = { prog ->
+        selectedProgrammeCode = prog.code
+        val nextYear = if (selectedYear in prog.defaultYears) {
+            selectedYear
+        } else {
+            prog.defaultYears.firstOrNull() ?: "I"
+        }
+        selectYearAndTrack(prog, nextYear)
+    }
+
+    val liveCohortCounts by remember(repository, selectedProgramme.code) {
+        repository?.getCohortCounts(selectedProgramme.code) ?: flowOf(emptyMap())
+    }.collectAsState(initial = emptyMap())
+
+    val selectedClassGroup = remember(selectedProgramme, selectedYear, selectedTrack, tracksForYear) {
         if (tracksForYear.isEmpty()) {
             "${selectedProgramme.code} $selectedYear"
         } else if (selectedProgramme.code == "HEAP") {
@@ -102,6 +136,10 @@ fun QuickChangeProgrammeDialog(
         } else {
             "${selectedProgramme.code} $selectedTrack $selectedYear"
         }
+    }
+
+    val quickSearchResults = remember(quickSearchQuery) {
+        searchAcademicCatalog(quickSearchQuery)
     }
 
     var facultyDropdownExpanded by remember { mutableStateOf(false) }
@@ -127,25 +165,8 @@ fun QuickChangeProgrammeDialog(
             dismissOnClickOutside = true
         )
     ) {
-        var entered by remember { mutableStateOf(reducedMotion || !windowInfo.preferDesktopDialogs) }
-        LaunchedEffect(Unit) { entered = true }
-        val dialogScale by animateFloatAsState(
-            targetValue = if (entered) 1f else 0.95f,
-            animationSpec = if (reducedMotion || !windowInfo.preferDesktopDialogs) snap() else MotionSpec.standardSpring(),
-            label = "quick_change_dialog_scale"
-        )
-        val dialogAlpha by animateFloatAsState(
-            targetValue = if (entered) 1f else 0f,
-            animationSpec = if (reducedMotion || !windowInfo.preferDesktopDialogs) snap() else tween(MotionSpec.DIALOG_ENTER_MS),
-            label = "quick_change_dialog_alpha"
-        )
-
         val dialogModifier = Modifier
-            .graphicsLayer {
-                scaleX = dialogScale
-                scaleY = dialogScale
-                alpha = dialogAlpha
-            }
+            .then(rememberDialogEntranceModifier(reducedMotion))
             .then(
                 if (windowInfo.preferDesktopDialogs) {
                     Modifier
@@ -186,7 +207,7 @@ fun QuickChangeProgrammeDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Select your faculty, program and year group",
+                            text = "Search directly or pick your faculty, programme and cohort",
                             fontSize = 12.sp,
                             color = ext.textMuted
                         )
@@ -201,7 +222,113 @@ fun QuickChangeProgrammeDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Quick omni-search across programmes and cohorts
+                OutlinedTextField(
+                    value = quickSearchQuery,
+                    onValueChange = {
+                        quickSearchQuery = it
+                        facultyDropdownExpanded = false
+                        programmeDropdownExpanded = false
+                    },
+                    placeholder = {
+                        Text(
+                            text = "Quick jump: e.g. BCS II, PHA IV, Accounting...",
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search programmes",
+                            tint = primaryColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (quickSearchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { quickSearchQuery = "" },
+                                modifier = Modifier.size(48.dp).desktopHandCursor()
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = ext.surfaceBase,
+                        unfocusedContainerColor = ext.surfaceBase,
+                        focusedBorderColor = primaryColor,
+                        unfocusedBorderColor = ext.borderSubtle
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_change_search_input")
+                )
+
+                if (quickSearchQuery.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (quickSearchResults.isEmpty()) {
+                        Text(
+                            text = "No matching programmes for \"$quickSearchQuery\"",
+                            fontSize = 12.sp,
+                            color = ext.textMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                        )
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            quickSearchResults.take(3).forEach { match ->
+                                match.matchedGroups.take(3).forEach { group ->
+                                    AssistChip(
+                                        onClick = {
+                                            selectedFacultyId = match.faculty.id
+                                            selectedProgrammeCode = match.programme.code
+                                            val targetYear = extractGroupYear(match.programme, group)
+                                            selectedYear = targetYear
+                                            val yrTracks = match.programme.tracks[targetYear].orEmpty()
+                                            val parsedGroup = TimetableMatcher.parseGroupParts(group)
+                                            selectedTrack = yrTracks.find { trk ->
+                                                if (match.programme.code == "HEAP") {
+                                                    group.removePrefix("HEAP").trim().equals(trk, ignoreCase = true)
+                                                } else {
+                                                    parsedGroup != null && (
+                                                        trk.equals(parsedGroup.subject, ignoreCase = true) ||
+                                                            parsedGroup.subject.contains(trk, ignoreCase = true) ||
+                                                            trk.contains(parsedGroup.subject, ignoreCase = true) ||
+                                                            (parsedGroup.subject.startsWith("BIOLOG") && trk.startsWith("BIOLOG"))
+                                                        )
+                                                }
+                                            } ?: yrTracks.firstOrNull().orEmpty()
+                                            quickSearchQuery = ""
+                                        },
+                                        label = {
+                                            Text(
+                                                text = group,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .desktopHandCursor()
+                                            .testTag("quick_change_search_chip_${group.replace(" ", "_")}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // 1. Faculty Dropdown Selector
                 Text(
@@ -242,7 +369,7 @@ fun QuickChangeProgrammeDialog(
                                 subtitle = null,
                                 onClick = {
                                     selectedFacultyId = faculty.id
-                                    selectedProgrammeCode = faculty.programmes.first().code
+                                    selectProgramme(faculty.programmes.first())
                                     facultyDropdownExpanded = false
                                 }
                             )
@@ -296,7 +423,7 @@ fun QuickChangeProgrammeDialog(
                                 title = "${prog.code} · ${prog.name}",
                                 subtitle = "${prog.years} Years Curriculum",
                                 onClick = {
-                                    selectedProgrammeCode = prog.code
+                                    selectProgramme(prog)
                                     programmeDropdownExpanded = false
                                 }
                             )
@@ -340,7 +467,6 @@ fun QuickChangeProgrammeDialog(
                     color = ext.textMuted
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -350,7 +476,7 @@ fun QuickChangeProgrammeDialog(
                         val isSelected = yr == selectedYear
                         FilterChip(
                             selected = isSelected,
-                            onClick = { selectedYear = yr },
+                            onClick = { selectYearAndTrack(selectedProgramme, yr) },
                             label = {
                                 Text(
                                     text = yr,
@@ -375,7 +501,6 @@ fun QuickChangeProgrammeDialog(
                         color = ext.textMuted
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -383,25 +508,7 @@ fun QuickChangeProgrammeDialog(
                     ) {
                         tracksForYear.forEach { trk ->
                             val isSelected = trk == selectedTrack
-                            val displayLabel = when (trk.uppercase(Locale.ROOT)) {
-                                "BIOLOGICAL", "BIOLOGY" -> "Biological"
-                                "CHEM MATHS" -> "Chemistry - Maths"
-                                "PHYSICAL" -> "Physical"
-                                "MATHEMATICS" -> "Mathematics"
-                                "CHEMISTRY" -> "Chemistry"
-                                "PHYSICS" -> "Physics"
-                                "ACCOUNTING" -> "Accounting"
-                                "BANKING AND FINANCE" -> "Banking & Finance"
-                                "HUMAN RESOURCE" -> "Human Resource"
-                                "MARKETING" -> "Marketing"
-                                "PROCUREMENT" -> "Procurement"
-                                "SUSTAINABLE RURAL DEVELOPMENT" -> "Rural Development"
-                                "URBAN POLICY" -> "Urban Policy"
-                                "BIOLOGY-CHEMISTRY" -> "Biology - Chemistry"
-                                "CHEMISTRY- MATHS" -> "Chemistry - Maths"
-                                "PHYSICS-MATHS" -> "Physics - Maths"
-                                else -> trk
-                            }
+                            val displayLabel = formatTrackDisplayName(trk)
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { selectedTrack = trk },
@@ -421,9 +528,85 @@ fun QuickChangeProgrammeDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
+                // Live Group Snapshot
                 val chosenGroup = selectedClassGroup
+                val matchedEntriesForChosen = remember(chosenGroup, activeEntries) {
+                    if (activeEntries.isEmpty()) emptyList()
+                    else TimetableMatcher.filterTimetable(activeEntries, chosenGroup)
+                }
+                val chosenCount = remember(chosenGroup, matchedEntriesForChosen, liveCohortCounts, entryCounts) {
+                    entryCounts?.get(chosenGroup)
+                        ?: if (matchedEntriesForChosen.isNotEmpty()) {
+                            matchedEntriesForChosen.size
+                        } else {
+                            TimetableMatcher.getGroupCount(
+                                group = chosenGroup,
+                                entries = null,
+                                cohortCounts = liveCohortCounts
+                            )
+                        }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.surfaceBase,
+                    border = BorderStroke(1.dp, ext.borderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_change_snapshot")
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = chosenGroup,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.textPrimary
+                                )
+                            }
+                            Text(
+                                text = when {
+                                    chosenCount > 0 -> "$chosenCount classes/wk"
+                                    CLINICAL_PROGRAMMES.contains(selectedProgramme.code) -> "Clinical rotations"
+                                    else -> "0 entries"
+                                },
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primaryColor
+                            )
+                        }
+                        if (matchedEntriesForChosen.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val coursesSummary = matchedEntriesForChosen
+                                .distinctBy { it.courseCode }
+                                .take(2)
+                                .joinToString(" · ") { "${it.courseCode} ${it.courseTitle}" }
+                            Text(
+                                text = coursesSummary,
+                                fontSize = 11.5.sp,
+                                color = ext.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 val isDifferentFromViewing = chosenGroup.trim() != viewingProgramme.trim()
                 val isDifferentFromEnrolled = chosenGroup.trim() != enrolledProgramme.trim()
                 val canReturnToEnrolled = isPeeking && !isDifferentFromEnrolled
@@ -508,7 +691,7 @@ fun QuickChangeProgrammeDialog(
                         .defaultMinSize(minHeight = 48.dp)
                         .desktopHandCursor()
                 ) {
-                    Text("Open Full Onboarding / Reconfigure", fontSize = 12.sp)
+                    Text("Browse All Faculties (Step-by-Step)", fontSize = 12.sp)
                 }
             }
         }

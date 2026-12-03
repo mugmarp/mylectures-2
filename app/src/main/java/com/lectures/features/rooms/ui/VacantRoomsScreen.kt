@@ -1,5 +1,6 @@
 package com.lectures.features.rooms.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -276,6 +277,10 @@ fun VacantRoomsScreen(
         hideLibrary = false
         freeOnly = false
         selectedCategory = "All"
+    }
+
+    BackHandler(enabled = selectedRoomIdForSchedule != null) {
+        selectedRoomIdForSchedule = null
     }
 
     Scaffold(

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import com.lectures.features.onboarding.*
 import com.lectures.features.settings.SettingsScreen
 import com.lectures.features.tasks.TasksScreen
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
@@ -89,7 +91,12 @@ sealed class AppNavState {
     data object Welcome : AppNavState()
     data object FacultySelection : AppNavState()
     data class ProgrammeSelection(val faculty: Faculty) : AppNavState()
-    data class ClassGroupSelection(val faculty: Faculty, val programme: Programme) : AppNavState()
+    data class ClassGroupSelection(
+        val faculty: Faculty,
+        val programme: Programme,
+        val preselectedGroup: String? = null,
+        val fromSearch: Boolean = false
+    ) : AppNavState()
     data object MainApp : AppNavState()
 }
 
@@ -99,7 +106,7 @@ private val AppNavStateSaver: Saver<AppNavState, String> = Saver(
             is AppNavState.Welcome -> "WELCOME"
             is AppNavState.FacultySelection -> "FACULTY"
             is AppNavState.ProgrammeSelection -> "PROG|${state.faculty.id}"
-            is AppNavState.ClassGroupSelection -> "GROUP|${state.faculty.id}|${state.programme.code}"
+            is AppNavState.ClassGroupSelection -> "GROUP|${state.faculty.id}|${state.programme.code}|${state.preselectedGroup.orEmpty()}|${state.fromSearch}"
             is AppNavState.MainApp -> "MAIN"
         }
     },
@@ -115,8 +122,15 @@ private val AppNavStateSaver: Saver<AppNavState, String> = Saver(
             "GROUP" -> {
                 val faculty = FACULTIES.firstOrNull { it.id == parts.getOrNull(1) }
                 val prog = faculty?.programmes?.firstOrNull { it.code == parts.getOrNull(2) }
+                val preGroup = parts.getOrNull(3)?.takeIf { it.isNotBlank() }
+                val fromSearch = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
                 if (faculty != null && prog != null) {
-                    AppNavState.ClassGroupSelection(faculty, prog)
+                    AppNavState.ClassGroupSelection(
+                        faculty = faculty,
+                        programme = prog,
+                        preselectedGroup = preGroup,
+                        fromSearch = fromSearch
+                    )
                 } else if (faculty != null) {
                     AppNavState.ProgrammeSelection(faculty)
                 } else {
@@ -135,6 +149,17 @@ data class TimetableNotificationDeepLink(
     val customEventId: Long? = null,
     val nonce: Long = System.nanoTime()
 )
+
+private sealed class PendingLeaveNoteAction {
+    data class Navigate(
+        val destination: MainScreenDestination,
+        val tab: Int,
+        val highlightTaskId: Long? = null,
+        val deepLink: TimetableNotificationDeepLink? = null
+    ) : PendingLeaveNoteAction()
+
+    data object OpenProfileSheet : PendingLeaveNoteAction()
+}
 
 @Composable
 fun MainScaffold(
@@ -164,9 +189,69 @@ fun MainScaffold(
             if (initialOnboarding) AppNavState.MainApp else AppNavState.Welcome
         )
     }
+    var currentDestination by rememberSaveable { mutableStateOf(MainScreenDestination.TABS) }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    var settingsResetNonce by rememberSaveable { mutableIntStateOf(0) }
+    var sidebarCollapsed by rememberSaveable { mutableStateOf(false) }
+    var showSidebarProfileSheet by rememberSaveable { mutableStateOf(false) }
+    var reconfiguringFromInApp by rememberSaveable { mutableStateOf(false) }
     var isNotesEditing by rememberSaveable { mutableStateOf(false) }
+    var isNoteDirty by rememberSaveable { mutableStateOf(false) }
     var pendingHighlightTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val navHistory = rememberSaveable(
+        saver = listSaver(
+            save = { list -> list.map { "${it.first.name}:${it.second}" } },
+            restore = { saved ->
+                mutableStateListOf<Pair<MainScreenDestination, Int>>().apply {
+                    saved.forEach { encoded ->
+                        val parts = encoded.split(":")
+                        val dest = runCatching { MainScreenDestination.valueOf(parts.getOrNull(0) ?: "") }.getOrNull()
+                        val tab = parts.getOrNull(1)?.toIntOrNull()
+                        if (dest != null && tab != null) {
+                            add(dest to tab)
+                        }
+                    }
+                }
+            }
+        )
+    ) { mutableStateListOf<Pair<MainScreenDestination, Int>>() }
+
+    val pushHistoryAndMoveTo: (MainScreenDestination, Int) -> Unit = { targetDest, targetTab ->
+        val currentEntry = currentDestination to selectedTab
+        val targetEntry = targetDest to targetTab
+        if (currentEntry == targetEntry) {
+            if (targetDest == MainScreenDestination.SETTINGS) {
+                settingsResetNonce++
+            }
+        } else {
+            if (navHistory.lastOrNull() != currentEntry) {
+                navHistory.add(currentEntry)
+                if (navHistory.size > 16) {
+                    navHistory.removeAt(0)
+                }
+            }
+            currentDestination = targetDest
+            selectedTab = targetTab
+        }
+    }
+
+    val popNavigationBack: () -> Unit = {
+        if (navHistory.isNotEmpty()) {
+            val prev = navHistory.removeAt(navHistory.lastIndex)
+            currentDestination = prev.first
+            selectedTab = prev.second
+        } else if (currentDestination != MainScreenDestination.TABS) {
+            currentDestination = MainScreenDestination.TABS
+        } else if (selectedTab != 0) {
+            selectedTab = 0
+        }
+    }
+
+    val launchReconfigureProfile: () -> Unit = {
+        reconfiguringFromInApp = true
+        navState = AppNavState.FacultySelection
+    }
 
     var hasAutoEnteredMainApp by rememberSaveable { mutableStateOf(initialOnboarding) }
 
@@ -196,7 +281,7 @@ fun MainScaffold(
             MotionSpec.directionalSlideTransform(
                 forward = targetState.depth() >= initialState.depth(),
                 reducedMotion = reducedMotion,
-                useFadeOnly = windowInfo.useNavigationRail
+                useFadeOnly = false
             )
         },
         label = "OnboardingAndMainNav"
@@ -204,17 +289,45 @@ fun MainScaffold(
         when (state) {
             is AppNavState.Welcome -> {
                 WelcomeScreen(
-                    onGetStarted = { navState = AppNavState.FacultySelection }
+                    onGetStarted = {
+                        reconfiguringFromInApp = false
+                        navState = AppNavState.FacultySelection
+                    },
+                    onCloudRestoreComplete = {
+                        hasAutoEnteredMainApp = true
+                        reconfiguringFromInApp = false
+                        currentDestination = MainScreenDestination.TABS
+                        selectedTab = 0
+                        navHistory.clear()
+                        navState = AppNavState.MainApp
+                    }
                 )
             }
             is AppNavState.FacultySelection -> {
+                val returnToPrevious = {
+                    if (onboardingCompleted || reconfiguringFromInApp) {
+                        reconfiguringFromInApp = false
+                        navState = AppNavState.MainApp
+                    } else {
+                        navState = AppNavState.Welcome
+                    }
+                }
                 BackHandler {
-                    navState = if (onboardingCompleted) AppNavState.MainApp else AppNavState.Welcome
+                    returnToPrevious()
                 }
                 FacultySelectionScreen(
                     onSelectFaculty = { faculty -> navState = AppNavState.ProgrammeSelection(faculty) },
-                    onBack = {
-                        navState = if (onboardingCompleted) AppNavState.MainApp else AppNavState.Welcome
+                    onBack = returnToPrevious,
+                    onQuickSelectProgramme = { faculty, prog ->
+                        navState = AppNavState.ClassGroupSelection(faculty, prog, fromSearch = true)
+                    },
+                    onQuickSelectGroup = { faculty, prog, group ->
+                        navState = AppNavState.ClassGroupSelection(
+                            faculty = faculty,
+                            programme = prog,
+                            preselectedGroup = group,
+                            fromSearch = true
+                        )
                     }
                 )
             }
@@ -229,18 +342,39 @@ fun MainScaffold(
                 )
             }
             is AppNavState.ClassGroupSelection -> {
+                val goBackFromGroups: () -> Unit = {
+                    navState = if (state.fromSearch) {
+                        AppNavState.FacultySelection
+                    } else {
+                        AppNavState.ProgrammeSelection(state.faculty)
+                    }
+                }
                 BackHandler {
-                    navState = AppNavState.ProgrammeSelection(state.faculty)
+                    goBackFromGroups()
                 }
                 val allEntries by repository.getAllEntries().collectAsState(initial = emptyList())
                 val liveCohortCounts by repository.getCohortCounts(state.programme.code).collectAsState(initial = emptyMap())
-                val calculatedCounts = remember(state.programme, allEntries, liveCohortCounts) {
+                val sampleEntriesByGroup = remember(state.programme, allEntries) {
+                    if (allEntries.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        state.programme.allGroups.associateWith { g ->
+                            com.lectures.features.timetable.domain.TimetableMatcher.filterTimetable(allEntries, g)
+                        }
+                    }
+                }
+                val calculatedCounts = remember(state.programme, sampleEntriesByGroup, liveCohortCounts) {
                     state.programme.allGroups.associateWith { g ->
-                        com.lectures.features.timetable.domain.TimetableMatcher.getGroupCount(
-                            group = g,
-                            entries = allEntries,
-                            cohortCounts = liveCohortCounts
-                        )
+                        val matched = sampleEntriesByGroup[g]
+                        if (matched != null && matched.isNotEmpty()) {
+                            matched.size
+                        } else {
+                            com.lectures.features.timetable.domain.TimetableMatcher.getGroupCount(
+                                group = g,
+                                entries = null,
+                                cohortCounts = liveCohortCounts
+                            )
+                        }
                     }
                 }
                 ClassGroupSelectionScreen(
@@ -258,36 +392,54 @@ fun MainScaffold(
                                 reason = "onboarding_group_selected"
                             )
                             hasAutoEnteredMainApp = true
+                            reconfiguringFromInApp = false
+                            currentDestination = MainScreenDestination.TABS
+                            selectedTab = 0
+                            navHistory.clear()
                             navState = AppNavState.MainApp
                         }
                     },
-                    onBack = { navState = AppNavState.ProgrammeSelection(state.faculty) }
+                    onBack = goBackFromGroups,
+                    initialSelectedGroup = state.preselectedGroup,
+                    sampleEntriesByGroup = sampleEntriesByGroup
                 )
             }
             is AppNavState.MainApp -> {
-                var currentDestination by rememberSaveable { mutableStateOf(MainScreenDestination.TABS) }
-                var settingsResetNonce by rememberSaveable { mutableIntStateOf(0) }
-                var pendingNotificationNav by remember { mutableStateOf<Pair<Int, Long?>?>(null) }
+                var pendingLeaveNoteAction by remember { mutableStateOf<PendingLeaveNoteAction?>(null) }
                 var pendingTimetableDeepLink by remember { mutableStateOf<TimetableNotificationDeepLink?>(null) }
-                var deferredTimetableDeepLink by remember { mutableStateOf<TimetableNotificationDeepLink?>(null) }
+
+            val isDirtyEditingActive = isNotesEditing && isNoteDirty &&
+                currentDestination == MainScreenDestination.TABS && selectedTab == 2
 
             // Handle notification deep-link intents even when user is inside Settings, Account, or Vacant Rooms.
             LaunchedEffect(notificationIntentFlow) {
                 notificationIntentFlow?.collect { (tab, taskId) ->
-                    if (isNotesEditing && currentDestination == MainScreenDestination.TABS && selectedTab == 2 && tab != 2) {
-                        pendingNotificationNav = tab to taskId
+                    if (isDirtyEditingActive && tab != 2) {
+                        pendingLeaveNoteAction = PendingLeaveNoteAction.Navigate(
+                            destination = MainScreenDestination.TABS,
+                            tab = tab,
+                            highlightTaskId = taskId
+                        )
                     } else {
-                        currentDestination = MainScreenDestination.TABS
-                        selectedTab = tab
+                        isNotesEditing = false
+                        isNoteDirty = false
+                        pushHistoryAndMoveTo(MainScreenDestination.TABS, tab)
                         pendingHighlightTaskId = taskId
                     }
                 }
             }
             LaunchedEffect(timetableDeepLinkFlow) {
                 timetableDeepLinkFlow?.collect { deepLink ->
-                    if (isNotesEditing && currentDestination == MainScreenDestination.TABS && selectedTab == 2) {
-                        deferredTimetableDeepLink = deepLink
+                    if (isDirtyEditingActive) {
+                        pendingLeaveNoteAction = PendingLeaveNoteAction.Navigate(
+                            destination = MainScreenDestination.TABS,
+                            tab = 0,
+                            deepLink = deepLink
+                        )
                     } else {
+                        isNotesEditing = false
+                        isNoteDirty = false
+                        pushHistoryAndMoveTo(MainScreenDestination.TABS, 0)
                         pendingTimetableDeepLink = deepLink
                     }
                 }
@@ -347,8 +499,9 @@ fun MainScaffold(
             val isPeekingProgramme = timetableUiState.isPeeking
 
             LaunchedEffect(currentDestination, selectedTab) {
-                if (!(currentDestination == MainScreenDestination.TABS && selectedTab == 2) && isNotesEditing) {
+                if (!(currentDestination == MainScreenDestination.TABS && selectedTab == 2) && (isNotesEditing || isNoteDirty)) {
                     isNotesEditing = false
+                    isNoteDirty = false
                 }
                 if (!(currentDestination == MainScreenDestination.TABS && selectedTab == 3) && pendingHighlightTaskId != null) {
                     pendingHighlightTaskId = null
@@ -356,58 +509,50 @@ fun MainScaffold(
             }
 
             val navigateToTabSafely: (Int) -> Unit = { targetTab ->
-                if (isNotesEditing && currentDestination == MainScreenDestination.TABS && selectedTab == 2 && targetTab != 2) {
-                    android.widget.Toast.makeText(
-                        context,
-                        "Save or close your active note first",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                if (isDirtyEditingActive && targetTab != 2) {
+                    pendingLeaveNoteAction = PendingLeaveNoteAction.Navigate(
+                        destination = MainScreenDestination.TABS,
+                        tab = targetTab
+                    )
                 } else {
-                    currentDestination = MainScreenDestination.TABS
-                    selectedTab = targetTab
+                    if (targetTab != 2) {
+                        isNotesEditing = false
+                        isNoteDirty = false
+                    }
+                    pushHistoryAndMoveTo(MainScreenDestination.TABS, targetTab)
                 }
             }
             val navigateToDestinationSafely: (MainScreenDestination) -> Unit = { targetDest ->
-                if (isNotesEditing && currentDestination == MainScreenDestination.TABS && selectedTab == 2 && targetDest != MainScreenDestination.TABS) {
-                    android.widget.Toast.makeText(
-                        context,
-                        "Save or close your active note first",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                if (isDirtyEditingActive && targetDest != MainScreenDestination.TABS) {
+                    pendingLeaveNoteAction = PendingLeaveNoteAction.Navigate(
+                        destination = targetDest,
+                        tab = selectedTab
+                    )
                 } else {
-                    if (targetDest == MainScreenDestination.SETTINGS && currentDestination == MainScreenDestination.SETTINGS) {
-                        settingsResetNonce++
+                    if (targetDest != MainScreenDestination.TABS) {
+                        isNotesEditing = false
+                        isNoteDirty = false
                     }
-                    currentDestination = targetDest
+                    pushHistoryAndMoveTo(targetDest, selectedTab)
                 }
             }
 
             val onPeekProgrammeAndGoToTimetable: (String) -> Unit = { group ->
                 timetableViewModel.peekProgramme(group)
-                currentDestination = MainScreenDestination.TABS
-                selectedTab = 0
+                pushHistoryAndMoveTo(MainScreenDestination.TABS, 0)
             }
             val onResetToEnrolledAndGoToTimetable: () -> Unit = {
                 timetableViewModel.resetToEnrolledProgramme()
-                currentDestination = MainScreenDestination.TABS
-                selectedTab = 0
+                pushHistoryAndMoveTo(MainScreenDestination.TABS, 0)
             }
             val onSetOfficialProgrammeAndGoToTimetable: (String) -> Unit = { group ->
                 timetableViewModel.setOfficialProgramme(group)
-                currentDestination = MainScreenDestination.TABS
-                selectedTab = 0
+                pushHistoryAndMoveTo(MainScreenDestination.TABS, 0)
             }
 
-            val windowInfo = rememberLecturesWindow()
-            var sidebarCollapsed by rememberSaveable { mutableStateOf(false) }
-            var showSidebarProfileSheet by rememberSaveable { mutableStateOf(false) }
-
-            // BackHandler per screen destination
-            BackHandler(enabled = currentDestination != MainScreenDestination.TABS) {
-                currentDestination = MainScreenDestination.TABS
-            }
-            BackHandler(enabled = currentDestination == MainScreenDestination.TABS && selectedTab != 0) {
-                selectedTab = 0
+            // BackHandler using visited history stack
+            BackHandler(enabled = currentDestination != MainScreenDestination.TABS || selectedTab != 0 || navHistory.isNotEmpty()) {
+                popNavigationBack()
             }
 
             if (showSidebarProfileSheet) {
@@ -421,26 +566,30 @@ fun MainScaffold(
                     onSetOfficialProgramme = onSetOfficialProgrammeAndGoToTimetable,
                     onReconfigureProfile = {
                         showSidebarProfileSheet = false
-                        navState = AppNavState.FacultySelection
+                        launchReconfigureProfile()
                     },
                     onOpenSettings = {
                         showSidebarProfileSheet = false
-                        currentDestination = MainScreenDestination.SETTINGS
+                        navigateToDestinationSafely(MainScreenDestination.SETTINGS)
+                    },
+                    onOpenVacantRooms = {
+                        showSidebarProfileSheet = false
+                        navigateToDestinationSafely(MainScreenDestination.VACANT_ROOMS)
+                    },
+                    onOpenAccount = {
+                        showSidebarProfileSheet = false
+                        navigateToDestinationSafely(MainScreenDestination.ACCOUNT)
                     },
                     onNavigateToTimetable = {
                         showSidebarProfileSheet = false
-                        currentDestination = MainScreenDestination.TABS
-                        selectedTab = 0
+                        navigateToTabSafely(0)
                     }
                 )
             }
 
-            pendingNotificationNav?.let { target ->
+            pendingLeaveNoteAction?.let { action ->
                 AlertDialog(
-                    onDismissRequest = {
-                        pendingNotificationNav = null
-                        deferredTimetableDeepLink = null
-                    },
+                    onDismissRequest = { pendingLeaveNoteAction = null },
                     containerColor = ext.surfaceCard,
                     titleContentColor = ext.textPrimary,
                     textContentColor = ext.textMuted,
@@ -452,32 +601,40 @@ fun MainScaffold(
                     },
                     text = {
                         Text(
-                            text = "You have an open note in the editor. Opening this notification will discard unsaved changes."
+                            text = "You have unsaved changes in your note. Leaving now will discard them."
                         )
                     },
                     confirmButton = {
                         Button(
                             onClick = {
-                                currentDestination = MainScreenDestination.TABS
-                                selectedTab = target.first
-                                pendingHighlightTaskId = target.second
-                                pendingTimetableDeepLink = deferredTimetableDeepLink
-                                deferredTimetableDeepLink = null
-                                pendingNotificationNav = null
+                                isNotesEditing = false
+                                isNoteDirty = false
+                                when (action) {
+                                    is PendingLeaveNoteAction.Navigate -> {
+                                        pushHistoryAndMoveTo(action.destination, action.tab)
+                                        if (action.highlightTaskId != null) {
+                                            pendingHighlightTaskId = action.highlightTaskId
+                                        }
+                                        if (action.deepLink != null) {
+                                            pendingTimetableDeepLink = action.deepLink
+                                        }
+                                    }
+                                    PendingLeaveNoteAction.OpenProfileSheet -> {
+                                        showSidebarProfileSheet = true
+                                    }
+                                }
+                                pendingLeaveNoteAction = null
                             },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("confirm_leave_note_editor_button")
                         ) {
-                            Text("Discard & Open")
+                            Text("Discard & Leave")
                         }
                     },
                     dismissButton = {
                         TextButton(
-                            onClick = {
-                                pendingNotificationNav = null
-                                deferredTimetableDeepLink = null
-                            },
+                            onClick = { pendingLeaveNoteAction = null },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("stay_in_note_editor_button")
@@ -493,7 +650,7 @@ fun MainScaffold(
                 AnimatedVisibility(
                     visible = activeForegroundAlert != null,
                     enter = if (reducedMotion) {
-                        fadeIn(animationSpec = tween(0))
+                        EnterTransition.None
                     } else {
                         slideInVertically(
                             initialOffsetY = { -it },
@@ -501,7 +658,7 @@ fun MainScaffold(
                         ) + fadeIn()
                     },
                     exit = if (reducedMotion) {
-                        fadeOut(animationSpec = tween(0))
+                        ExitTransition.None
                     } else {
                         slideOutVertically(
                             targetOffsetY = { -it },
@@ -612,30 +769,21 @@ fun MainScaffold(
                         when (destination) {
                             MainScreenDestination.VACANT_ROOMS -> {
                                 com.lectures.features.rooms.ui.VacantRoomsScreen(
-                                    onBack = if (windowInfo.useNavigationRail) null else {
-                                        { currentDestination = MainScreenDestination.TABS }
-                                    },
+                                    onBack = if (windowInfo.useNavigationRail) null else popNavigationBack,
                                     enrolledProgramme = savedProgramme
                                 )
                             }
                             MainScreenDestination.ACCOUNT -> {
                                 com.lectures.features.account.AccountScreen(
-                                    onBack = if (windowInfo.useNavigationRail) null else {
-                                        { currentDestination = MainScreenDestination.TABS }
-                                    }
+                                    onBack = if (windowInfo.useNavigationRail) null else popNavigationBack
                                 )
                             }
                             MainScreenDestination.SETTINGS -> {
                                 SettingsScreen(
                                     currentProgramme = savedProgramme ?: "",
                                     resetToRootNonce = settingsResetNonce,
-                                    onReconfigureAcademicProfile = {
-                                        currentDestination = MainScreenDestination.TABS
-                                        navState = AppNavState.FacultySelection
-                                    },
-                                    onBack = if (windowInfo.useNavigationRail) null else {
-                                        { currentDestination = MainScreenDestination.TABS }
-                                    }
+                                    onReconfigureAcademicProfile = launchReconfigureProfile,
+                                    onBack = if (windowInfo.useNavigationRail) null else popNavigationBack
                                 )
                             }
                             MainScreenDestination.TABS -> {
@@ -643,36 +791,23 @@ fun MainScaffold(
                                     AnimatedContent(
                                         targetState = selectedTab,
                                         transitionSpec = {
-                                            if (reducedMotion || windowInfo.useNavigationRail) {
-                                                MotionSpec.fadeTransform(
-                                                    enterMs = MotionSpec.TAB_FADE_IN_MS,
-                                                    exitMs = MotionSpec.TAB_FADE_OUT_MS,
-                                                    reducedMotion = reducedMotion
-                                                )
-                                            } else {
-                                                val direction = if (targetState > initialState) 1 else -1
-                                                (slideInHorizontally(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { width -> (direction * width * 0.14f).toInt() } +
-                                                        fadeIn(animationSpec = tween(180)))
-                                                    .togetherWith(
-                                                        slideOutHorizontally(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { width -> (-direction * width * 0.14f).toInt() } +
-                                                                fadeOut(animationSpec = tween(120))
-                                                    )
-                                            }
+                                            MotionSpec.tabSlideTransform(
+                                                forward = targetState > initialState,
+                                                reducedMotion = reducedMotion,
+                                                useFadeOnly = windowInfo.useNavigationRail
+                                            )
                                         },
                                         label = "MainTabsTransition"
                                     ) { tabIndex ->
                                         when (tabIndex) {
                                             0 -> com.lectures.core.util.ProvideLiveClockPulse {
                                                 TimetableRoute(
-                                                    onSettingsClick = { currentDestination = MainScreenDestination.SETTINGS },
-                                                    onNavigateToNotes = { selectedTab = 2 },
-                                                    onNavigateToCalendar = { selectedTab = 1 },
-                                                    onNavigateToTasks = { selectedTab = 3 },
-                                                    onReconfigureAcademicProfile = {
-                                                        currentDestination = MainScreenDestination.TABS
-                                                        navState = AppNavState.FacultySelection
-                                                    },
-                                                    onOpenVacantRooms = { currentDestination = MainScreenDestination.VACANT_ROOMS },
+                                                    onSettingsClick = { navigateToDestinationSafely(MainScreenDestination.SETTINGS) },
+                                                    onNavigateToNotes = { navigateToTabSafely(2) },
+                                                    onNavigateToCalendar = { navigateToTabSafely(1) },
+                                                    onNavigateToTasks = { navigateToTabSafely(3) },
+                                                    onReconfigureAcademicProfile = launchReconfigureProfile,
+                                                    onOpenVacantRooms = { navigateToDestinationSafely(MainScreenDestination.VACANT_ROOMS) },
                                                     deepLink = pendingTimetableDeepLink,
                                                     onDeepLinkConsumed = { pendingTimetableDeepLink = null },
                                                     sharedViewModel = timetableViewModel
@@ -681,12 +816,9 @@ fun MainScaffold(
                                             1 -> com.lectures.core.util.ProvideLiveClockPulse {
                                                 CalendarScreen(
                                                     onBack = null,
-                                                    onSettingsClick = { currentDestination = MainScreenDestination.SETTINGS },
-                                                    onReconfigureAcademicProfile = {
-                                                        currentDestination = MainScreenDestination.TABS
-                                                        navState = AppNavState.FacultySelection
-                                                    },
-                                                    onNavigateToTimetable = { selectedTab = 0 },
+                                                    onSettingsClick = { navigateToDestinationSafely(MainScreenDestination.SETTINGS) },
+                                                    onReconfigureAcademicProfile = launchReconfigureProfile,
+                                                    onNavigateToTimetable = { navigateToTabSafely(0) },
                                                     onPeekProgramme = onPeekProgrammeAndGoToTimetable,
                                                     onResetToEnrolled = { timetableViewModel.resetToEnrolledProgramme() },
                                                     onSetOfficialProgramme = onSetOfficialProgrammeAndGoToTimetable,
@@ -697,28 +829,23 @@ fun MainScaffold(
                                             }
                                             2 -> NotesScreen(
                                                 onBack = null,
-                                                onSettingsClick = { currentDestination = MainScreenDestination.SETTINGS },
-                                                onReconfigureAcademicProfile = {
-                                                    currentDestination = MainScreenDestination.TABS
-                                                    navState = AppNavState.FacultySelection
-                                                },
-                                                onNavigateToTimetable = { selectedTab = 0 },
+                                                onSettingsClick = { navigateToDestinationSafely(MainScreenDestination.SETTINGS) },
+                                                onReconfigureAcademicProfile = launchReconfigureProfile,
+                                                onNavigateToTimetable = { navigateToTabSafely(0) },
                                                 onPeekProgramme = onPeekProgrammeAndGoToTimetable,
                                                 onResetToEnrolled = { timetableViewModel.resetToEnrolledProgramme() },
                                                 onSetOfficialProgramme = onSetOfficialProgrammeAndGoToTimetable,
                                                 activeProgrammeOverride = activeProgramme,
                                                 enrolledProgrammeOverride = enrolledProgramme,
                                                 isPeeking = isPeekingProgramme,
-                                                onEditingChanged = { isNotesEditing = it }
+                                                onEditingChanged = { isNotesEditing = it },
+                                                onDirtyEditingChanged = { isNoteDirty = it }
                                             )
                                             3 -> TasksScreen(
                                                 onBack = null,
-                                                onSettingsClick = { currentDestination = MainScreenDestination.SETTINGS },
-                                                onReconfigureAcademicProfile = {
-                                                    currentDestination = MainScreenDestination.TABS
-                                                    navState = AppNavState.FacultySelection
-                                                },
-                                                onNavigateToTimetable = { selectedTab = 0 },
+                                                onSettingsClick = { navigateToDestinationSafely(MainScreenDestination.SETTINGS) },
+                                                onReconfigureAcademicProfile = launchReconfigureProfile,
+                                                onNavigateToTimetable = { navigateToTabSafely(0) },
                                                 onPeekProgramme = onPeekProgrammeAndGoToTimetable,
                                                 onResetToEnrolled = { timetableViewModel.resetToEnrolledProgramme() },
                                                 onSetOfficialProgramme = onSetOfficialProgrammeAndGoToTimetable,
@@ -783,9 +910,14 @@ fun MainScaffold(
                                                             animationSpec = MotionSpec.stateTween(180, reducedMotion),
                                                             label = "pill_color"
                                                         )
+                                                        val dockTint by animateColorAsState(
+                                                            targetValue = if (isSelected) primaryBlue else textMuted,
+                                                            animationSpec = MotionSpec.stateTween(180, reducedMotion),
+                                                            label = "dock_tint"
+                                                        )
                                                         val iconScale by animateFloatAsState(
                                                             targetValue = if (isSelected && !reducedMotion) 1.08f else 1.0f,
-                                                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                                                            animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
                                                             label = "icon_scale"
                                                         )
 
@@ -815,7 +947,7 @@ fun MainScaffold(
                                                                     Icon(
                                                                         imageVector = icon,
                                                                         contentDescription = tab,
-                                                                        tint = if (isSelected) primaryBlue else textMuted,
+                                                                        tint = dockTint,
                                                                         modifier = Modifier
                                                                             .size(if (windowInfo.dockIconOnly) 24.dp else 21.dp)
                                                                             .graphicsLayer {
@@ -830,7 +962,7 @@ fun MainScaffold(
                                                                         text = tab,
                                                                         fontSize = 10.sp,
                                                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                                        color = if (isSelected) primaryBlue else textMuted,
+                                                                        color = dockTint,
                                                                         maxLines = 1,
                                                                         overflow = TextOverflow.Ellipsis
                                                                     )
@@ -910,12 +1042,8 @@ fun MainScaffold(
                         onSelectTab = navigateToTabSafely,
                         onSelectDestination = navigateToDestinationSafely,
                         onOpenAcademicProfile = {
-                            if (isNotesEditing && currentDestination == MainScreenDestination.TABS && selectedTab == 2) {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Save or close your active note first",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
+                            if (isDirtyEditingActive) {
+                                pendingLeaveNoteAction = PendingLeaveNoteAction.OpenProfileSheet
                             } else {
                                 showSidebarProfileSheet = true
                             }

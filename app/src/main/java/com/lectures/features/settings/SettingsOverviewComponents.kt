@@ -250,11 +250,12 @@ internal fun SettingsFeedbackBanners(
     horizontalPadding: Dp = 20.dp,
     onDismiss: () -> Unit
 ) {
+    val reducedMotion = com.lectures.ui.rememberPrefersReducedMotion()
     Column(modifier = modifier) {
         AnimatedVisibility(
             visible = errorMessage != null,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = MotionSpec.bannerEnter(reducedMotion),
+            exit = MotionSpec.bannerExit(reducedMotion)
         ) {
             errorMessage?.let { error ->
                 Card(
@@ -283,8 +284,8 @@ internal fun SettingsFeedbackBanners(
 
         AnimatedVisibility(
             visible = successMessage != null,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = MotionSpec.bannerEnter(reducedMotion),
+            exit = MotionSpec.bannerExit(reducedMotion)
         ) {
             successMessage?.let { success ->
                 val ext = LocalExtendedColors.current

@@ -564,11 +564,22 @@ private fun DesktopSidebarItem(
     onClick: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
+    val reducedMotion = rememberPrefersReducedMotion()
     val primary = MaterialTheme.colorScheme.primary
     val containerColor by animateColorAsState(
         targetValue = if (isSelected) primary.copy(alpha = 0.14f) else Color.Transparent,
-        animationSpec = tween(150),
+        animationSpec = MotionSpec.stateTween(150, reducedMotion),
         label = "sidebar_item_bg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isSelected) primary else ext.textMuted,
+        animationSpec = MotionSpec.stateTween(150, reducedMotion),
+        label = "sidebar_item_icon"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (isSelected) primary else ext.textPrimary,
+        animationSpec = MotionSpec.stateTween(150, reducedMotion),
+        label = "sidebar_item_label"
     )
 
     Row(
@@ -587,7 +598,7 @@ private fun DesktopSidebarItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (isSelected) primary else ext.textMuted,
+            tint = iconTint,
             modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.width(11.dp))
@@ -595,7 +606,7 @@ private fun DesktopSidebarItem(
             text = label,
             fontSize = 13.5.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) primary else ext.textPrimary,
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)

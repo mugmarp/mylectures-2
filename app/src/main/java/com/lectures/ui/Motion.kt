@@ -17,12 +17,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -86,6 +90,36 @@ object MotionSpec {
                     fadeOut(animationSpec = tween(SCREEN_EXIT_MS))
             )
     }
+
+    fun tabSlideTransform(
+        forward: Boolean,
+        reducedMotion: Boolean = false,
+        useFadeOnly: Boolean = false
+    ): ContentTransform {
+        if (reducedMotion) {
+            return EnterTransition.None togetherWith ExitTransition.None
+        }
+        if (useFadeOnly) {
+            return fadeTransform(
+                enterMs = TAB_FADE_IN_MS,
+                exitMs = TAB_FADE_OUT_MS,
+                reducedMotion = false
+            )
+        }
+        val dir = if (forward) 1 else -1
+        return (slideInHorizontally(animationSpec = standardSpring()) { (dir * it * 0.14f).toInt() } +
+            fadeIn(animationSpec = tween(TAB_FADE_IN_MS)))
+            .togetherWith(
+                slideOutHorizontally(animationSpec = standardSpring()) { (-dir * it * 0.14f).toInt() } +
+                    fadeOut(animationSpec = tween(TAB_FADE_OUT_MS))
+            )
+    }
+
+    fun bannerEnter(reducedMotion: Boolean = false): EnterTransition =
+        if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = tween(TAB_FADE_IN_MS))
+
+    fun bannerExit(reducedMotion: Boolean = false): ExitTransition =
+        if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = tween(TAB_FADE_OUT_MS))
 }
 
 private fun readPrefersReducedMotion(context: android.content.Context): Boolean {
@@ -133,4 +167,29 @@ fun rememberPrefersReducedMotion(): Boolean {
     }
 
     return prefersReducedMotion
+}
+
+/**
+ * Shared scale + alpha entrance modifier for modal dialogs and sheets.
+ * Respects reducedMotion while keeping phone and desktop modal entrances consistent.
+ */
+@Composable
+fun rememberDialogEntranceModifier(reducedMotion: Boolean = rememberPrefersReducedMotion()): Modifier {
+    var entered by remember { mutableStateOf(reducedMotion) }
+    LaunchedEffect(reducedMotion) { entered = true }
+    val dialogScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.95f,
+        animationSpec = if (reducedMotion) snap() else MotionSpec.standardSpring(),
+        label = "dialog_entrance_scale"
+    )
+    val dialogAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(MotionSpec.DIALOG_ENTER_MS),
+        label = "dialog_entrance_alpha"
+    )
+    return Modifier.graphicsLayer {
+        scaleX = dialogScale
+        scaleY = dialogScale
+        alpha = dialogAlpha
+    }
 }

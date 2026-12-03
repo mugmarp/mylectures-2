@@ -141,3 +141,105 @@ val FACULTIES = listOf(
 object FacultyCatalog {
     val faculties = FACULTIES
 }
+
+data class AcademicSearchMatch(
+    val faculty: Faculty,
+    val programme: Programme,
+    val matchedGroups: List<String> = emptyList()
+)
+
+fun formatTrackDisplayName(rawTrack: String): String {
+    return when (rawTrack.trim().uppercase(java.util.Locale.ROOT)) {
+        "BIOLOGICAL", "BIOLOGY" -> "Biological"
+        "CHEM MATHS" -> "Chemistry - Maths"
+        "PHYSICAL" -> "Physical"
+        "MATHEMATICS" -> "Mathematics"
+        "CHEMISTRY" -> "Chemistry"
+        "PHYSICS" -> "Physics"
+        "ACCOUNTING" -> "Accounting"
+        "BANKING AND FINANCE" -> "Banking & Finance"
+        "HUMAN RESOURCE" -> "Human Resource"
+        "MARKETING" -> "Marketing"
+        "PROCUREMENT" -> "Procurement"
+        "SUSTAINABLE RURAL DEVELOPMENT" -> "Rural Development"
+        "URBAN POLICY" -> "Urban Policy"
+        "BIOLOGY-CHEMISTRY" -> "Biology - Chemistry"
+        "CHEMISTRY- MATHS", "CHEMISTRY-MATHS" -> "Chemistry - Maths"
+        "PHYSICS-MATHS" -> "Physics - Maths"
+        else -> rawTrack.trim()
+    }
+}
+
+fun extractGroupYear(programme: Programme, rawGroup: String): String {
+    if (programme.code == "HEAP") return "I"
+    val tokens = rawGroup.trim().split(" ").filter { it.isNotBlank() }
+    val last = tokens.lastOrNull().orEmpty()
+    return if (last in programme.defaultYears) last else programme.defaultYears.firstOrNull() ?: "I"
+}
+
+fun extractGroupTrackDisplay(programme: Programme, rawGroup: String): String? {
+    val trimmed = rawGroup.trim()
+    val withoutCode = trimmed.removePrefix(programme.code).trim()
+    if (withoutCode.isBlank()) return null
+    if (programme.code == "HEAP") {
+        return formatTrackDisplayName(withoutCode)
+    }
+    val tokens = withoutCode.split(" ").filter { it.isNotBlank() }
+    if (tokens.size <= 1) return null
+    val withoutYear = tokens.dropLast(1).joinToString(" ")
+    return withoutYear.takeIf { it.isNotBlank() }?.let(::formatTrackDisplayName)
+}
+
+fun findFacultyAndProgramme(groupOrCode: String): Pair<Faculty, Programme>? {
+    val code = groupOrCode.trim().substringBefore(" ").trim()
+    if (code.isBlank()) return null
+    for (faculty in FACULTIES) {
+        val programme = faculty.programmes.firstOrNull { it.code.equals(code, ignoreCase = true) }
+        if (programme != null) return faculty to programme
+    }
+    return null
+}
+
+fun searchAcademicCatalog(query: String): List<AcademicSearchMatch> {
+    val normalized = query.trim().lowercase(java.util.Locale.ROOT)
+    if (normalized.isBlank()) return emptyList()
+    val tokens = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }
+
+    return FACULTIES.flatMap { faculty ->
+        faculty.programmes.mapNotNull { programme ->
+            val matchedGroups = programme.allGroups.filter { group ->
+                val lowerGroup = group.lowercase(java.util.Locale.ROOT)
+                val formattedGroup = extractGroupTrackDisplay(programme, group)
+                    ?.lowercase(java.util.Locale.ROOT).orEmpty()
+                tokens.all { tok ->
+                    lowerGroup.contains(tok) ||
+                        formattedGroup.contains(tok) ||
+                        programme.name.lowercase(java.util.Locale.ROOT).contains(tok)
+                }
+            }
+            val haystack = buildString {
+                append(faculty.name.lowercase(java.util.Locale.ROOT))
+                append(' ')
+                append(faculty.subtitle?.lowercase(java.util.Locale.ROOT).orEmpty())
+                append(' ')
+                append(programme.code.lowercase(java.util.Locale.ROOT))
+                append(' ')
+                append(programme.name.lowercase(java.util.Locale.ROOT))
+                append(' ')
+                programme.allGroups.forEach { g ->
+                    append(g.lowercase(java.util.Locale.ROOT))
+                    append(' ')
+                }
+            }
+            if (tokens.all { haystack.contains(it) }) {
+                AcademicSearchMatch(
+                    faculty = faculty,
+                    programme = programme,
+                    matchedGroups = if (matchedGroups.isNotEmpty()) matchedGroups else programme.allGroups.take(4)
+                )
+            } else {
+                null
+            }
+        }
+    }
+}

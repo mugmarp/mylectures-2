@@ -53,6 +53,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
+import com.lectures.ui.rememberDialogEntranceModifier
 import com.lectures.ui.rememberLecturesWindow
 import com.lectures.ui.rememberPrefersReducedMotion
 
@@ -174,29 +175,13 @@ fun AdaptiveSheetOrDialog(
                 dismissOnClickOutside = true
             )
         ) {
-            var entered by remember { mutableStateOf(reducedMotion) }
             val dialogFocusRequester = remember { FocusRequester() }
             LaunchedEffect(Unit) {
-                entered = true
                 try { dialogFocusRequester.requestFocus() } catch (_: Exception) {}
             }
-            val dialogScale by animateFloatAsState(
-                targetValue = if (entered) 1f else 0.95f,
-                animationSpec = if (reducedMotion) snap() else MotionSpec.standardSpring(),
-                label = "desktop_dialog_scale"
-            )
-            val dialogAlpha by animateFloatAsState(
-                targetValue = if (entered) 1f else 0f,
-                animationSpec = if (reducedMotion) snap() else tween(MotionSpec.DIALOG_ENTER_MS),
-                label = "desktop_dialog_alpha"
-            )
+            val entranceModifier = rememberDialogEntranceModifier(reducedMotion)
 
-            val surfaceMod = Modifier
-                .graphicsLayer {
-                    scaleX = dialogScale
-                    scaleY = dialogScale
-                    alpha = dialogAlpha
-                }
+            val surfaceMod = entranceModifier
                 .padding(horizontal = 24.dp, vertical = 20.dp)
                 .widthIn(min = 400.dp, max = dialogMaxW)
                 .heightIn(max = dialogMaxH)

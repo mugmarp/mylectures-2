@@ -66,7 +66,12 @@ internal fun AccountErrorBanner(
     errorMessage: String?,
     onDismiss: () -> Unit
 ) {
-    AnimatedVisibility(visible = errorMessage != null, enter = fadeIn(), exit = fadeOut()) {
+    val reducedMotion = com.lectures.ui.rememberPrefersReducedMotion()
+    AnimatedVisibility(
+        visible = errorMessage != null,
+        enter = com.lectures.ui.MotionSpec.bannerEnter(reducedMotion),
+        exit = com.lectures.ui.MotionSpec.bannerExit(reducedMotion)
+    ) {
         errorMessage?.let { msg ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -100,7 +105,12 @@ internal fun AccountSuccessBanner(
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    AnimatedVisibility(visible = syncMessage != null, enter = fadeIn(), exit = fadeOut()) {
+    val reducedMotion = com.lectures.ui.rememberPrefersReducedMotion()
+    AnimatedVisibility(
+        visible = syncMessage != null,
+        enter = com.lectures.ui.MotionSpec.bannerEnter(reducedMotion),
+        exit = com.lectures.ui.MotionSpec.bannerExit(reducedMotion)
+    ) {
         syncMessage?.let { msg ->
             Surface(
                 shape = RoundedCornerShape(12.dp),

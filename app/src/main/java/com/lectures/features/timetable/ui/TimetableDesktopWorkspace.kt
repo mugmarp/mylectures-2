@@ -96,7 +96,11 @@ fun TimetableDesktopWorkspace(
     onDeleteActivity: (Long) -> Unit,
     onOpenQuickAdd: () -> Unit,
     onResetToEnrolled: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onReconfigureAcademicProfile: () -> Unit = onSettingsClick,
+    showNotificationPrimer: Boolean = false,
+    onAllowNotifications: () -> Unit = {},
+    onDismissNotifications: () -> Unit = {}
 ) {
     val windowInfo = rememberLecturesWindow()
     val ext = LocalExtendedColors.current
@@ -146,7 +150,14 @@ fun TimetableDesktopWorkspace(
         }
 
         if (programme.isBlank()) {
-            NoProgrammePromptCard(isDark = isDark, onSelectClick = onSettingsClick)
+            NoProgrammePromptCard(isDark = isDark, onSelectClick = onReconfigureAcademicProfile)
+        }
+
+        if (showNotificationPrimer) {
+            NotificationPrimerCard(
+                onAllowClick = onAllowNotifications,
+                onDismissClick = onDismissNotifications
+            )
         }
 
         // Compact Desktop Action & Live Status Toolbar (single horizontal band so schedule fits above the fold)

@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -110,30 +111,34 @@ fun TimetableScreen(
     val context = LocalContext.current
     val isDark = LocalAppTheme.current.isDark
 
+    var notificationPrimerDismissed by rememberSaveable {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED ||
+                NotificationPermissionHelper.hasPromptedNotificationPermission(context)
+        )
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = {
             NotificationPermissionHelper.setPromptedNotificationPermission(context, true)
+            notificationPrimerDismissed = true
         }
     )
     LaunchedEffect(Unit) {
         val app = context.applicationContext as? TimetableApplication
         app?.analyticsManager?.trackFeature("timetable_view")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            val alreadyPrompted = NotificationPermissionHelper.hasPromptedNotificationPermission(context)
-            val isExistingUser = (app?.repository?.checkIsOnboardingCompleted() == true) ||
-                ETagStore(context).isOnboardingCompleted()
-
-            if (!granted && !alreadyPrompted && !isExistingUser) {
-                NotificationPermissionHelper.setPromptedNotificationPermission(context, true)
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
     }
+
+    val shouldShowNotificationPrimer = !notificationPrimerDismissed &&
+        programme.isNotBlank() &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !NotificationPermissionHelper.hasPostNotificationsPermission(context) &&
+        !NotificationPermissionHelper.hasPromptedNotificationPermission(context)
 
     var todayName by rememberSaveable { mutableStateOf(TimeUtil.todayName()) }
     val daysList = remember { TimeUtil.DAYS }
@@ -460,7 +465,20 @@ fun TimetableScreen(
                 },
                 onOpenQuickAdd = { showQuickAddSheet = true },
                 onResetToEnrolled = onResetToEnrolled,
-                onSettingsClick = onSettingsClick
+                onSettingsClick = onSettingsClick,
+                onReconfigureAcademicProfile = onReconfigureAcademicProfile,
+                showNotificationPrimer = shouldShowNotificationPrimer,
+                onAllowNotifications = {
+                    NotificationPermissionHelper.setPromptedNotificationPermission(context, true)
+                    notificationPrimerDismissed = true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onDismissNotifications = {
+                    NotificationPermissionHelper.setPromptedNotificationPermission(context, true)
+                    notificationPrimerDismissed = true
+                }
             )
         } else {
         val density = LocalDensity.current
@@ -541,7 +559,32 @@ fun TimetableScreen(
 
                 if (programme.isBlank()) {
                     item(key = "no_prog_prompt") {
-                        NoProgrammePromptCard(isDark = isDark, onSelectClick = onSettingsClick)
+                        NoProgrammePromptCard(
+                            isDark = isDark,
+                            onSelectClick = onReconfigureAcademicProfile
+                        )
+                    }
+                }
+
+                item(key = "notification_primer") {
+                    AnimatedVisibility(
+                        visible = shouldShowNotificationPrimer,
+                        enter = MotionSpec.bannerEnter(reducedMotion),
+                        exit = MotionSpec.bannerExit(reducedMotion)
+                    ) {
+                        NotificationPrimerCard(
+                            onAllowClick = {
+                                NotificationPermissionHelper.setPromptedNotificationPermission(context, true)
+                                notificationPrimerDismissed = true
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                            onDismissClick = {
+                                NotificationPermissionHelper.setPromptedNotificationPermission(context, true)
+                                notificationPrimerDismissed = true
+                            }
+                        )
                     }
                 }
 
@@ -848,6 +891,10 @@ fun TimetableScreen(
             onOpenSettings = {
                 showAcademicProfileSheet = false
                 onSettingsClick()
+            },
+            onOpenVacantRooms = {
+                showAcademicProfileSheet = false
+                onOpenVacantRooms()
             }
         )
     }

@@ -216,7 +216,7 @@ internal fun TermsDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-internal fun PrivacyDialog(onDismiss: () -> Unit) {
+fun PrivacyDialog(onDismiss: () -> Unit) {
     val windowInfo = rememberLecturesWindow()
     val ext = LocalExtendedColors.current
     AlertDialog(

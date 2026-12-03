@@ -75,6 +75,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -211,7 +213,8 @@ fun NoteEditorScreen(
         attachmentName: String?,
         attachmentPath: String?
     ) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onDirtyChanged: (Boolean) -> Unit = {}
 ) {
     val noteKey = initialNote?.naturalKey ?: "__new__"
     val initialCourse = initialNote?.naturalKey?.split("|")?.firstOrNull()
@@ -363,6 +366,15 @@ fun NoteEditorScreen(
         attachedClassText != initialClassText ||
         attachmentName != initialAttachment ||
         attachmentPath != initialAttachmentPath
+
+    LaunchedEffect(isModified) {
+        onDirtyChanged(isModified)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onDirtyChanged(false)
+        }
+    }
 
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current

@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.School
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,22 +37,37 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.lectures.R
+import com.lectures.TimetableApplication
+import com.lectures.core.alarm.AlarmSyncCoordinator
+import com.lectures.core.auth.AuthRepository
+import com.lectures.core.sync.SyncState
+import com.lectures.core.sync.UserSettingsSyncManager
+import com.lectures.features.settings.PrivacyDialog
 import com.lectures.ui.LocalAppTheme
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.onEscapeKey
 import com.lectures.ui.rememberLecturesWindow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun WelcomeScreen(
-    onGetStarted: () -> Unit
+    onGetStarted: () -> Unit,
+    onCloudRestoreComplete: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val app = context.applicationContext as? TimetableApplication
+    val scope = rememberCoroutineScope()
     val isDark = LocalAppTheme.current.isDark
     val ext = LocalExtendedColors.current
     val windowInfo = rememberLecturesWindow()
 
     var showDisclaimerDialog by remember { mutableStateOf(false) }
     var showTermsDialog by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var isRestoringCloud by remember { mutableStateOf(false) }
+    var restoreFeedback by remember { mutableStateOf<String?>(null) }
 
     val primaryBlue = MaterialTheme.colorScheme.primary
     val bgGradient = if (isDark) {
@@ -245,6 +262,10 @@ fun WelcomeScreen(
                 }
             }
         )
+    }
+
+    if (showPrivacyDialog) {
+        PrivacyDialog(onDismiss = { showPrivacyDialog = false })
     }
 
     val logoSize = if (windowInfo.isShort) 68.dp else 92.dp
@@ -487,6 +508,24 @@ fun WelcomeScreen(
                                 color = primaryBlue
                             )
                         }
+                        Text("•", color = textMuted, fontSize = 10.sp)
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .desktopHandCursor()
+                                .clickable { showPrivacyDialog = true }
+                                .padding(horizontal = 8.dp)
+                                .testTag("welcome_privacy_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Privacy",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = primaryBlue
+                            )
+                        }
                     }
                 }
 
@@ -507,6 +546,24 @@ fun WelcomeScreen(
             horizontalAlignment = horizontalAlign,
             modifier = Modifier.fillMaxWidth()
         ) {
+            if (restoreFeedback != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.infoBg,
+                    border = BorderStroke(1.dp, ext.infoBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    Text(
+                        text = restoreFeedback.orEmpty(),
+                        fontSize = 12.sp,
+                        color = ext.infoText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
             Button(
                 onClick = onGetStarted,
                 modifier = Modifier
@@ -536,6 +593,95 @@ fun WelcomeScreen(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            OutlinedButton(
+                onClick = {
+                    if (isRestoringCloud) return@OutlinedButton
+                    scope.launch {
+                        isRestoringCloud = true
+                        restoreFeedback = null
+                        val authRepo = AuthRepository.getInstance()
+                        val signInResult = authRepo.signInWithGoogle(context)
+                        signInResult.fold(
+                            onSuccess = { user ->
+                                val application = app
+                                if (application == null) {
+                                    isRestoringCloud = false
+                                    restoreFeedback = "Signed in as ${user.email ?: "your account"}. Tap Get Started to pick your class."
+                                } else {
+                                    val settingsMgr = UserSettingsSyncManager(
+                                        application.etagStore,
+                                        application.onboardingDataStore
+                                    )
+                                    val stats = withContext(application.applicationScope.coroutineContext) {
+                                        application.syncRepository.performFullUserSync(
+                                            user.uid,
+                                            settingsMgr
+                                        )
+                                    }
+                                    val restoredProgramme = application.repository.getInitialProgramme()
+                                    if (!restoredProgramme.isNullOrBlank()) {
+                                        application.repository.setOnboardingCompleted(true)
+                                        AlarmSyncCoordinator.resyncAll(
+                                            context = context,
+                                            repository = application.repository,
+                                            force = true,
+                                            reason = "welcome_cloud_restore"
+                                        )
+                                        isRestoringCloud = false
+                                        onCloudRestoreComplete?.invoke()
+                                    } else if (stats.status == SyncState.ERROR) {
+                                        isRestoringCloud = false
+                                        restoreFeedback = stats.errorMessage ?: "Could not reach cloud backup. Continue via Get Started."
+                                    } else {
+                                        isRestoringCloud = false
+                                        restoreFeedback = "Signed in (${stats.notesCount} notes synced), but no saved class group was found — pick your programme below."
+                                    }
+                                }
+                            },
+                            onFailure = { err ->
+                                isRestoringCloud = false
+                                restoreFeedback = err.localizedMessage ?: "Google restore cancelled or unavailable."
+                            }
+                        )
+                    }
+                },
+                enabled = !isRestoringCloud,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, ext.borderSubtle),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryBlue),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .desktopHandCursor(enabled = !isRestoringCloud)
+                    .testTag("welcome_restore_button")
+            ) {
+                if (isRestoringCloud) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = primaryBlue
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Restoring from Google...", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.CloudDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Returning student? Restore from Google",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

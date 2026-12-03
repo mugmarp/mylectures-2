@@ -491,10 +491,11 @@ fun TasksScreen(
                 }
             }
 
+            val tasksReducedMotion = com.lectures.ui.rememberPrefersReducedMotion()
             AnimatedVisibility(
                 visible = uiState.messageSnackbar != null,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = com.lectures.ui.MotionSpec.bannerEnter(tasksReducedMotion),
+                exit = com.lectures.ui.MotionSpec.bannerExit(tasksReducedMotion)
             ) {
                 uiState.messageSnackbar?.let { msg ->
                     Box(
