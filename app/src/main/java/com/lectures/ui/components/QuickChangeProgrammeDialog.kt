@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,20 +26,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.lectures.TimetableApplication
-import com.lectures.features.onboarding.CLINICAL_PROGRAMMES
 import com.lectures.features.onboarding.FACULTIES
 import com.lectures.features.onboarding.Programme
 import com.lectures.features.onboarding.extractGroupYear
 import com.lectures.features.onboarding.formatTrackDisplayName
 import com.lectures.features.onboarding.searchAcademicCatalog
-import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.rememberDialogEntranceModifier
 import com.lectures.ui.rememberLecturesWindow
 import com.lectures.ui.rememberPrefersReducedMotion
-import kotlinx.coroutines.flow.flowOf
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -53,15 +47,8 @@ fun QuickChangeProgrammeDialog(
     onDismiss: () -> Unit,
     onPeekSelected: (String) -> Unit = {},
     onProgrammeSelected: (String) -> Unit,
-    onOpenFullReconfigure: () -> Unit,
-    entryCounts: Map<String, Int>? = null,
-    sampleEntries: List<TimetableEntry>? = null
+    onOpenFullReconfigure: () -> Unit
 ) {
-    val context = LocalContext.current
-    val repository = (context.applicationContext as? TimetableApplication)?.repository
-    val liveEntries by (repository?.getAllEntries() ?: flowOf(emptyList()))
-        .collectAsState(initial = emptyList())
-    val activeEntries = sampleEntries ?: liveEntries
 
     val effectiveActive = viewingProgramme.ifBlank { enrolledProgramme }
     val currentProgCode = effectiveActive.substringBefore(" ").trim()
@@ -123,10 +110,6 @@ fun QuickChangeProgrammeDialog(
         }
         selectYearAndTrack(prog, nextYear)
     }
-
-    val liveCohortCounts by remember(repository, selectedProgramme.code) {
-        repository?.getCohortCounts(selectedProgramme.code) ?: flowOf(emptyMap())
-    }.collectAsState(initial = emptyMap())
 
     val selectedClassGroup = remember(selectedProgramme, selectedYear, selectedTrack, tracksForYear) {
         if (tracksForYear.isEmpty()) {
@@ -528,84 +511,9 @@ fun QuickChangeProgrammeDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // Live Group Snapshot
                 val chosenGroup = selectedClassGroup
-                val matchedEntriesForChosen = remember(chosenGroup, activeEntries) {
-                    if (activeEntries.isEmpty()) emptyList()
-                    else TimetableMatcher.filterTimetable(activeEntries, chosenGroup)
-                }
-                val chosenCount = remember(chosenGroup, matchedEntriesForChosen, liveCohortCounts, entryCounts) {
-                    entryCounts?.get(chosenGroup)
-                        ?: if (matchedEntriesForChosen.isNotEmpty()) {
-                            matchedEntriesForChosen.size
-                        } else {
-                            TimetableMatcher.getGroupCount(
-                                group = chosenGroup,
-                                entries = null,
-                                cohortCounts = liveCohortCounts
-                            )
-                        }
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ext.surfaceBase,
-                    border = BorderStroke(1.dp, ext.borderSubtle),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("quick_change_snapshot")
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = chosenGroup,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ext.textPrimary
-                                )
-                            }
-                            Text(
-                                text = when {
-                                    chosenCount > 0 -> "$chosenCount classes/wk"
-                                    CLINICAL_PROGRAMMES.contains(selectedProgramme.code) -> "Clinical rotations"
-                                    else -> "0 entries"
-                                },
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = primaryColor
-                            )
-                        }
-                        if (matchedEntriesForChosen.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            val coursesSummary = matchedEntriesForChosen
-                                .distinctBy { it.courseCode }
-                                .take(2)
-                                .joinToString(" · ") { "${it.courseCode} ${it.courseTitle}" }
-                            Text(
-                                text = coursesSummary,
-                                fontSize = 11.5.sp,
-                                color = ext.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
 
                 val isDifferentFromViewing = chosenGroup.trim() != viewingProgramme.trim()
                 val isDifferentFromEnrolled = chosenGroup.trim() != enrolledProgramme.trim()

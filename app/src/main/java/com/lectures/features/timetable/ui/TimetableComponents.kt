@@ -230,19 +230,21 @@ fun ScheduleHeaderSection(
         Column(modifier = Modifier.weight(1f, fill = false)) {
             Text(
                 text = title,
-                fontSize = 20.sp,
+                fontSize = if (dateText.isBlank()) 17.sp else 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = dateText,
-                fontSize = 13.sp,
-                color = textMuted,
-                fontWeight = FontWeight.Medium
-            )
+            if (dateText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = dateText,
+                    fontSize = 13.sp,
+                    color = textMuted,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))

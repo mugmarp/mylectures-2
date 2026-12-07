@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -340,59 +340,41 @@ internal fun SettingsAcademicProfileCard(
         border = BorderStroke(1.dp, ext.borderSubtle),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        BoxWithConstraints(
+        Row(
             modifier = Modifier
                 .padding(18.dp)
-                .fillMaxWidth()
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val stackSwitch = isTightFont && maxWidth < 300.dp
-            val profileTextBlock: @Composable (Modifier) -> Unit = { colMod ->
-                Column(modifier = colMod) {
-                    Text(
-                        text = programmeDisplayName,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = if (isTightFont) 4 else 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (activeProgramme.isNotBlank()) {
-                            "$activeProgramme • $facultyDisplayName"
-                        } else {
-                            facultyDisplayName
-                        },
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (isTightFont) 3 else 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            val switchPill: @Composable () -> Unit = {
-                SettingsStatusPill(
-                    text = if (activeProgramme.isNotBlank()) "Switch" else "Select",
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    contentColor = MaterialTheme.colorScheme.primary
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = programmeDisplayName,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (isTightFont) 4 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (activeProgramme.isNotBlank()) {
+                        "$activeProgramme • $facultyDisplayName"
+                    } else {
+                        facultyDisplayName
+                    },
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (isTightFont) 3 else 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            if (stackSwitch) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    profileTextBlock(Modifier.fillMaxWidth())
-                    switchPill()
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    profileTextBlock(Modifier.weight(1f))
-                    Spacer(modifier = Modifier.width(12.dp))
-                    switchPill()
-                }
-            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (activeProgramme.isNotBlank()) "Change academic profile" else "Select academic profile",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

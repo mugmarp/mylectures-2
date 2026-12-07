@@ -747,8 +747,14 @@ class DesktopAdaptiveLayoutTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("CalAuditDeadline").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitForIdle()
 
-        composeRule.onNodeWithContentDescription("Edit or Reschedule Task").performClick()
+        composeRule.onNodeWithContentDescription("Edit or Reschedule Task")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Edit & Reschedule Task").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Edit & Reschedule Task").assertIsDisplayed()

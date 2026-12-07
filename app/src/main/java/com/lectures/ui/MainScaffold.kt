@@ -400,8 +400,7 @@ fun MainScaffold(
                         }
                     },
                     onBack = goBackFromGroups,
-                    initialSelectedGroup = state.preselectedGroup,
-                    sampleEntriesByGroup = sampleEntriesByGroup
+                    initialSelectedGroup = state.preselectedGroup
                 )
             }
             is AppNavState.MainApp -> {
@@ -571,14 +570,6 @@ fun MainScaffold(
                     onOpenSettings = {
                         showSidebarProfileSheet = false
                         navigateToDestinationSafely(MainScreenDestination.SETTINGS)
-                    },
-                    onOpenVacantRooms = {
-                        showSidebarProfileSheet = false
-                        navigateToDestinationSafely(MainScreenDestination.VACANT_ROOMS)
-                    },
-                    onOpenAccount = {
-                        showSidebarProfileSheet = false
-                        navigateToDestinationSafely(MainScreenDestination.ACCOUNT)
                     },
                     onNavigateToTimetable = {
                         showSidebarProfileSheet = false

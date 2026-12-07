@@ -416,9 +416,9 @@ class Phase5UiAndAdaptiveTabletTest {
         composeRule.onNodeWithText("BCS").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Continue to Timetable").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("onboarding_continue_button").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Continue to Timetable").performClick()
+        composeRule.onNodeWithTag("onboarding_continue_button").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("nav_timetable").fetchSemanticsNodes().isNotEmpty()

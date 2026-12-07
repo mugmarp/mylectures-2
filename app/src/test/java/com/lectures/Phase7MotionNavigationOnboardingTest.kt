@@ -144,6 +144,8 @@ class Phase7MotionNavigationOnboardingTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("academic_sheet_settings_btn").fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(0, composeRule.onAllNodesWithTag("academic_sheet_vacant_rooms_btn").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("academic_sheet_account_btn").fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("academic_sheet_settings_btn").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -189,6 +191,7 @@ class Phase7MotionNavigationOnboardingTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Enter note title or lecture topic...").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitForIdle()
 
         // Clean editor exits directly on tab switch without dialog
         composeRule.onNodeWithTag("nav_timetable").performClick()
@@ -206,6 +209,7 @@ class Phase7MotionNavigationOnboardingTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Enter note title or lecture topic...").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Enter note title or lecture topic...")
             .performTextInput("Unsaved Graph Theory Draft")
@@ -308,10 +312,11 @@ class Phase7MotionNavigationOnboardingTest {
 
         composeRule.onNodeWithTag("onboarding_search_group_BCS_II").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("onboarding_schedule_preview").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("onboarding_group_BCS_II").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithText("Preview · BCS II").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("onboarding_schedule_preview").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Continue with BCS II").assertIsDisplayed()
 
         // Tapping the already-selected card must NOT skip confirmation prematurely
         composeRule.onNodeWithTag("onboarding_group_BCS_II").performScrollTo().performClick()

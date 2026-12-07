@@ -548,7 +548,7 @@ class SettingsReorganizationAndAdaptiveTest {
 
         composeRule.onNodeWithText("No Programme Selected").assertIsDisplayed()
         composeRule.onNodeWithText("Mbarara University of Science and Technology").assertIsDisplayed()
-        composeRule.onNodeWithText("Select").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Select academic profile").assertIsDisplayed()
         assertEquals(
             0,
             composeRule.onAllNodesWithText("• Mbarara University", substring = true).fetchSemanticsNodes().size

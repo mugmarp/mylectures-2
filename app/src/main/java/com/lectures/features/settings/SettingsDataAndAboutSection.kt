@@ -233,11 +233,6 @@ internal fun SettingsAppearanceSection(
                 .clip(CircleShape)
                 .background(displaySwatch)
         )
-        SettingsStatusPill(
-            text = "Customize",
-            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-            contentColor = MaterialTheme.colorScheme.primary
-        )
     }
 }
 

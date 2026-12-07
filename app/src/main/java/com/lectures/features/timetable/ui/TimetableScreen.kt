@@ -681,8 +681,8 @@ fun TimetableScreen(
                         else -> selectedFilter
                     }
                     ScheduleHeaderSection(
-                        title = "$selectedDay's Schedule",
-                        dateText = formattedSelectedDate,
+                        title = if (isViewingToday) "Day Timeline" else "$selectedDay's Schedule",
+                        dateText = if (isViewingToday) "" else formattedSelectedDate,
                         activeFilter = filterLabel,
                         onFilterClicked = {
                             selectedFilter = when (selectedFilter) {
@@ -891,10 +891,6 @@ fun TimetableScreen(
             onOpenSettings = {
                 showAcademicProfileSheet = false
                 onSettingsClick()
-            },
-            onOpenVacantRooms = {
-                showAcademicProfileSheet = false
-                onOpenVacantRooms()
             }
         )
     }

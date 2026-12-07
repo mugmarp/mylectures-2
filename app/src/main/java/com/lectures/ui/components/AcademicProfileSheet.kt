@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,8 +49,6 @@ fun AcademicProfileSheet(
     onSetOfficialProgramme: (String) -> Unit = {},
     onReconfigureProfile: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onOpenVacantRooms: (() -> Unit)? = null,
-    onOpenAccount: (() -> Unit)? = null,
     onNavigateToTimetable: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -351,18 +350,13 @@ fun AcademicProfileSheet(
                             color = textSub
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = accentColor.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = "Switch",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accentColor,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = textSub,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
@@ -415,91 +409,13 @@ fun AcademicProfileSheet(
                             color = textSub
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF8B5CF6).copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = "Open",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF8B5CF6),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-
-            if (onOpenVacantRooms != null || onOpenAccount != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (onOpenVacantRooms != null) {
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onOpenVacantRooms()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, cardBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = textColor),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .desktopHandCursor()
-                                .testTag("academic_sheet_vacant_rooms_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MeetingRoom,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Free Rooms",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (onOpenAccount != null) {
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onOpenAccount()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, cardBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = textColor),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .desktopHandCursor()
-                                .testTag("academic_sheet_account_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CloudSync,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Cloud Sync",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = textSub,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }

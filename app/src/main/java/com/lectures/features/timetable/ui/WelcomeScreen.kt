@@ -51,6 +51,7 @@ import com.lectures.ui.rememberLecturesWindow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WelcomeScreen(
     onGetStarted: () -> Unit,
@@ -434,113 +435,6 @@ fun WelcomeScreen(
         }
     }
 
-    val disclaimerNoticeCard: @Composable () -> Unit = {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = cardBg,
-            border = BorderStroke(1.dp, if (isDark) ext.borderSubtle else Color(0xFFCBD5E1)),
-            shadowElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            Icons.Default.VerifiedUser,
-                            contentDescription = null,
-                            tint = primaryBlue,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Disclaimer & Terms",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .desktopHandCursor()
-                                .clickable { showDisclaimerDialog = true }
-                                .padding(horizontal = 8.dp)
-                                .testTag("welcome_disclaimer_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Disclaimer",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryBlue
-                            )
-                        }
-                        Text("•", color = textMuted, fontSize = 10.sp)
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .desktopHandCursor()
-                                .clickable { showTermsDialog = true }
-                                .padding(horizontal = 8.dp)
-                                .testTag("welcome_terms_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Terms",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryBlue
-                            )
-                        }
-                        Text("•", color = textMuted, fontSize = 10.sp)
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .desktopHandCursor()
-                                .clickable { showPrivacyDialog = true }
-                                .padding(horizontal = 8.dp)
-                                .testTag("welcome_privacy_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Privacy",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryBlue
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Lectures is an independent student companion. Timetable slots and schedules are organized for student study convenience.",
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = textSecondary
-                )
-            }
-        }
-    }
-
     val ctaSection: @Composable (Alignment.Horizontal) -> Unit = { horizontalAlign ->
         Column(
             horizontalAlignment = horizontalAlign,
@@ -686,15 +580,73 @@ fun WelcomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "By clicking Get Started, you agree to our Disclaimer & Terms",
+                text = "Independent student companion. By continuing, you agree to our policies:",
                 fontSize = 11.sp,
                 color = textMuted,
                 textAlign = if (horizontalAlign == Alignment.Start) TextAlign.Start else TextAlign.Center
             )
-
-            Spacer(modifier = Modifier.height(2.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(
+                    4.dp,
+                    if (horizontalAlign == Alignment.Start) Alignment.Start else Alignment.CenterHorizontally
+                ),
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .desktopHandCursor()
+                        .clickable { showDisclaimerDialog = true }
+                        .padding(horizontal = 8.dp)
+                        .testTag("welcome_disclaimer_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Disclaimer",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryBlue
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .desktopHandCursor()
+                        .clickable { showTermsDialog = true }
+                        .padding(horizontal = 8.dp)
+                        .testTag("welcome_terms_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Terms",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryBlue
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .desktopHandCursor()
+                        .clickable { showPrivacyDialog = true }
+                        .padding(horizontal = 8.dp)
+                        .testTag("welcome_privacy_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Privacy",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryBlue
+                    )
+                }
+            }
         }
     }
 
@@ -727,7 +679,6 @@ fun WelcomeScreen(
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         heroHeader(Alignment.Start)
-                        disclaimerNoticeCard()
                         ctaSection(Alignment.Start)
                     }
 
@@ -759,7 +710,6 @@ fun WelcomeScreen(
                 ) {
                     heroHeader(Alignment.CenterHorizontally)
                     bentoShowcase()
-                    disclaimerNoticeCard()
                     ctaSection(Alignment.CenterHorizontally)
                 }
             }

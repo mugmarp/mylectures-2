@@ -30,10 +30,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BusinessCenter
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.PrecisionManufacturing
 import androidx.compose.material.icons.outlined.School
@@ -51,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
@@ -673,8 +670,7 @@ fun ClassGroupSelectionScreen(
     entryCounts: Map<String, Int> = emptyMap(),
     onConfirm: (String) -> Unit,
     onBack: () -> Unit,
-    initialSelectedGroup: String? = null,
-    sampleEntriesByGroup: Map<String, List<TimetableEntry>> = emptyMap()
+    initialSelectedGroup: String? = null
 ) {
     val ext = LocalExtendedColors.current
     val groups = remember(programme) {
@@ -739,7 +735,7 @@ fun ClassGroupSelectionScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Select your cohort, preview its schedule, then continue",
+                                text = "Select your cohort to continue",
                                 fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -766,17 +762,9 @@ fun ClassGroupSelectionScreen(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Box(
                         modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Enrolling in $selectedGroup",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
                         Button(
                             onClick = { onConfirm(selectedGroup) },
                             modifier = Modifier
@@ -790,7 +778,14 @@ fun ClassGroupSelectionScreen(
                                 contentColor = primaryInk
                             )
                         ) {
-                            Text("Continue to Timetable", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = primaryInk)
+                            Text(
+                                text = "Continue with $selectedGroup",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = primaryInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -803,11 +798,6 @@ fun ClassGroupSelectionScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
-            val selectedSamples = remember(selectedGroup, sampleEntriesByGroup) {
-                sampleEntriesByGroup[selectedGroup].orEmpty()
-            }
-            val selectedCount = resolvedCounts[selectedGroup] ?: 0
-
             val summaryHeader: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
@@ -832,93 +822,6 @@ fun ClassGroupSelectionScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                        }
-                    }
-
-                    // Live schedule preview for selected group
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = ext.surfaceCard,
-                        border = BorderStroke(1.dp, ext.borderSubtle),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("onboarding_schedule_preview")
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = if (CLINICAL_PROGRAMMES.contains(programme.code) && selectedCount == 0) {
-                                            Icons.Outlined.LocalHospital
-                                        } else {
-                                            Icons.Outlined.CalendarMonth
-                                        },
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Preview · $selectedGroup",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ext.textPrimary
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                ) {
-                                    Text(
-                                        text = if (selectedCount > 0) "$selectedCount classes/wk" else if (CLINICAL_PROGRAMMES.contains(programme.code)) "Clinical" else "0 entries",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                            if (selectedSamples.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                val distinctCourses = selectedSamples
-                                    .distinctBy { it.courseCode }
-                                    .take(3)
-                                    .joinToString(" · ") { "${it.courseCode} ${it.courseTitle}" }
-                                val daysText = selectedSamples
-                                    .map { it.day.take(3) }
-                                    .distinct()
-                                    .joinToString(", ")
-                                Text(
-                                    text = distinctCourses,
-                                    fontSize = 12.sp,
-                                    color = ext.textSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (daysText.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Active days: $daysText",
-                                        fontSize = 11.sp,
-                                        color = ext.textMuted
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (CLINICAL_PROGRAMMES.contains(programme.code)) {
-                                        "Includes hospital rotation support — you can add custom clinical sessions and study tasks."
-                                    } else {
-                                        "No pre-scheduled university slots yet for this cohort."
-                                    },
-                                    fontSize = 12.sp,
-                                    color = ext.textMuted
-                                )
-                            }
                         }
                     }
 
