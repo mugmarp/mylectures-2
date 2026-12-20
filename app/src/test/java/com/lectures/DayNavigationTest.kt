@@ -137,13 +137,34 @@ class DayNavigationTest {
         assertEquals("Academic Recess", dec20Context.shortHeaderLabel)
         assertEquals(34, dec20Context.countdown?.daysRemaining)
 
-        // Check Semester 2 start date (per memo MUST 5/13): Jan 23, 2027
-        val sem2Context = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+        // Check Semester 2 official opening (per memo MUST 5/13): Saturday Jan 23, 2027
+        val sem2OpenContext = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
             2027, java.util.Calendar.JANUARY, 23
         )
-        assertEquals(2, sem2Context.semesterNumber)
-        assertEquals(com.lectures.features.calendar.AcademicPhase.TEACHING, sem2Context.phase)
-        assertTrue(sem2Context.isInstructionalDay)
+        assertEquals(2, sem2OpenContext.semesterNumber)
+        assertEquals(com.lectures.features.calendar.AcademicPhase.ORIENTATION, sem2OpenContext.phase)
+        assertTrue(!sem2OpenContext.isInstructionalDay)
+        assertEquals(2, sem2OpenContext.countdown?.daysRemaining)
+
+        // Check Semester 2 teaching week alignment (Mon Jan 25 = Week 1, Sat Jan 30 = Week 1, Mon Feb 1 = Week 2)
+        val sem2Week1Mon = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+            2027, java.util.Calendar.JANUARY, 25
+        )
+        assertEquals(com.lectures.features.calendar.AcademicPhase.TEACHING, sem2Week1Mon.phase)
+        assertTrue(sem2Week1Mon.isInstructionalDay)
+        assertEquals(1, sem2Week1Mon.weekNumber)
+        assertEquals("Week 1 • Sem 2", sem2Week1Mon.shortHeaderLabel)
+
+        val sem2Week1Sat = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+            2027, java.util.Calendar.JANUARY, 30
+        )
+        assertEquals(1, sem2Week1Sat.weekNumber)
+
+        val sem2Week2Mon = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+            2027, java.util.Calendar.FEBRUARY, 1
+        )
+        assertEquals(2, sem2Week2Mon.weekNumber)
+        assertEquals("Week 2 • Sem 2", sem2Week2Mon.shortHeaderLabel)
 
         // Check Christmas / Recess date: Dec 28, 2026
         val recessContext = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
@@ -151,5 +172,101 @@ class DayNavigationTest {
         )
         assertEquals(com.lectures.features.calendar.AcademicPhase.RECESS, recessContext.phase)
         assertTrue(!recessContext.isInstructionalDay)
+    }
+
+    @Test
+    fun testAcademicCalendarHolidayAndPreExamCountdownsAndBoundaries() {
+        val engine = com.lectures.features.calendar.AcademicCalendarEngine
+
+        // Independence Day (Oct 9, 2026): must clearly state classes resume tomorrow
+        val holiday = engine.getAcademicContextForDate(2026, java.util.Calendar.OCTOBER, 9)
+        assertEquals(com.lectures.features.calendar.AcademicPhase.RECESS, holiday.phase)
+        assertTrue(holiday.isLecturesPaused)
+        assertEquals("HOLIDAY BREAK", holiday.countdown?.badge)
+        assertEquals("Resumes tomorrow", holiday.countdown?.daysLabel)
+        assertEquals("Oct 10, 2026", holiday.countdown?.targetDateLabel)
+        assertEquals(1, holiday.countdown?.daysRemaining)
+
+        // Pre-exam countdown (Nov 10 -> Nov 27 = 17 days)
+        val preExam = engine.getAcademicContextForDate(2026, java.util.Calendar.NOVEMBER, 10)
+        assertEquals(com.lectures.features.calendar.AcademicPhase.TEACHING, preExam.phase)
+        assertTrue(preExam.isInstructionalDay)
+        assertEquals("EXAMS IN 17D", preExam.countdown?.badge)
+        assertEquals(17, preExam.countdown?.daysRemaining)
+
+        // Exam end -> Recess boundary (Dec 12 -> Dec 13)
+        val dec12 = engine.getAcademicContextForDate(2026, java.util.Calendar.DECEMBER, 12)
+        assertEquals(com.lectures.features.calendar.AcademicPhase.EXAMINATIONS, dec12.phase)
+        assertEquals(0, dec12.countdown?.daysRemaining)
+
+        val dec13 = engine.getAcademicContextForDate(2026, java.util.Calendar.DECEMBER, 13)
+        assertEquals(com.lectures.features.calendar.AcademicPhase.RECESS, dec13.phase)
+        assertEquals(41, dec13.countdown?.daysRemaining)
+
+        // Day before Sem 2 opens (Jan 22)
+        val jan22 = engine.getAcademicContextForDate(2027, java.util.Calendar.JANUARY, 22)
+        assertEquals(com.lectures.features.calendar.AcademicPhase.RECESS, jan22.phase)
+        assertEquals(1, jan22.countdown?.daysRemaining)
+    }
+
+    @Test
+    fun testAcademicCalendarJsonValidationAndAssetParity() {
+        val engine = com.lectures.features.calendar.AcademicCalendarEngine
+        engine.resetToDefaultsForTest()
+
+        // Defaults must carry 2026-12-11T00:00:00Z epoch ms
+        val expectedTs = 1796947200000L
+        assertEquals(expectedTs, engine.getActiveConfig().lastUpdated)
+
+        // Asset JSON must parse and match default config fields
+        val assetJson = context.assets.open(com.lectures.features.calendar.AcademicCalendarEngine.ASSET_FILE_NAME)
+            .bufferedReader().use { it.readText() }
+        val parsed = engine.parseConfigJson(assetJson)
+        assertNotNull(parsed)
+        val defaults = engine.getActiveConfig()
+        assertEquals(defaults.academicYear, parsed!!.academicYear)
+        assertEquals(defaults.memoRef, parsed.memoRef)
+        assertEquals(defaults.lastUpdated, parsed.lastUpdated)
+        assertEquals(defaults.semesters, parsed.semesters)
+        assertEquals(defaults.milestones.map { Triple(it.id, it.startYmd, it.endYmd) },
+            parsed.milestones.map { Triple(it.id, it.startYmd, it.endYmd) })
+        assertEquals(defaults.milestones.map { Triple(it.id, it.title, it.phase) },
+            parsed.milestones.map { Triple(it.id, it.title, it.phase) })
+
+        // Invalid calendar dates and reversed ranges must be rejected
+        val invalidDatesJson = """
+            {
+              "academic_year": "2026/2027",
+              "semesters": [
+                { "number": 1, "label": "Sem 1", "start_date": "2026-02-31", "end_date": "2026-06-01" },
+                { "number": 2, "label": "Sem 2", "start_date": "2026-06-10", "end_date": "2026-06-01" }
+              ]
+            }
+        """.trimIndent()
+        assertEquals(null, engine.parseConfigJson(invalidDatesJson))
+
+        // Invalid milestone range and non-existent day (Apr 31) are skipped
+        val partialInvalidJson = """
+            {
+              "academic_year": "2026/2027",
+              "semesters": [
+                { "number": 1, "label": "Sem 1", "start_date": "2026-08-24", "end_date": "2026-12-12", "exam_start_date": "2026-12-10", "exam_end_date": "2026-12-01" }
+              ],
+              "milestones": [
+                { "id": "bad_apr", "title": "Bad", "start_date": "2026-04-31", "end_date": "2026-04-31", "phase": "RECESS" },
+                { "id": "reversed", "title": "Reversed", "start_date": "2026-10-10", "end_date": "2026-10-01", "phase": "RECESS" },
+                { "id": "good", "title": "Good", "start_date": "2026-10-09", "end_date": "2026-10-09", "phase": "RECESS", "is_holiday": true }
+              ]
+            }
+        """.trimIndent()
+        val parsedPartial = engine.parseConfigJson(partialInvalidJson)
+        assertNotNull(parsedPartial)
+        assertEquals(null, parsedPartial!!.semesters.single().examStartYmd)
+        assertEquals(null, parsedPartial.semesters.single().examEndYmd)
+        assertEquals(listOf("good"), parsedPartial.milestones.map { it.id })
+
+        // Malformed JSON must fail closed without altering activeConfig
+        assertEquals(false, engine.loadFromJson("{not valid json"))
+        assertEquals(expectedTs, engine.getActiveConfig().lastUpdated)
     }
 }

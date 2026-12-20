@@ -3,7 +3,7 @@
   "academic_year": "2026/2027",
   "memo_ref": "MUST 5/13",
   "source": "MUST Academic Registrar & timetable.must.ac.ug",
-  "last_updated": 1765411200000,
+  "last_updated": 1796947200000,
   "semesters": [
     {
       "number": 1,
@@ -20,7 +20,7 @@
       "number": 2,
       "label": "Semester 2",
       "start_date": "2027-01-23",
-      "teaching_start_date": "2027-01-23",
+      "teaching_start_date": "2027-01-25",
       "end_date": "2027-05-28",
       "exam_start_date": "2027-05-17",
       "exam_end_date": "2027-05-28",
@@ -101,12 +101,12 @@
     },
     {
       "id": "sem2_commence",
-      "title": "Semester 2 Begins",
-      "description": "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13).",
+      "title": "Semester 2 Opens",
+      "description": "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13). Regular lectures begin Monday, Jan 25, 2027.",
       "date_display": "Jan 23, 2027",
       "start_date": "2027-01-23",
       "end_date": "2027-01-23",
-      "phase": "TEACHING",
+      "phase": "ORIENTATION",
       "is_holiday": false
     },
     {

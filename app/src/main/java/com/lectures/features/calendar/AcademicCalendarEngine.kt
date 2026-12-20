@@ -70,7 +70,8 @@ data class AcademicCountdown(
     val targetDateLabel: String,
     val daysRemaining: Int,
     val phase: AcademicPhase,
-    val memoRef: String? = null
+    val memoRef: String? = null,
+    val daysLabel: String? = null
 )
 
 data class DayAcademicContext(
@@ -140,7 +141,7 @@ object AcademicCalendarEngine {
             number = 2,
             label = "Semester 2",
             startYmd = 20270123,
-            teachingStartYmd = 20270123,
+            teachingStartYmd = 20270125,
             endYmd = 20270528,
             examStartYmd = 20270517,
             examEndYmd = 20270528,
@@ -218,12 +219,12 @@ object AcademicCalendarEngine {
         ),
         AcademicMilestone(
             id = "sem2_commence",
-            title = "Semester 2 Begins",
-            description = "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13).",
+            title = "Semester 2 Opens",
+            description = "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13). Regular lectures begin Monday, Jan 25, 2027.",
             dateDisplay = "Jan 23, 2027",
             startYear = 2027, startMonth = Calendar.JANUARY, startDay = 23,
             endYear = 2027, endMonth = Calendar.JANUARY, endDay = 23,
-            phase = AcademicPhase.TEACHING
+            phase = AcademicPhase.ORIENTATION
         ),
         AcademicMilestone(
             id = "sem2_midsem",
@@ -268,7 +269,7 @@ object AcademicCalendarEngine {
         academicYear = "2026/2027",
         memoRef = "MUST 5/13",
         source = "MUST Academic Registrar & timetable.must.ac.ug",
-        lastUpdated = 1765411200000L,
+        lastUpdated = 1796947200000L,
         semesters = DEFAULT_SEMESTERS,
         milestones = DEFAULT_MILESTONES
     )
@@ -317,10 +318,15 @@ object AcademicCalendarEngine {
             for (i in 0 until semestersArray.length()) {
                 val obj = semestersArray.optJSONObject(i) ?: continue
                 val startYmd = parseIsoToYmd(obj.optString("start_date")) ?: continue
-                val teachingStartYmd = parseIsoToYmd(obj.optString("teaching_start_date")) ?: startYmd
                 val endYmd = parseIsoToYmd(obj.optString("end_date")) ?: continue
-                val examStartYmd = parseIsoToYmd(obj.optString("exam_start_date"))
-                val examEndYmd = parseIsoToYmd(obj.optString("exam_end_date"))
+                if (endYmd < startYmd) continue
+                val rawTeachingStart = parseIsoToYmd(obj.optString("teaching_start_date")) ?: startYmd
+                val teachingStartYmd = if (rawTeachingStart in startYmd..endYmd) rawTeachingStart else startYmd
+                val rawExamStart = parseIsoToYmd(obj.optString("exam_start_date"))
+                val rawExamEnd = parseIsoToYmd(obj.optString("exam_end_date"))
+                val hasValidExams = rawExamStart != null && rawExamEnd != null && rawExamEnd >= rawExamStart
+                val examStartYmd = if (hasValidExams) rawExamStart else null
+                val examEndYmd = if (hasValidExams) rawExamEnd else null
                 val examStatus = runCatching {
                     ExamScheduleStatus.valueOf(obj.optString("exam_status", "NOT_PUBLISHED").uppercase(Locale.ROOT))
                 }.getOrDefault(ExamScheduleStatus.NOT_PUBLISHED)
@@ -348,6 +354,9 @@ object AcademicCalendarEngine {
                     val obj = milestonesArray.optJSONObject(i) ?: continue
                     val startParts = parseIsoDateParts(obj.optString("start_date")) ?: continue
                     val endParts = parseIsoDateParts(obj.optString("end_date")) ?: startParts
+                    val startYmd = startParts.first * 10000 + (startParts.second + 1) * 100 + startParts.third
+                    val endYmd = endParts.first * 10000 + (endParts.second + 1) * 100 + endParts.third
+                    if (endYmd < startYmd) continue
                     val phase = runCatching {
                         AcademicPhase.valueOf(obj.optString("phase", "TEACHING").uppercase(Locale.ROOT))
                     }.getOrNull() ?: continue
@@ -492,15 +501,18 @@ object AcademicCalendarEngine {
         return when (phase) {
             AcademicPhase.RECESS -> {
                 if (matchingMilestone?.isHoliday == true && activeSemester != null) {
-                    val resumeDays = (daysBetweenYmd(targetYmd, matchingMilestone.endYmd) + 1).coerceAtLeast(1)
+                    val resumeYmd = addDaysYmd(matchingMilestone.endYmd, 1)
+                    val resumeDays = daysBetweenYmd(targetYmd, resumeYmd).coerceAtLeast(1)
+                    val resumeLabel = if (resumeDays == 1) "Resumes tomorrow" else "Resumes in ${resumeDays}d"
                     AcademicCountdown(
                         badge = "HOLIDAY BREAK",
                         title = matchingMilestone.title,
-                        subtitle = "Lectures are paused for this holiday.",
-                        targetDateLabel = formatYmdShort(matchingMilestone.endYmd),
+                        subtitle = "Lectures are paused for this holiday · Resumes ${formatYmdShort(resumeYmd)}.",
+                        targetDateLabel = formatYmdShort(resumeYmd),
                         daysRemaining = resumeDays,
                         phase = phase,
-                        memoRef = cfg.memoRef
+                        memoRef = cfg.memoRef,
+                        daysLabel = resumeLabel
                     )
                 } else if (nextSemester != null) {
                     val days = daysBetweenYmd(targetYmd, nextSemester.startYmd).coerceAtLeast(0)
@@ -605,10 +617,18 @@ object AcademicCalendarEngine {
         if (iso.isNullOrBlank()) return null
         val segments = iso.trim().split("-")
         if (segments.size != 3) return null
-        val year = segments[0].toIntOrNull() ?: return null
+        val year = segments[0].toIntOrNull()?.takeIf { it in 2000..2100 } ?: return null
         val month1Based = segments[1].toIntOrNull()?.takeIf { it in 1..12 } ?: return null
         val day = segments[2].toIntOrNull()?.takeIf { it in 1..31 } ?: return null
-        return Triple(year, month1Based - 1, day)
+        val check = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            isLenient = false
+            clear()
+            set(year, month1Based - 1, day, 12, 0, 0)
+        }
+        return runCatching {
+            check.timeInMillis
+            Triple(year, month1Based - 1, day)
+        }.getOrNull()
     }
 
     internal fun daysBetweenYmd(startYmd: Int, endYmd: Int): Int {
@@ -616,6 +636,12 @@ object AcademicCalendarEngine {
         val eCal = ymdToUtcCalendar(endYmd)
         val diffMs = eCal.timeInMillis - sCal.timeInMillis
         return TimeUnit.MILLISECONDS.toDays(diffMs).toInt()
+    }
+
+    internal fun addDaysYmd(ymd: Int, days: Int): Int {
+        val cal = ymdToUtcCalendar(ymd)
+        cal.add(Calendar.DAY_OF_YEAR, days)
+        return cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)
     }
 
     private fun ymdToUtcCalendar(ymd: Int): Calendar {

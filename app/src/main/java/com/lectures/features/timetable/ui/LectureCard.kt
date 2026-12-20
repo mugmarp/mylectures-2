@@ -43,12 +43,17 @@ import com.lectures.ui.rememberPrefersReducedMotion
 fun LectureCard(
     entry: TimetableEntry,
     currentProgramme: String = "",
+    isInstructionalDay: Boolean = true,
     onClick: () -> Unit
 ) {
     val style = sessionStyle(entry.sessionType, entry.room ?: "", entry.courseTitle)
     val clockPulse = rememberLiveClockPulse()
-    val progress = remember(entry.startTime, entry.endTime, entry.dayOfWeek, clockPulse) {
-        TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek)
+    val progress = remember(entry.startTime, entry.endTime, entry.dayOfWeek, isInstructionalDay, clockPulse) {
+        if (isInstructionalDay) {
+            TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek)
+        } else {
+            com.lectures.core.util.SessionProgress(false, 0f, 0, 0, 0)
+        }
     }
 
     Box(

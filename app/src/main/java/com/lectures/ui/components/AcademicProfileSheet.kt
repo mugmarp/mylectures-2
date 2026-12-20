@@ -317,11 +317,24 @@ fun AcademicProfileSheet(
 
                     ProfileItemRow(icon = Icons.Outlined.LocationOn, label = "Campus", value = campusName)
                     Spacer(modifier = Modifier.height(12.dp))
-                    ProfileItemRow(icon = Icons.Outlined.CalendarMonth, label = "Semester", value = "$effectiveSemester • $academicWeek")
+                    val semesterRowValue = if (academicContext.semesterLabel == "Academic Recess") {
+                        "Between Semesters"
+                    } else {
+                        "$effectiveSemester • $academicWeek"
+                    }
+                    ProfileItemRow(icon = Icons.Outlined.CalendarMonth, label = "Semester", value = semesterRowValue)
                     academicContext.countdown?.let { cd ->
                         Spacer(modifier = Modifier.height(12.dp))
+                        val countdownLabel = when {
+                            cd.badge == "HOLIDAY BREAK" -> "Lectures Resume"
+                            cd.phase == com.lectures.features.calendar.AcademicPhase.RECESS && cd.daysRemaining >= 0 -> "Next Semester"
+                            cd.phase == com.lectures.features.calendar.AcademicPhase.EXAMINATIONS && cd.title.startsWith("Final Exams End") -> "Exams End"
+                            cd.phase == com.lectures.features.calendar.AcademicPhase.EXAMINATIONS -> "Exams Begin"
+                            cd.phase == com.lectures.features.calendar.AcademicPhase.ORIENTATION -> "Lectures Begin"
+                            else -> "Key Date"
+                        }
                         val countdownValue = if (cd.daysRemaining > 0) "${cd.targetDateLabel} (in ${cd.daysRemaining}d)" else cd.targetDateLabel
-                        ProfileItemRow(icon = Icons.Outlined.Event, label = "Key Date", value = countdownValue)
+                        ProfileItemRow(icon = Icons.Outlined.Event, label = countdownLabel, value = countdownValue)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     ProfileItemRow(icon = Icons.Outlined.AccessTime, label = "Timetable Version", value = versionDisplay)

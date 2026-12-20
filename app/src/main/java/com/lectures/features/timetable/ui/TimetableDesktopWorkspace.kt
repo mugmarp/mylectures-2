@@ -78,6 +78,7 @@ fun TimetableDesktopWorkspace(
     dayEntries: List<TimetableEntry>,
     dayCustomEvents: List<CustomEvent>,
     globalNextUp: GlobalNextUp?,
+    academicContext: com.lectures.features.calendar.DayAcademicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(),
     selectedFilter: String,
     isLoading: Boolean,
     selectedEntryForDetail: TimetableEntry?,
@@ -85,6 +86,7 @@ fun TimetableDesktopWorkspace(
     topContentPadding: Dp,
     bottomContentPadding: Dp,
     onDaySelected: (String) -> Unit,
+    onNavigateToCalendar: (() -> Unit)? = null,
     onCycleFilter: () -> Unit,
     onInspectEntry: (String) -> Unit,
     onDismissInspectEntry: () -> Unit,
@@ -160,9 +162,7 @@ fun TimetableDesktopWorkspace(
             )
         }
 
-        val academicContext = remember(todayName) {
-            com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
-        }
+        val lecturesPaused = academicContext.isLecturesPaused
         // Compact Desktop Action & Live Status Toolbar (single horizontal band so schedule fits above the fold)
         DesktopTimetableToolbar(
             globalNextUp = globalNextUp,
@@ -176,9 +176,18 @@ fun TimetableDesktopWorkspace(
             onViewModeChange = { viewMode = it },
             onDaySelected = onDaySelected,
             onCycleFilter = onCycleFilter,
+            onOpenCalendar = onNavigateToCalendar,
             onInspectNextUp = { globalNextUp?.entry?.naturalKey?.let(onInspectEntry) },
             onOpenAlarmNextUp = { globalNextUp?.entry?.naturalKey?.let(onOpenAlarmPicker) }
         )
+
+        if (!lecturesPaused && academicContext.countdown != null && programme.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            com.lectures.ui.components.PreExamCountdownStrip(
+                academicContext = academicContext,
+                onClick = onNavigateToCalendar
+            )
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -211,6 +220,7 @@ fun TimetableDesktopWorkspace(
                             notes = notes,
                             selectedDay = selectedDay,
                             todayName = todayName,
+                            lecturesPaused = lecturesPaused,
                             selectedEntryKey = selectedEntryForDetail?.naturalKey,
                             bottomPadding = bottomContentPadding,
                             verticalScroll = weekGridScrollState,
@@ -232,6 +242,7 @@ fun TimetableDesktopWorkspace(
                             programme = programme,
                             selectedDay = selectedDay,
                             todayName = todayName,
+                            lecturesPaused = lecturesPaused,
                             daysList = daysList,
                             formattedSelectedDate = selectedDayFormatted,
                             dayEntries = dayEntries,
@@ -314,6 +325,7 @@ fun TimetableDesktopWorkspace(
                             dayCustomEvents = dayCustomEvents,
                             notes = notes,
                             globalNextUp = globalNextUp,
+                            academicContext = academicContext,
                             scrollState = overviewInspectorScrollState,
                             onInspectEntry = onInspectEntry,
                             onOpenQuickAdd = onOpenQuickAdd
@@ -338,6 +350,7 @@ private fun DesktopTimetableToolbar(
     onViewModeChange: (String) -> Unit,
     onDaySelected: (String) -> Unit,
     onCycleFilter: () -> Unit,
+    onOpenCalendar: (() -> Unit)? = null,
     onInspectNextUp: () -> Unit,
     onOpenAlarmNextUp: () -> Unit
 ) {
@@ -363,6 +376,7 @@ private fun DesktopTimetableToolbar(
             if (academicContext.isLecturesPaused) {
                 com.lectures.ui.components.AcademicPhaseCompactStrip(
                     academicContext = academicContext,
+                    onClick = onOpenCalendar,
                     modifier = Modifier.weight(1f)
                 )
             } else if (globalNextUp != null) {
@@ -548,6 +562,7 @@ private fun WeeklyTimetableMatrix(
     notes: Map<String, LectureNote>,
     selectedDay: String,
     todayName: String,
+    lecturesPaused: Boolean = false,
     selectedEntryKey: String?,
     bottomPadding: Dp,
     verticalScroll: ScrollState = rememberScrollState(),
@@ -740,8 +755,8 @@ private fun WeeklyTimetableMatrix(
                             ) {
                                 val colWidth = maxWidth
 
-                                // Current time line on Today column
-                                if (isToday) {
+                                // Current time line on Today column (only when regular lectures are active)
+                                if (isToday && !lecturesPaused) {
                                     val nowMin = remember(clockPulse) {
                                         val nowCal = Calendar.getInstance()
                                         nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE)
@@ -958,6 +973,7 @@ private fun DesktopDayTimelinePane(
     programme: String,
     selectedDay: String,
     todayName: String,
+    lecturesPaused: Boolean = false,
     daysList: List<String>,
     formattedSelectedDate: String,
     dayEntries: List<TimetableEntry>,
@@ -976,7 +992,7 @@ private fun DesktopDayTimelinePane(
 ) {
     val isDark = LocalAppTheme.current.isDark
     val isViewingToday = selectedDay.equals(todayName, ignoreCase = true)
-    val clockPulse = if (isViewingToday) com.lectures.core.util.rememberLiveClockPulse() else 0L
+    val clockPulse = if (isViewingToday && !lecturesPaused) com.lectures.core.util.rememberLiveClockPulse() else 0L
     val specDays = remember(daysList, selectedDay, todayName) {
         daysList.map { d -> SpecDayItem(d, d.equals(todayName, ignoreCase = true), d.equals(selectedDay, ignoreCase = true)) }
     }
@@ -994,8 +1010,9 @@ private fun DesktopDayTimelinePane(
             )
         }
         item(key = "desktop_day_title") {
+            val dayHeading = if (lecturesPaused) "$formattedSelectedDate · Reference (Paused)" else formattedSelectedDate
             Text(
-                text = "$selectedDay · $formattedSelectedDate",
+                text = dayHeading,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = LocalExtendedColors.current.textPrimary,
@@ -1012,8 +1029,8 @@ private fun DesktopDayTimelinePane(
             }
         } else {
             items(dayEntries, key = { it.naturalKey.ifBlank { "${it.courseCode}_${it.startTime}" } }) { entry ->
-                val progress = remember(entry, isViewingToday, clockPulse) {
-                    if (isViewingToday) TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek) else null
+                val progress = remember(entry, isViewingToday, lecturesPaused, clockPulse) {
+                    if (isViewingToday && !lecturesPaused) TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek) else null
                 }
                 val spec = entry.toSpecClassSession(
                     currentProgramme = programme,
@@ -1157,6 +1174,7 @@ private fun TimetableOverviewInspector(
     dayCustomEvents: List<CustomEvent>,
     notes: Map<String, LectureNote>,
     globalNextUp: GlobalNextUp?,
+    academicContext: com.lectures.features.calendar.DayAcademicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(),
     scrollState: ScrollState = rememberScrollState(),
     onInspectEntry: (String) -> Unit,
     onOpenQuickAdd: () -> Unit
@@ -1179,7 +1197,12 @@ private fun TimetableOverviewInspector(
     ) {
         Column {
             Text(text = "$selectedDay Overview", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ext.textPrimary)
-            Text(text = formattedSelectedDate, fontSize = 12.sp, color = ext.textMuted)
+            val subtitleText = if (academicContext.isLecturesPaused) {
+                "$formattedSelectedDate · ${academicContext.phase.badgeLabel} (reference schedule)"
+            } else {
+                formattedSelectedDate
+            }
+            Text(text = subtitleText, fontSize = 12.sp, color = ext.textMuted)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

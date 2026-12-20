@@ -260,7 +260,8 @@ internal fun NotificationPrimerCard(
 internal fun TodaysScheduleHeader(
     todayDateFormatted: String,
     todaySessionCount: Int,
-    isDark: Boolean
+    isDark: Boolean,
+    lecturesPaused: Boolean = false
 ) {
     val ext = LocalExtendedColors.current
     Row(
@@ -272,7 +273,7 @@ internal fun TodaysScheduleHeader(
     ) {
         Column {
             Text(
-                text = "Today's Schedule",
+                text = if (lecturesPaused) "Today's Overview" else "Today's Schedule",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = ext.textPrimary

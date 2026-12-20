@@ -41,12 +41,11 @@ fun AcademicPhaseCountdownCard(
     modifier: Modifier = Modifier,
     onViewCalendar: (() -> Unit)? = null
 ) {
-    val ext = LocalExtendedColors.current
     val countdown = academicContext.countdown
     val (containerColor, icon) = phaseColorsAndIcon(academicContext.phase)
     val contentColor = contrastOnColor(containerColor)
 
-    val daysText = countdown?.daysRemaining?.let { days ->
+    val daysText = countdown?.daysLabel ?: countdown?.daysRemaining?.let { days ->
         when {
             days < 0 -> null
             days == 0 -> "Today"
@@ -180,13 +179,14 @@ fun AcademicPhaseCompactStrip(
     val ext = LocalExtendedColors.current
     val accent = MaterialTheme.colorScheme.primary
     val countdown = academicContext.countdown
-    val daysSuffix = countdown?.daysRemaining?.takeIf { it >= 0 }?.let { d ->
-        when (d) {
-            0 -> " · Today"
-            1 -> " · Tomorrow"
-            else -> " · in ${d}d"
-        }
-    } ?: ""
+    val daysSuffix = countdown?.daysLabel?.let { " · $it" }
+        ?: countdown?.daysRemaining?.takeIf { it >= 0 }?.let { d ->
+            when (d) {
+                0 -> " · Today"
+                1 -> " · Tomorrow"
+                else -> " · in ${d}d"
+            }
+        } ?: ""
 
     val rowModifier = modifier
         .clip(RoundedCornerShape(12.dp))
@@ -233,6 +233,73 @@ fun AcademicPhaseCompactStrip(
                 color = ext.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun PreExamCountdownStrip(
+    academicContext: DayAcademicContext,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val countdown = academicContext.countdown ?: return
+    val ext = LocalExtendedColors.current
+    val cs = MaterialTheme.colorScheme
+    val rowModifier = modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .background(cs.errorContainer.copy(alpha = 0.7f))
+        .then(
+            if (onClick != null) {
+                Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(onClick = onClick)
+                    .desktopHandCursor()
+            } else Modifier
+        )
+        .padding(horizontal = 14.dp, vertical = 10.dp)
+        .testTag("pre_exam_countdown_strip")
+
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.EditNote,
+            contentDescription = null,
+            tint = cs.error,
+            modifier = Modifier.size(18.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = countdown.title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = ext.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = countdown.subtitle,
+                fontSize = 11.5.sp,
+                color = ext.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = cs.error
+        ) {
+            Text(
+                text = countdown.badge,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = contrastOnColor(cs.error),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
     }

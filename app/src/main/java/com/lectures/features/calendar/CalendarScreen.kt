@@ -587,6 +587,7 @@ fun CalendarScreen(
                                                 is CalendarTimelineItem.Lecture -> {
                                                     LectureCard(
                                                         entry = item.entry,
+                                                        isInstructionalDay = uiState.academicContext.isInstructionalDay,
                                                         onClick = { detailLectureKey = item.entry.naturalKey }
                                                     )
                                                 }
@@ -826,6 +827,7 @@ fun CalendarScreen(
                                         is CalendarTimelineItem.Lecture -> {
                                             LectureCard(
                                                 entry = item.entry,
+                                                isInstructionalDay = uiState.academicContext.isInstructionalDay,
                                                 onClick = { detailLectureKey = item.entry.naturalKey }
                                             )
                                         }

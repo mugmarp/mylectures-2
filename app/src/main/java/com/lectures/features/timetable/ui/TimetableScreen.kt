@@ -437,6 +437,7 @@ fun TimetableScreen(
                 dayEntries = dayEntries,
                 dayCustomEvents = dayCustomEvents,
                 globalNextUp = globalNextUp,
+                academicContext = academicContext,
                 selectedFilter = selectedFilter,
                 isLoading = isLoading,
                 selectedEntryForDetail = selectedEntryForDetail,
@@ -444,6 +445,7 @@ fun TimetableScreen(
                 topContentPadding = innerPadding.calculateTopPadding() + 8.dp,
                 bottomContentPadding = listBottomPadding,
                 onDaySelected = onDaySelected,
+                onNavigateToCalendar = onNavigateToCalendar,
                 onCycleFilter = {
                     selectedFilter = when (selectedFilter) {
                         "All" -> "Lectures"
@@ -601,7 +603,8 @@ fun TimetableScreen(
                     TodaysScheduleHeader(
                         todayDateFormatted = todayDateFormatted,
                         todaySessionCount = todayEntries.size,
-                        isDark = isDark
+                        isDark = isDark,
+                        lecturesPaused = lecturesPaused
                     )
                 }
 
@@ -672,6 +675,16 @@ fun TimetableScreen(
                 } else if (todayEntries.isEmpty() && programme.isNotBlank() && !isLoading) {
                     item(key = "no_classes_today_card") {
                         NoClassesTodayCard(isDark = isDark)
+                    }
+                }
+
+                if (!lecturesPaused && academicContext.countdown != null && programme.isNotBlank()) {
+                    item(key = "pre_exam_countdown_strip") {
+                        com.lectures.ui.components.PreExamCountdownStrip(
+                            academicContext = academicContext,
+                            onClick = onNavigateToCalendar,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                        )
                     }
                 }
 
@@ -763,8 +776,8 @@ fun TimetableScreen(
                                     key(entryKey) {
                                         val entryNote = notes[entry.naturalKey]
                                         val hasConflict = TimetableConflictDetector.hasConflict(entry, dayEntries)
-                                        val startsIn = remember(isViewingToday, entry.startTime, entry.endTime, clockPulse) {
-                                            if (isViewingToday) {
+                                        val startsIn = remember(isViewingToday, lecturesPaused, entry.startTime, entry.endTime, clockPulse) {
+                                            if (isViewingToday && !lecturesPaused) {
                                                 val now = Calendar.getInstance()
                                                 val curMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
                                                 val startMin = TimeUtil.toMinutes(entry.startTime)
@@ -777,8 +790,8 @@ fun TimetableScreen(
                                                 }
                                             } else null
                                         }
-                                        val liveCardProgress = remember(isViewingToday, entry.startTime, entry.endTime, entry.dayOfWeek, clockPulse) {
-                                            if (isViewingToday) TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek) else null
+                                        val liveCardProgress = remember(isViewingToday, lecturesPaused, entry.startTime, entry.endTime, entry.dayOfWeek, clockPulse) {
+                                            if (isViewingToday && !lecturesPaused) TimeUtil.calculateProgress(entry.startTime, entry.endTime, entry.dayOfWeek) else null
                                         }
 
                                         val specSession = entry.toSpecClassSession(
