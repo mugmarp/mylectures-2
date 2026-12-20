@@ -63,9 +63,7 @@ object AlarmSyncCoordinator {
             val assignments = repository.getAssignmentsSync()
 
             val nowCal = java.util.Calendar.getInstance()
-            val todayYmd = nowCal.get(java.util.Calendar.YEAR) * 10000 +
-                (nowCal.get(java.util.Calendar.MONTH) + 1) * 100 +
-                nowCal.get(java.util.Calendar.DAY_OF_MONTH)
+            val todayYmd = com.lectures.features.calendar.AcademicCalendarEngine.todayYmd(nowCal)
             val academicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(nowCal)
             val nextInstructionalYmd = com.lectures.features.calendar.AcademicCalendarEngine.nextInstructionalYmd(todayYmd)
 
@@ -181,11 +179,18 @@ object AlarmSyncCoordinator {
                 0
             }
 
+            // Count only note alarms that actually armed (enrolled overrides only count when enrolled classes scheduled)
+            var scheduledCustomNoteCount = if (enrolledCount > 0) {
+                enrolledKeys.count { it in customNoteMap }
+            } else {
+                0
+            }
+
             notesWithAlarms.forEach { note ->
                 if (note.naturalKey !in enrolledKeys) {
                     val mins = note.alarmMinutes ?: return@forEach
                     val entry = repository.getTimetableEntryByNaturalKey(note.naturalKey)
-                    if (entry != null) {
+                    val ok = if (entry != null) {
                         classScheduler.scheduleClassAlarm(
                             entry = entry,
                             minutesBefore = mins,
@@ -199,6 +204,7 @@ object AlarmSyncCoordinator {
                             preserveImminentExisting = preserveImminentExisting
                         )
                     }
+                    if (ok) scheduledCustomNoteCount++
                 }
             }
 
@@ -227,13 +233,13 @@ object AlarmSyncCoordinator {
             lastCompletedNano = System.nanoTime()
             Log.d(
                 TAG,
-                "Alarm resync complete ($reason): phase=${academicContext.phase}, classesPaused=${academicContext.isLecturesPaused}, nextInst=$nextInstructionalYmd, classes=$enrolledCount, tasks=$taskCount, notes=${customNoteMap.size}, events=$eventCount"
+                "Alarm resync complete ($reason): phase=${academicContext.phase}, classesPaused=${academicContext.isLecturesPaused}, nextInst=$nextInstructionalYmd, classes=$enrolledCount, tasks=$taskCount, notes=$scheduledCustomNoteCount/${customNoteMap.size}, events=$eventCount"
             )
             AlarmResyncSummary(
                 notificationsEnabled = true,
                 enrolledClassCount = enrolledCount,
                 taskCount = taskCount,
-                customNoteCount = customNoteMap.size,
+                customNoteCount = scheduledCustomNoteCount,
                 customEventCount = eventCount,
                 classesPaused = academicContext.isLecturesPaused,
                 academicPhase = academicContext.phase

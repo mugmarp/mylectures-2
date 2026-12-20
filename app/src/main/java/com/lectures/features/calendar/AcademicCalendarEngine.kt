@@ -7,13 +7,18 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-enum class AcademicPhase(val displayName: String, val badgeLabel: String) {
-    ORIENTATION("Orientation & Registration", "Orientation"),
-    TEACHING("Teaching & Instruction", "Teaching"),
-    MID_SEM_TESTS("Mid-Semester Assessments", "Mid-Sem Tests"),
-    REVISION("Revision & Reading Week", "Revision"),
-    EXAMINATIONS("Final University Examinations", "Exams"),
-    RECESS("Semester Recess & Break", "On Break")
+enum class AcademicPhase(
+    val displayName: String,
+    val badgeLabel: String,
+    val pausePhrase: String,
+    val resumePhrase: String
+) {
+    ORIENTATION("Orientation & Registration", "Orientation", "during orientation", "after orientation"),
+    TEACHING("Teaching & Instruction", "Teaching", "between classes", "when classes resume"),
+    MID_SEM_TESTS("Mid-Semester Assessments", "Mid-Sem Tests", "during mid-sem tests", "after mid-sem tests"),
+    REVISION("Revision & Reading Week", "Revision", "during revision week", "after revision week"),
+    EXAMINATIONS("Final University Examinations", "Exams", "during exams", "after exams"),
+    RECESS("Semester Recess & Break", "On Break", "during the break", "after the break")
 }
 
 enum class ExamScheduleStatus {
@@ -404,7 +409,19 @@ object AcademicCalendarEngine {
         val cfg = activeConfig
         val targetYmd = year * 10000 + (month + 1) * 100 + day
 
-        val matchingMilestone = cfg.milestones.firstOrNull { targetYmd in it.startYmd..it.endYmd }
+        val matchingMilestone = cfg.milestones
+            .filter { targetYmd in it.startYmd..it.endYmd }
+            .maxByOrNull { milestone ->
+                when {
+                    milestone.isHoliday -> 100
+                    milestone.phase == AcademicPhase.RECESS -> 90
+                    milestone.phase == AcademicPhase.EXAMINATIONS -> 80
+                    milestone.phase == AcademicPhase.REVISION -> 70
+                    milestone.phase == AcademicPhase.ORIENTATION -> 60
+                    milestone.phase == AcademicPhase.MID_SEM_TESTS -> 40
+                    else -> 20
+                }
+            }
         val activeSemester = cfg.semesters.firstOrNull { targetYmd in it.startYmd..it.endYmd }
         val nextSemester = cfg.semesters.firstOrNull { it.startYmd > targetYmd }
         val previousSemester = cfg.semesters.lastOrNull { it.endYmd < targetYmd }
@@ -607,6 +624,11 @@ object AcademicCalendarEngine {
             }
         }
     }
+
+    fun todayYmd(now: Calendar = Calendar.getInstance()): Int =
+        now.get(Calendar.YEAR) * 10000 +
+            (now.get(Calendar.MONTH) + 1) * 100 +
+            now.get(Calendar.DAY_OF_MONTH)
 
     fun isDateInstructional(year: Int, month: Int, day: Int): Boolean =
         getAcademicContextForDate(year, month, day).isInstructionalDay

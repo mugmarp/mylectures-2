@@ -623,11 +623,20 @@ object NotificationHelper {
         val bigText: String
 
         if (classes.isEmpty() && customEvents.isEmpty() && dueTodayTasks.isEmpty()) {
-            snippet = "No lectures scheduled for today. Great day for coursework!"
-            bigText = buildString {
-                append("Good morning!\n\n")
-                append("You have no scheduled lectures, practical labs, or personal activities today ($dayOfWeek).\n\n")
-                append("Use this time to review lecture notes, work on assignments, or prepare ahead.")
+            if (pausedPhase != null) {
+                snippet = "Regular lectures are paused (${pausedPhase.displayName})."
+                bigText = buildString {
+                    append("Good morning!\n\n")
+                    append("Regular lectures are paused (${pausedPhase.displayName}).\n\n")
+                    append("No personal activities or assignment deadlines are due today ($dayOfWeek).")
+                }
+            } else {
+                snippet = "No lectures scheduled for today. Great day for coursework!"
+                bigText = buildString {
+                    append("Good morning!\n\n")
+                    append("You have no scheduled lectures, practical labs, or personal activities today ($dayOfWeek).\n\n")
+                    append("Use this time to review lecture notes, work on assignments, or prepare ahead.")
+                }
             }
         } else {
             val summaryParts = buildList {

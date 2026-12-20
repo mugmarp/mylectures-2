@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.core.util.NotificationPermissionHelper
+import com.lectures.core.util.rememberLiveClockPulse
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
 import com.lectures.ui.components.desktopHandCursor
@@ -95,6 +96,16 @@ internal fun NotificationSettingsView(
     val ext = LocalExtendedColors.current
     val headerHorizontalPadding = horizontalPadding + 4.dp
     val reducedMotion = rememberPrefersReducedMotion()
+    val clockPulse = rememberLiveClockPulse()
+    val todayYmd = remember(clockPulse) {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = clockPulse }
+        com.lectures.features.calendar.AcademicCalendarEngine.todayYmd(cal)
+    }
+    val academicContext = remember(todayYmd) {
+        com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(
+            java.util.Calendar.getInstance().apply { timeInMillis = clockPulse }
+        )
+    }
 
     Column(
         modifier = modifier
@@ -195,9 +206,6 @@ internal fun NotificationSettingsView(
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
-                val academicContext = remember {
-                    com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
-                }
                 if (!timingEnabled) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -672,10 +680,10 @@ internal fun NotificationSettingsView(
 
                 NotificationDiagnosticRow(
                     title = "Re-arm All Scheduled Alarms",
-                    subtitle = if (uiState.notificationsEnabled) {
-                        "Refresh lecture, task, custom event, and morning digest alarms"
-                    } else {
-                        "Quiet Mode active · Turn on reminders above to arm alarms"
+                    subtitle = when {
+                        !uiState.notificationsEnabled -> "Quiet Mode active · Turn on reminders above to arm alarms"
+                        academicContext.isLecturesPaused -> "Refresh task, activity & digest alerts (lectures queued ${academicContext.phase.resumePhrase})"
+                        else -> "Refresh lecture, task, custom event, and morning digest alarms"
                     },
                     icon = Icons.Outlined.AlarmOn,
                     iconBg = if (uiState.notificationsEnabled) ext.successBg else MaterialTheme.colorScheme.surfaceVariant,

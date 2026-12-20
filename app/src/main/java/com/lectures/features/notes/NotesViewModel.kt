@@ -274,21 +274,30 @@ class NotesViewModel(
                             alarmStatusNote = "Note saved (attach a timetable class to arm alerts)"
                         }
                     } else if (classAlarmScheduler != null) {
+                        val syntheticNote = LectureNote(
+                            naturalKey = key,
+                            content = content,
+                            updatedAt = System.currentTimeMillis(),
+                            alarmMinutes = alarmMinutes,
+                            title = title,
+                            attachedClass = attachedClass
+                        )
                         val scheduled = if (entry != null) {
                             classAlarmScheduler.scheduleClassAlarm(entry, alarmMinutes)
                         } else {
-                            val syntheticNote = LectureNote(
-                                naturalKey = key,
-                                content = content,
-                                updatedAt = System.currentTimeMillis(),
-                                alarmMinutes = alarmMinutes,
-                                title = title,
-                                attachedClass = attachedClass
-                            )
                             classAlarmScheduler.scheduleClassAlarmFromNote(syntheticNote, alarmMinutes)
                         }
                         if (scheduled) {
-                            alarmStatusNote = "Note saved • Alarm set (${alarmMinutes}m before)"
+                            val academicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+                            alarmStatusNote = if (academicContext.isLecturesPaused) {
+                                "Note saved • Alarm queued (${alarmMinutes}m before, resumes ${academicContext.phase.resumePhrase})"
+                            } else {
+                                "Note saved • Alarm set (${alarmMinutes}m before)"
+                            }
+                        } else if (entry != null || classAlarmScheduler.hasSchedulableSchedule(syntheticNote)) {
+                            // Valid class is linked, but no upcoming instructional day is configured yet.
+                            // Preserve the user's saved alarmMinutes so it auto-arms once the next calendar loads.
+                            alarmStatusNote = "Note saved • Alarm saved (awaiting next semester calendar)"
                         } else {
                             // Avoid storing an unschedulable alarm when no class day/time is linked
                             savedAlarmMinutes = null

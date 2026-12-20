@@ -429,43 +429,12 @@ class AlarmScheduler(private val context: Context) {
         minutesBefore: Int,
         preserveImminentExisting: Boolean = false
     ): Boolean {
+        val schedule = resolveNoteSchedule(note) ?: return false
         val parts = note.naturalKey.split("|")
         val code = parts.getOrNull(0)?.trim()?.ifBlank { null } ?: (note.title?.take(10) ?: "Lecture")
         val title = note.title?.ifBlank { null } ?: parts.getOrNull(1)?.trim() ?: code
-
-        val keyDay = parts.getOrNull(2)?.trim()
-        val keyTime = parts.getOrNull(3)?.trim()
-        val keyRoom = parts.getOrNull(4)?.trim()
-
-        val hasValidKeySchedule = keyDay != null && parseDayPrefix(keyDay) != null &&
-            keyTime != null && parseStartTime(keyTime) != null
-
-        var day = if (hasValidKeySchedule) keyDay!! else ""
-        var time = if (hasValidKeySchedule) keyTime!! else ""
-        val room = keyRoom?.ifBlank { null } ?: "Lecture Room"
-
-        if (!hasValidKeySchedule && !note.attachedClass.isNullOrBlank()) {
-            // Parse format: "SWE2107: Systems Analysis · Monday, 11:00 – 13:00"
-            val schedulePart = note.attachedClass.substringAfter("·", "").trim()
-            if (schedulePart.isNotBlank()) {
-                val tokens = schedulePart.split(",", limit = 2).map { it.trim() }
-                val candidateDay = tokens.getOrNull(0).orEmpty()
-                val timeRange = tokens.getOrNull(1).orEmpty()
-                val candidateStart = timeRange
-                    .split("–", "-", "to")
-                    .firstOrNull()
-                    ?.trim()
-                    .orEmpty()
-                if (parseDayPrefix(candidateDay) != null && parseStartTime(candidateStart) != null) {
-                    day = candidateDay
-                    time = candidateStart
-                }
-            }
-        }
-
-        if (day.isBlank() || time.isBlank()) {
-            return false
-        }
+        val room = parts.getOrNull(4)?.trim()?.ifBlank { null } ?: "Lecture Room"
+        val (day, time) = schedule
 
         val syntheticEntry = TimetableEntry(
             natural_key = note.naturalKey,
@@ -486,6 +455,38 @@ class AlarmScheduler(private val context: Context) {
             isAlarm = true,
             preserveImminentExisting = preserveImminentExisting
         )
+    }
+
+    fun hasSchedulableSchedule(note: com.lectures.features.timetable.domain.LectureNote): Boolean =
+        resolveNoteSchedule(note) != null
+
+    private fun resolveNoteSchedule(note: com.lectures.features.timetable.domain.LectureNote): Pair<String, String>? {
+        val parts = note.naturalKey.split("|")
+        val keyDay = parts.getOrNull(2)?.trim()
+        val keyTime = parts.getOrNull(3)?.trim()
+        if (keyDay != null && parseDayPrefix(keyDay) != null &&
+            keyTime != null && parseStartTime(keyTime) != null
+        ) {
+            return keyDay to keyTime
+        }
+        if (!note.attachedClass.isNullOrBlank()) {
+            // Parse format: "SWE2107: Systems Analysis · Monday, 11:00 – 13:00"
+            val schedulePart = note.attachedClass.substringAfter("·", "").trim()
+            if (schedulePart.isNotBlank()) {
+                val tokens = schedulePart.split(",", limit = 2).map { it.trim() }
+                val candidateDay = tokens.getOrNull(0).orEmpty()
+                val timeRange = tokens.getOrNull(1).orEmpty()
+                val candidateStart = timeRange
+                    .split("–", "-", "to")
+                    .firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (parseDayPrefix(candidateDay) != null && parseStartTime(candidateStart) != null) {
+                    return candidateDay to candidateStart
+                }
+            }
+        }
+        return null
     }
 
     private fun parseDayPrefix(rawDay: String): Int? = when (rawDay.trim().lowercase(java.util.Locale.ROOT).take(3)) {

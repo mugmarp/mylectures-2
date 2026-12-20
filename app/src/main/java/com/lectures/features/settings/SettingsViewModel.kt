@@ -342,9 +342,19 @@ class SettingsViewModel(
 
                 _uiState.value = _uiState.value.copy(
                     successMessage = if (summary.notificationsEnabled) {
+                        val classPart = when {
+                            summary.classesPaused && summary.enrolledClassCount > 0 ->
+                                "${summary.enrolledClassCount} class reminders queued (${summary.academicPhase.resumePhrase})"
+                            summary.classesPaused ->
+                                "class reminders paused (${summary.academicPhase.pausePhrase})"
+                            else ->
+                                "${summary.enrolledClassCount} class reminders"
+                        }
                         val eventPart = if (summary.customEventCount > 0) ", ${summary.customEventCount} activity alarms" else ""
-                        val digestPart = if (_uiState.value.dailyDigestEnabled) ", and daily digest enabled" else ""
-                        "Reminders active. ${summary.enrolledClassCount} class reminders, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart$digestPart."
+                        val digestPart = if (_uiState.value.dailyDigestEnabled) {
+                            if (summary.classesPaused) ", and morning digest active (lectures skipped)" else ", and daily digest enabled"
+                        } else ""
+                        "Reminders active. $classPart, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart$digestPart."
                     } else {
                         "All alarms and reminders paused (quiet mode)."
                     }
@@ -372,8 +382,8 @@ class SettingsViewModel(
                     classAlarmLeadMinutes = minutes,
                     successMessage = when {
                         !summary.notificationsEnabled -> "Default class reminder set to ${minutes}m before (Quiet Mode active — alerts paused)."
-                        summary.classesPaused && reArmedCount > 0 -> "Lecture reminders set to $minutes minutes before ($reArmedCount queued to resume after ${summary.academicPhase.badgeLabel.lowercase()})."
-                        summary.classesPaused -> "Lecture reminder set to $minutes minutes before (paused during ${summary.academicPhase.badgeLabel.lowercase()})."
+                        summary.classesPaused && reArmedCount > 0 -> "Lecture reminders set to $minutes minutes before ($reArmedCount queued to resume ${summary.academicPhase.resumePhrase})."
+                        summary.classesPaused -> "Lecture reminder set to $minutes minutes before (paused ${summary.academicPhase.pausePhrase})."
                         reArmedCount > 0 -> "Lecture reminders updated to $minutes minutes before ($reArmedCount classes armed)."
                         else -> "Lecture reminder updated to $minutes minutes before."
                     }
@@ -437,6 +447,7 @@ class SettingsViewModel(
                 _uiState.value = _uiState.value.copy(
                     successMessage = when {
                         !summary.notificationsEnabled -> "Morning digest preference saved (Quiet Mode active)."
+                        enabled && summary.classesPaused -> "Morning digest active (7:30 AM — lectures skipped ${summary.academicPhase.pausePhrase}; silent when nothing personal is due)."
                         enabled -> "Morning schedule digest active (7:30 AM daily)."
                         else -> "Morning schedule digest turned off."
                     }
@@ -507,8 +518,19 @@ class SettingsViewModel(
                     successMessage = if (!summary.notificationsEnabled) {
                         "Quiet Mode is active — enable 'Class & Task Reminders' first to arm alarms."
                     } else {
+                        val classPart = when {
+                            summary.classesPaused && summary.enrolledClassCount > 0 ->
+                                "${summary.enrolledClassCount} class reminders queued (${summary.academicPhase.resumePhrase})"
+                            summary.classesPaused ->
+                                "class reminders paused (${summary.academicPhase.pausePhrase})"
+                            else ->
+                                "${summary.enrolledClassCount} class reminders"
+                        }
                         val eventPart = if (summary.customEventCount > 0) ", ${summary.customEventCount} activity alarms" else ""
-                        "Rescheduled ${summary.enrolledClassCount} class reminders, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart, and morning digest."
+                        val digestPart = if (_uiState.value.dailyDigestEnabled) {
+                            if (summary.classesPaused) ", and morning digest (lectures skipped)" else ", and morning digest"
+                        } else ""
+                        "Rescheduled $classPart, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart$digestPart."
                     }
                 )
             } catch (e: Exception) {

@@ -449,7 +449,12 @@ class CalendarViewModel(
                     _userMessage.value = "Note saved (Quiet Mode active — alarm paused)"
                 } else {
                     val ok = classAlarmScheduler?.scheduleClassAlarm(entry, reminderMinutes, isAlarm = true) ?: true
-                    _userMessage.value = if (ok) "Alarm scheduled for ${entry.courseCode} (${reminderMinutes}m before)" else "Class alarm set"
+                    val academicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+                    _userMessage.value = when {
+                        !ok -> "Alarm saved for ${entry.courseCode} (awaiting next semester calendar)"
+                        academicContext.isLecturesPaused -> "Alarm queued for ${entry.courseCode} (${reminderMinutes}m before, resumes ${academicContext.phase.resumePhrase})"
+                        else -> "Alarm scheduled for ${entry.courseCode} (${reminderMinutes}m before)"
+                    }
                 }
             } else {
                 classAlarmScheduler?.cancelClassAlarm(entry.naturalKey)

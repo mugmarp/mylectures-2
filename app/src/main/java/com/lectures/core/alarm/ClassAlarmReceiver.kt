@@ -23,10 +23,36 @@ class ClassAlarmReceiver : BroadcastReceiver() {
 
         internal fun isClassOccurrencePaused(
             minutesBefore: Int,
-            nowMillis: Long = System.currentTimeMillis()
+            nowMillis: Long = System.currentTimeMillis(),
+            expectedDayOfWeek: String? = null
         ): Boolean {
             val classCal = java.util.Calendar.getInstance().apply {
                 timeInMillis = nowMillis + (minutesBefore.coerceAtLeast(0) * 60_000L)
+            }
+            val expectedDow = expectedDayOfWeek?.trim()?.lowercase(java.util.Locale.ROOT)?.take(3)?.let {
+                when (it) {
+                    "mon" -> java.util.Calendar.MONDAY
+                    "tue" -> java.util.Calendar.TUESDAY
+                    "wed" -> java.util.Calendar.WEDNESDAY
+                    "thu" -> java.util.Calendar.THURSDAY
+                    "fri" -> java.util.Calendar.FRIDAY
+                    "sat" -> java.util.Calendar.SATURDAY
+                    "sun" -> java.util.Calendar.SUNDAY
+                    else -> null
+                }
+            }
+            // If Doze delayed a late-night class alarm past midnight, check the class's intended day
+            if (expectedDow != null && classCal.get(java.util.Calendar.DAY_OF_WEEK) != expectedDow) {
+                val prevCal = (classCal.clone() as java.util.Calendar).apply {
+                    add(java.util.Calendar.DAY_OF_YEAR, -1)
+                }
+                if (prevCal.get(java.util.Calendar.DAY_OF_WEEK) == expectedDow) {
+                    return !com.lectures.features.calendar.AcademicCalendarEngine.isDateInstructional(
+                        year = prevCal.get(java.util.Calendar.YEAR),
+                        month = prevCal.get(java.util.Calendar.MONTH),
+                        day = prevCal.get(java.util.Calendar.DAY_OF_MONTH)
+                    )
+                }
             }
             return !com.lectures.features.calendar.AcademicCalendarEngine.isDateInstructional(
                 year = classCal.get(java.util.Calendar.YEAR),
@@ -203,7 +229,7 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                         val resolvedLead = note?.alarmMinutes ?: minutesBefore
                         val resolvedIsAlarm = if (!isSnoozed && hasNoteAlarm) true else isAlarm
 
-                        if (!isSnoozed && isClassOccurrencePaused(resolvedLead)) {
+                        if (!isSnoozed && isClassOccurrencePaused(resolvedLead, expectedDayOfWeek = resolvedDay)) {
                             Log.d("ClassAlarmReceiver", "Academic calendar paused; suppressing lecture alert for $resolvedCode and advancing to next instructional date")
                             if (isRecurring && !resolvedDay.isNullOrBlank()) {
                                 val entryToRearm = enrolledEntry ?: TimetableEntry(
@@ -292,7 +318,7 @@ class ClassAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        if (!isTest && !isSnoozed && !isCustomEvent && isClassOccurrencePaused(minutesBefore)) {
+        if (!isTest && !isSnoozed && !isCustomEvent && isClassOccurrencePaused(minutesBefore, expectedDayOfWeek = dayOfWeek)) {
             Log.d("ClassAlarmReceiver", "Academic calendar paused; suppressing fallback lecture alert for $courseCode")
             if (isRecurring && !naturalKey.isNullOrBlank() && !dayOfWeek.isNullOrBlank()) {
                 val syntheticEntry = TimetableEntry(
