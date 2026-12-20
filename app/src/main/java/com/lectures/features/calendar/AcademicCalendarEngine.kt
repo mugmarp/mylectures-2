@@ -608,6 +608,32 @@ object AcademicCalendarEngine {
         }
     }
 
+    fun isDateInstructional(year: Int, month: Int, day: Int): Boolean =
+        getAcademicContextForDate(year, month, day).isInstructionalDay
+
+    fun isTodayInstructional(now: Calendar = Calendar.getInstance()): Boolean =
+        getCurrentAcademicContext(now).isInstructionalDay
+
+    fun isYmdInstructional(ymd: Int): Boolean {
+        val year = ymd / 10000
+        val month = ((ymd / 100) % 100) - 1
+        val day = ymd % 100
+        return isDateInstructional(year, month, day)
+    }
+
+    /**
+     * Returns the first YYYYMMDD on or after [fromYmd] (within [maxDaysAhead]) where
+     * regular lectures are instructional, or null if no instructional day falls in range.
+     */
+    fun nextInstructionalYmd(fromYmd: Int, maxDaysAhead: Int = 210): Int? {
+        var cursor = fromYmd
+        for (offset in 0..maxDaysAhead) {
+            if (isYmdInstructional(cursor)) return cursor
+            cursor = addDaysYmd(cursor, 1)
+        }
+        return null
+    }
+
     internal fun parseIsoToYmd(iso: String?): Int? {
         val parts = parseIsoDateParts(iso) ?: return null
         return parts.first * 10000 + (parts.second + 1) * 100 + parts.third

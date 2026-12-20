@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -194,6 +195,9 @@ internal fun NotificationSettingsView(
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
+                val academicContext = remember {
+                    com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+                }
                 if (!timingEnabled) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -206,6 +210,22 @@ internal fun NotificationSettingsView(
                             text = "Quiet Mode is active — turn on Class & Task Reminders above to adjust alert timing.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                } else if (academicContext.isLecturesPaused) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ext.warningBg,
+                        border = BorderStroke(1.dp, ext.warningBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
+                    ) {
+                        Text(
+                            text = "${academicContext.phase.displayName}: Lecture alarms auto-pause and resume when regular classes begin. Task & activity reminders remain active.",
+                            fontSize = 12.sp,
+                            color = ext.warningText,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }

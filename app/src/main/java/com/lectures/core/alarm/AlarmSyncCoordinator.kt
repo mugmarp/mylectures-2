@@ -14,7 +14,9 @@ data class AlarmResyncSummary(
     val enrolledClassCount: Int = 0,
     val taskCount: Int = 0,
     val customNoteCount: Int = 0,
-    val customEventCount: Int = 0
+    val customEventCount: Int = 0,
+    val classesPaused: Boolean = false,
+    val academicPhase: com.lectures.features.calendar.AcademicPhase = com.lectures.features.calendar.AcademicPhase.TEACHING
 )
 
 /**
@@ -60,9 +62,19 @@ object AlarmSyncCoordinator {
             val customEvents = repository.getCustomEventsSync()
             val assignments = repository.getAssignmentsSync()
 
+            val nowCal = java.util.Calendar.getInstance()
+            val todayYmd = nowCal.get(java.util.Calendar.YEAR) * 10000 +
+                (nowCal.get(java.util.Calendar.MONTH) + 1) * 100 +
+                nowCal.get(java.util.Calendar.DAY_OF_MONTH)
+            val academicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(nowCal)
+            val nextInstructionalYmd = com.lectures.features.calendar.AcademicCalendarEngine.nextInstructionalYmd(todayYmd)
+
             val scheduleDigest = buildString {
                 append(enabled).append('|')
                 append(dailyDigestEnabled).append('|')
+                append(academicContext.phase.name).append('|')
+                append(academicContext.isLecturesPaused).append('|')
+                append(nextInstructionalYmd ?: -1).append('|')
                 append(prog).append('|')
                 append(leadMinutes).append('|')
                 append(enrolledClasses.size).append(':')
@@ -84,7 +96,11 @@ object AlarmSyncCoordinator {
             val nowNano = System.nanoTime()
             if (!force && scheduleDigest == lastSignature && (nowNano - lastCompletedNano) in 0L..COALESCE_WINDOW_NS) {
                 Log.d(TAG, "Coalescing redundant alarm resync ($reason) within window")
-                return@withLock AlarmResyncSummary(notificationsEnabled = enabled)
+                return@withLock AlarmResyncSummary(
+                    notificationsEnabled = enabled,
+                    classesPaused = academicContext.isLecturesPaused,
+                    academicPhase = academicContext.phase
+                )
             }
 
             val appContext = context.applicationContext
@@ -109,7 +125,11 @@ object AlarmSyncCoordinator {
                 lastSignature = scheduleDigest
                 lastCompletedNano = System.nanoTime()
                 Log.d(TAG, "Quiet Mode active ($reason): cancelled all local alarms")
-                return@withLock AlarmResyncSummary(notificationsEnabled = false)
+                return@withLock AlarmResyncSummary(
+                    notificationsEnabled = false,
+                    classesPaused = academicContext.isLecturesPaused,
+                    academicPhase = academicContext.phase
+                )
             }
 
             // 1. Daily Morning Digest
@@ -207,14 +227,16 @@ object AlarmSyncCoordinator {
             lastCompletedNano = System.nanoTime()
             Log.d(
                 TAG,
-                "Alarm resync complete ($reason): classes=$enrolledCount, tasks=$taskCount, notes=${customNoteMap.size}, events=$eventCount"
+                "Alarm resync complete ($reason): phase=${academicContext.phase}, classesPaused=${academicContext.isLecturesPaused}, nextInst=$nextInstructionalYmd, classes=$enrolledCount, tasks=$taskCount, notes=${customNoteMap.size}, events=$eventCount"
             )
             AlarmResyncSummary(
                 notificationsEnabled = true,
                 enrolledClassCount = enrolledCount,
                 taskCount = taskCount,
                 customNoteCount = customNoteMap.size,
-                customEventCount = eventCount
+                customEventCount = eventCount,
+                classesPaused = academicContext.isLecturesPaused,
+                academicPhase = academicContext.phase
             )
         }
     }

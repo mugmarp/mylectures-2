@@ -20,6 +20,20 @@ class ClassAlarmReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS_CLASS_ALARM = "com.lectures.ACTION_DISMISS_CLASS_ALARM"
         const val ACTION_SNOOZE_CLASS_ALARM = "com.lectures.ACTION_SNOOZE_CLASS_ALARM"
         const val EXTRA_NOTIFICATION_ID = "EXTRA_NOTIFICATION_ID"
+
+        internal fun isClassOccurrencePaused(
+            minutesBefore: Int,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Boolean {
+            val classCal = java.util.Calendar.getInstance().apply {
+                timeInMillis = nowMillis + (minutesBefore.coerceAtLeast(0) * 60_000L)
+            }
+            return !com.lectures.features.calendar.AcademicCalendarEngine.isDateInstructional(
+                year = classCal.get(java.util.Calendar.YEAR),
+                month = classCal.get(java.util.Calendar.MONTH),
+                day = classCal.get(java.util.Calendar.DAY_OF_MONTH)
+            )
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -189,6 +203,34 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                         val resolvedLead = note?.alarmMinutes ?: minutesBefore
                         val resolvedIsAlarm = if (!isSnoozed && hasNoteAlarm) true else isAlarm
 
+                        if (!isSnoozed && isClassOccurrencePaused(resolvedLead)) {
+                            Log.d("ClassAlarmReceiver", "Academic calendar paused; suppressing lecture alert for $resolvedCode and advancing to next instructional date")
+                            if (isRecurring && !resolvedDay.isNullOrBlank()) {
+                                val entryToRearm = enrolledEntry ?: TimetableEntry(
+                                    natural_key = naturalKey,
+                                    program_group = savedProg,
+                                    day = resolvedDay,
+                                    time_slot = resolvedStart,
+                                    start_time = resolvedStart,
+                                    end_time = null,
+                                    course_code = resolvedCode,
+                                    course_title = resolvedTitle,
+                                    session_type = null,
+                                    lecturer = resolvedLecturer,
+                                    room = resolvedRoom
+                                )
+                                scheduler.scheduleClassAlarm(
+                                    entry = entryToRearm,
+                                    minutesBefore = resolvedLead,
+                                    isAlarm = resolvedIsAlarm,
+                                    minLeadMs = 60_000L
+                                )
+                            } else {
+                                scheduler.cancelClassAlarm(naturalKey)
+                            }
+                            return@withTimeout
+                        }
+
                         if (resolvedIsAlarm) {
                             NotificationHelper.showClassAlarmNotification(
                                 context = context,
@@ -246,6 +288,27 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                     receiverScope.cancel()
                     pendingResult?.finish()
                 }
+            }
+            return
+        }
+
+        if (!isTest && !isSnoozed && !isCustomEvent && isClassOccurrencePaused(minutesBefore)) {
+            Log.d("ClassAlarmReceiver", "Academic calendar paused; suppressing fallback lecture alert for $courseCode")
+            if (isRecurring && !naturalKey.isNullOrBlank() && !dayOfWeek.isNullOrBlank()) {
+                val syntheticEntry = TimetableEntry(
+                    natural_key = naturalKey,
+                    program_group = "",
+                    day = dayOfWeek,
+                    time_slot = startTime,
+                    start_time = startTime,
+                    end_time = null,
+                    course_code = courseCode,
+                    course_title = courseTitle,
+                    session_type = null,
+                    lecturer = lecturer,
+                    room = room
+                )
+                AlarmScheduler(context).scheduleClassAlarm(syntheticEntry, minutesBefore, isAlarm, minLeadMs = 60_000L)
             }
             return
         }

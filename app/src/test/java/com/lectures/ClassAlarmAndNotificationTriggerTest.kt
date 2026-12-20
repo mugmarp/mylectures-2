@@ -139,6 +139,7 @@ class ClassAlarmAndNotificationTriggerTest {
             putExtra("COURSE_TITLE", "Data Structures & Algorithms")
             putExtra("ROOM", "Hall 3")
             putExtra("START_TIME", "09:00")
+            putExtra("IS_TEST", true)
         }
 
         receiver.onReceive(context, broadcastIntent)

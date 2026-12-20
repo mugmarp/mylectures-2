@@ -58,23 +58,33 @@ class DailyReminderReceiver : BroadcastReceiver() {
                     val todayMonth = cal.get(Calendar.MONTH)
                     val todayDayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
 
+                    val academicContext = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+                        year = todayYear,
+                        month = todayMonth,
+                        day = todayDayOfMonth
+                    )
+                    val isPausedToday = academicContext.isLecturesPaused && !isTest
+
                     val programme = etagStore.getSavedProgramme()?.trim()
                         ?: repository.getInitialProgramme()?.trim()
                         ?: ""
 
-                    val allCohortClasses = if (programme.isNotEmpty()) {
-                        repository.getLocalScheduleSync(programme)
-                    } else {
+                    val todayClasses = if (isPausedToday) {
                         emptyList()
-                    }
-
-                    val todayClasses = (if (programme.isNotEmpty()) {
-                        allCohortClasses.filter { matchesDay(it.dayOfWeek, dayOfWeek) }
                     } else {
-                        repository.getScheduleForDaySync(dayOfWeek)
-                    }).sortedBy {
-                        val mins = TimeUtil.toMinutes(it.startTime)
-                        if (mins >= 0) mins else Int.MAX_VALUE
+                        val allCohortClasses = if (programme.isNotEmpty()) {
+                            repository.getLocalScheduleSync(programme)
+                        } else {
+                            emptyList()
+                        }
+                        (if (programme.isNotEmpty()) {
+                            allCohortClasses.filter { matchesDay(it.dayOfWeek, dayOfWeek) }
+                        } else {
+                            repository.getScheduleForDaySync(dayOfWeek)
+                        }).sortedBy {
+                            val mins = TimeUtil.toMinutes(it.startTime)
+                            if (mins >= 0) mins else Int.MAX_VALUE
+                        }
                     }
 
                     val todayCustomEvents = repository.getCustomEventsSync()
@@ -94,13 +104,18 @@ class DailyReminderReceiver : BroadcastReceiver() {
                                 dueCal.get(Calendar.DAY_OF_MONTH) == todayDayOfMonth
                         }
 
-                    NotificationHelper.showDailyDigestNotification(
-                        context = context,
-                        dayOfWeek = dayOfWeek,
-                        classes = todayClasses,
-                        customEvents = todayCustomEvents,
-                        dueTodayTasks = dueTodayTasks
-                    )
+                    if (isPausedToday && todayCustomEvents.isEmpty() && dueTodayTasks.isEmpty()) {
+                        Log.d(TAG, "Academic phase ${academicContext.phase} paused with no activities/tasks due today; skipping morning digest notification while keeping heartbeat active")
+                    } else {
+                        NotificationHelper.showDailyDigestNotification(
+                            context = context,
+                            dayOfWeek = dayOfWeek,
+                            classes = todayClasses,
+                            customEvents = todayCustomEvents,
+                            dueTodayTasks = dueTodayTasks,
+                            pausedPhase = if (isPausedToday) academicContext.phase else null
+                        )
+                    }
 
                     // Self-healing morning safety net via centralized coordinator
                     if (!isTest) {

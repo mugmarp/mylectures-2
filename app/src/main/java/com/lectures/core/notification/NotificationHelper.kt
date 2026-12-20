@@ -592,7 +592,8 @@ object NotificationHelper {
         dayOfWeek: String,
         classes: List<com.lectures.features.timetable.domain.TimetableEntry>,
         customEvents: List<com.lectures.features.timetable.domain.CustomEvent> = emptyList(),
-        dueTodayTasks: List<com.lectures.features.timetable.domain.Assignment> = emptyList()
+        dueTodayTasks: List<com.lectures.features.timetable.domain.Assignment> = emptyList(),
+        pausedPhase: com.lectures.features.calendar.AcademicPhase? = null
     ): Boolean {
         ensureNotificationChannels(context)
 
@@ -613,7 +614,11 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = "Today's Schedule • $dayOfWeek"
+        val title = if (pausedPhase != null) {
+            "${pausedPhase.badgeLabel} • $dayOfWeek"
+        } else {
+            "Today's Schedule • $dayOfWeek"
+        }
         val snippet: String
         val bigText: String
 
@@ -641,10 +646,19 @@ object NotificationHelper {
                 firstEvent != null -> "First: ${firstEvent.title} at ${firstEvent.startTime}"
                 else -> "Top deadline: ${dueTodayTasks.first().title}"
             }
-            snippet = "$summaryParts today. $firstLead"
+            snippet = if (pausedPhase != null) {
+                "Lectures paused · $summaryParts today. $firstLead"
+            } else {
+                "$summaryParts today. $firstLead"
+            }
 
             bigText = buildString {
-                append("Good morning! Overview for $dayOfWeek ($summaryParts):\n\n")
+                if (pausedPhase != null) {
+                    append("Good morning! Regular lectures are paused (${pausedPhase.displayName}).\n")
+                    append("Overview for $dayOfWeek ($summaryParts):\n\n")
+                } else {
+                    append("Good morning! Overview for $dayOfWeek ($summaryParts):\n\n")
+                }
                 if (classes.isNotEmpty()) {
                     append("Lectures & Labs:\n")
                     classes.forEachIndexed { index, entry ->

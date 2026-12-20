@@ -372,6 +372,8 @@ class SettingsViewModel(
                     classAlarmLeadMinutes = minutes,
                     successMessage = when {
                         !summary.notificationsEnabled -> "Default class reminder set to ${minutes}m before (Quiet Mode active — alerts paused)."
+                        summary.classesPaused && reArmedCount > 0 -> "Lecture reminders set to $minutes minutes before ($reArmedCount queued to resume after ${summary.academicPhase.badgeLabel.lowercase()})."
+                        summary.classesPaused -> "Lecture reminder set to $minutes minutes before (paused during ${summary.academicPhase.badgeLabel.lowercase()})."
                         reArmedCount > 0 -> "Lecture reminders updated to $minutes minutes before ($reArmedCount classes armed)."
                         else -> "Lecture reminder updated to $minutes minutes before."
                     }

@@ -81,6 +81,51 @@ class AlarmScheduler(private val context: Context) {
             return triggerCal.timeInMillis
         }
 
+        /**
+         * Computes the next future trigger timestamp for a recurring lecture alarm whose
+         * actual class occurrence date falls on an instructional day according to
+         * [com.lectures.features.calendar.AcademicCalendarEngine].
+         *
+         * Handles midnight-crossing leads (e.g. Monday 00:15 - 30m = Sunday 23:45) by
+         * validating the class date (`trigger + minutesBefore`), not the trigger day.
+         * Returns null when no instructional occurrence exists within [maxWeeksAhead].
+         */
+        fun calculateNextInstructionalTriggerMillis(
+            targetDow: Int,
+            hour: Int,
+            minute: Int,
+            minutesBefore: Int,
+            nowMillis: Long = System.currentTimeMillis(),
+            minLeadMs: Long = 0L,
+            maxWeeksAhead: Int = 30
+        ): Long? {
+            var candidateTrigger = calculateNextTriggerMillis(
+                targetDow = targetDow,
+                hour = hour,
+                minute = minute,
+                minutesBefore = minutesBefore,
+                nowMillis = nowMillis,
+                minLeadMs = minLeadMs
+            )
+            val triggerCal = Calendar.getInstance().apply { timeInMillis = candidateTrigger }
+            val classCal = Calendar.getInstance()
+            val leadOffsetMs = minutesBefore.coerceAtLeast(0) * 60_000L
+
+            for (weekOffset in 0..maxWeeksAhead) {
+                classCal.timeInMillis = triggerCal.timeInMillis + leadOffsetMs
+                if (com.lectures.features.calendar.AcademicCalendarEngine.isDateInstructional(
+                        year = classCal.get(Calendar.YEAR),
+                        month = classCal.get(Calendar.MONTH),
+                        day = classCal.get(Calendar.DAY_OF_MONTH)
+                    )
+                ) {
+                    return triggerCal.timeInMillis
+                }
+                triggerCal.add(Calendar.DAY_OF_YEAR, 7)
+            }
+            return null
+        }
+
         private fun thisWeekTriggerMillis(
             targetDow: Int,
             hour: Int,
@@ -221,7 +266,15 @@ class AlarmScheduler(private val context: Context) {
 
         if (preserveImminentExisting) {
             val todayTrigger = thisWeekTriggerMillis(targetDow, hour, minute, minutesBefore, nowMillis)
-            if (todayTrigger in (nowMillis - IMMINENT_GRACE_WINDOW_MS)..nowMillis) {
+            val classCal = Calendar.getInstance().apply {
+                timeInMillis = todayTrigger + (minutesBefore.coerceAtLeast(0) * 60_000L)
+            }
+            val isOccurrenceInstructional = com.lectures.features.calendar.AcademicCalendarEngine.isDateInstructional(
+                year = classCal.get(Calendar.YEAR),
+                month = classCal.get(Calendar.MONTH),
+                day = classCal.get(Calendar.DAY_OF_MONTH)
+            )
+            if (isOccurrenceInstructional && todayTrigger in (nowMillis - IMMINENT_GRACE_WINDOW_MS)..nowMillis) {
                 val existing = PendingIntent.getBroadcast(
                     context,
                     requestCode,
@@ -236,7 +289,7 @@ class AlarmScheduler(private val context: Context) {
             }
         }
 
-        val triggerMillis = calculateNextTriggerMillis(
+        val triggerMillis = calculateNextInstructionalTriggerMillis(
             targetDow = targetDow,
             hour = hour,
             minute = minute,
@@ -244,6 +297,11 @@ class AlarmScheduler(private val context: Context) {
             nowMillis = nowMillis,
             minLeadMs = minLeadMs
         )
+        if (triggerMillis == null) {
+            cancelClassAlarm(entry.naturalKey)
+            Log.d(TAG, "Paused class alarm for ${entry.courseCode}: no upcoming instructional day in configured calendar")
+            return false
+        }
         val intent = baseIntent.apply {
             putExtra("NATURAL_KEY", entry.naturalKey)
             putExtra("DAY_OF_WEEK", entry.dayOfWeek)

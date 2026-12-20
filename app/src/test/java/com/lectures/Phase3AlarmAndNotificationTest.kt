@@ -759,46 +759,68 @@ class Phase3AlarmAndNotificationTest {
         )
         assertEquals(7L * 24 * 60 * 60_000L + 45_000L, nextWeekAt0730 - tue072915)
 
-        // 2. Preserve an existing imminent alarm instead of shifting it +7d on foreground/digest resync
-        val classStartCal = Calendar.getInstance().apply {
-            add(Calendar.MINUTE, 30)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val dayName = java.text.SimpleDateFormat("EEEE", java.util.Locale.US).format(classStartCal.time)
-        val startTimeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(classStartCal.time)
-        val entry = TimetableEntry(
-            natural_key = "BCS I|CSC3501|$dayName|$startTimeStr|LT1",
-            program_group = "BCS I",
-            day = dayName,
-            time_slot = "$startTimeStr - 10:00",
-            start_time = startTimeStr,
-            end_time = "10:00",
-            course_code = "CSC3501",
-            course_title = "Real-Time Systems",
-            session_type = "Lecture",
-            lecturer = "Dr. Grace",
-            room = "LT1"
-        )
-
-        // Arm existing PendingIntent 1 minute ahead (29m lead) so today's 30m lead falls in [now-60s..now]
-        assertTrue(scheduler.scheduleClassAlarm(entry, minutesBefore = 29, isAlarm = false))
-        val initialTrigger = shadowAlarmManager.scheduledAlarms.single().triggerAtTime
-
-        // Morning digest / foreground resync with preserveImminentExisting=true keeps initialTrigger intact
-        assertTrue(
-            scheduler.scheduleClassAlarm(
-                entry = entry,
-                minutesBefore = 30,
-                isAlarm = false,
-                preserveImminentExisting = true
+        // 2. Preserve an existing imminent alarm during an active teaching window instead of shifting it +7d
+        val cal = Calendar.getInstance()
+        val year = cal.get(Calendar.YEAR)
+        val teachingJson = """
+            {
+              "academic_year": "$year/${year + 1}",
+              "semesters": [
+                {
+                  "number": 1,
+                  "label": "Semester 1",
+                  "start_date": "$year-01-01",
+                  "teaching_start_date": "$year-01-01",
+                  "end_date": "${year + 1}-12-31"
+                }
+              ],
+              "milestones": []
+            }
+        """.trimIndent()
+        com.lectures.features.calendar.AcademicCalendarEngine.loadFromJson(teachingJson)
+        try {
+            val classStartCal = Calendar.getInstance().apply {
+                add(Calendar.MINUTE, 30)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val dayName = java.text.SimpleDateFormat("EEEE", java.util.Locale.US).format(classStartCal.time)
+            val startTimeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(classStartCal.time)
+            val entry = TimetableEntry(
+                natural_key = "BCS I|CSC3501|$dayName|$startTimeStr|LT1",
+                program_group = "BCS I",
+                day = dayName,
+                time_slot = "$startTimeStr - 10:00",
+                start_time = startTimeStr,
+                end_time = "10:00",
+                course_code = "CSC3501",
+                course_title = "Real-Time Systems",
+                session_type = "Lecture",
+                lecturer = "Dr. Grace",
+                room = "LT1"
             )
-        )
-        assertEquals(
-            "Imminent pending alert must be preserved rather than jumped +7 days",
-            initialTrigger,
-            shadowAlarmManager.scheduledAlarms.single().triggerAtTime
-        )
+
+            // Arm existing PendingIntent 1 minute ahead (29m lead) so today's 30m lead falls in [now-60s..now]
+            assertTrue(scheduler.scheduleClassAlarm(entry, minutesBefore = 29, isAlarm = false))
+            val initialTrigger = shadowAlarmManager.scheduledAlarms.single().triggerAtTime
+
+            // Morning digest / foreground resync with preserveImminentExisting=true keeps initialTrigger intact
+            assertTrue(
+                scheduler.scheduleClassAlarm(
+                    entry = entry,
+                    minutesBefore = 30,
+                    isAlarm = false,
+                    preserveImminentExisting = true
+                )
+            )
+            assertEquals(
+                "Imminent pending alert must be preserved rather than jumped +7 days",
+                initialTrigger,
+                shadowAlarmManager.scheduledAlarms.single().triggerAtTime
+            )
+        } finally {
+            com.lectures.features.calendar.AcademicCalendarEngine.resetToDefaultsForTest()
+        }
     }
 
     @Test
