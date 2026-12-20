@@ -40,6 +40,7 @@ class SyncRepository(
 
     var onRemoteSettingsPulled: (suspend () -> Unit)? = null
     var onUserScheduleDataSynced: (suspend () -> Unit)? = null
+    var onRemoteCalendarPulled: (suspend (String) -> Unit)? = null
 
     /**
      * Starts observation of the central university timetable and version metadata.
@@ -62,7 +63,7 @@ class SyncRepository(
                 val toRemove = mutableListOf<String>()
 
                 changes.forEach { change ->
-                    if (change.document.id == "metadata") return@forEach
+                    if (change.document.id == "metadata" || change.document.id == "calendar") return@forEach
                     val entry = change.document.toTimetableEntry() ?: return@forEach
                     when (change.type) {
                         DocumentChange.Type.ADDED,
@@ -117,9 +118,23 @@ class SyncRepository(
                 }
             }
 
+        // 1c. Sync dynamic Academic Calendar (Read-Only)
+        val calendarListener = store.collection("timetable").document("calendar")
+            .addSnapshotListener { doc, error ->
+                if (error != null) {
+                    Log.w(TAG, "Academic calendar listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                val json = doc?.takeIf { it.exists() }?.let { extractCalendarJson(it) } ?: return@addSnapshotListener
+                scope.launch(Dispatchers.IO) {
+                    onRemoteCalendarPulled?.invoke(json)
+                }
+            }
+
         synchronized(listenerLock) {
             timetableListeners.add(entriesListener)
             timetableListeners.add(metadataListener)
+            timetableListeners.add(calendarListener)
         }
     }
 
@@ -159,6 +174,45 @@ class SyncRepository(
     }
 
     /**
+     * Actively fetches the published academic calendar JSON from Firestore `/timetable/calendar`.
+     * Supports either a raw JSON string field (`raw_json` / `calendar_json`) or structured fields.
+     */
+    suspend fun fetchRemoteAcademicCalendarJson(): String? {
+        val store = firestore ?: return null
+        return try {
+            val doc = store.collection("timetable").document("calendar").get().await()
+            if (doc != null && doc.exists()) extractCalendarJson(doc) else null
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.d(TAG, "fetchRemoteAcademicCalendarJson skipped: ${e.message}")
+            null
+        }
+    }
+
+    private fun extractCalendarJson(doc: com.google.firebase.firestore.DocumentSnapshot): String? {
+        val raw = doc.getString("raw_json") ?: doc.getString("calendar_json")
+        if (!raw.isNullOrBlank()) return raw
+        val data = doc.data ?: return null
+        if (data.isEmpty()) return null
+        return runCatching { mapToJsonValue(data)?.toString() }.getOrNull()
+    }
+
+    private fun mapToJsonValue(value: Any?): Any? = when (value) {
+        null -> org.json.JSONObject.NULL
+        is com.google.firebase.Timestamp -> value.toDate().time
+        is Map<*, *> -> org.json.JSONObject().apply {
+            value.forEach { (k, v) ->
+                if (k != null) put(k.toString(), mapToJsonValue(v))
+            }
+        }
+        is List<*> -> org.json.JSONArray().apply {
+            value.forEach { item -> put(mapToJsonValue(item)) }
+        }
+        is Number, is Boolean, is String -> value
+        else -> value.toString()
+    }
+
+    /**
      * Actively fetches all published timetable entries from Firestore and atomically replaces
      * the local Room cache when non-empty. Returns the synced entry count (0 if unavailable).
      */
@@ -168,7 +222,7 @@ class SyncRepository(
             val snap = store.collection("timetable").get().await()
             val entries = snap.documents
                 .asSequence()
-                .filter { it.id != "metadata" }
+                .filter { it.id != "metadata" && it.id != "calendar" }
                 .mapNotNull { it.toTimetableEntry() }
                 .toList()
             if (entries.isNotEmpty()) {

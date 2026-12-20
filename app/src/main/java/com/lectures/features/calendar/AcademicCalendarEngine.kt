@@ -2,6 +2,9 @@ package com.lectures.features.calendar
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
@@ -129,6 +132,8 @@ object AcademicCalendarEngine {
 
     private const val TAG = "AcademicCalendarEngine"
     const val ASSET_FILE_NAME = "academic_calendar.json"
+    private const val PREFS_CALENDAR = "mustime_academic_calendar"
+    private const val KEY_CACHED_CALENDAR_JSON = "cached_calendar_json"
 
     private val DEFAULT_SEMESTERS = listOf(
         SemesterPeriod(
@@ -282,6 +287,9 @@ object AcademicCalendarEngine {
     @Volatile
     private var activeConfig: AcademicCalendarConfig = DEFAULT_CONFIG
 
+    private val _configVersion = MutableStateFlow(0)
+    val configVersion: StateFlow<Int> = _configVersion.asStateFlow()
+
     fun getActiveConfig(): AcademicCalendarConfig = activeConfig
 
     fun getMilestonesForAcademicYear(): List<AcademicMilestone> = activeConfig.milestones
@@ -296,10 +304,126 @@ object AcademicCalendarEngine {
         }
     }
 
+    /**
+     * Loads a previously synced remote academic calendar from SharedPreferences if it is
+     * valid and at least as fresh as the currently active (bundled asset) config.
+     * Newer bundled assets inside an APK update automatically supersede older caches.
+     */
+    fun loadCachedOverride(context: Context): Boolean {
+        return try {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_CALENDAR, Context.MODE_PRIVATE)
+            val cachedJson = prefs.getString(KEY_CACHED_CALENDAR_JSON, null)?.takeIf { it.isNotBlank() }
+                ?: return false
+            val parsed = parseConfigJson(cachedJson) ?: return false
+            if (parsed.lastUpdated > 0L && parsed.lastUpdated >= activeConfig.lastUpdated) {
+                activeConfig = parsed
+                _configVersion.value += 1
+                Log.d(TAG, "Applied cached academic calendar (${parsed.academicYear}, updated=${parsed.lastUpdated})")
+                true
+            } else {
+                Log.d(TAG, "Ignoring older cached academic calendar (cached=${parsed.lastUpdated} < active=${activeConfig.lastUpdated})")
+                false
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load cached academic calendar: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Validates a remotely fetched calendar JSON and applies + caches it strictly when
+     * it parses cleanly and carries a newer `last_updated` timestamp than the active config.
+     * Returns true only when the active calendar was updated.
+     */
+    fun applyRemoteJsonIfNewer(context: Context, json: String): Boolean {
+        val parsed = try {
+            parseConfigJson(json)
+        } catch (e: Exception) {
+            Log.w(TAG, "Rejected malformed remote academic calendar JSON: ${e.message}")
+            return false
+        } ?: return false
+
+        val current = activeConfig
+        val isNewer = parsed.lastUpdated > 0L && parsed.lastUpdated > current.lastUpdated
+        if (!isNewer) {
+            Log.d(TAG, "Remote academic calendar is not newer (remote=${parsed.lastUpdated}, active=${current.lastUpdated})")
+            return false
+        }
+
+        // Preserve a previously published FINAL exam schedule if remote omits/downgrades it within the same semester
+        val currentByNum = current.semesters.associateBy { it.number }
+        var preservedAnyFinal = false
+        val guardedSemesters = parsed.semesters.map { remoteSem ->
+            val localSem = currentByNum[remoteSem.number]
+            if (localSem != null &&
+                parsed.academicYear == current.academicYear &&
+                localSem.examStatus == ExamScheduleStatus.FINAL &&
+                remoteSem.examStatus != ExamScheduleStatus.FINAL
+            ) {
+                preservedAnyFinal = true
+                remoteSem.copy(
+                    examStartYmd = localSem.examStartYmd ?: remoteSem.examStartYmd,
+                    examEndYmd = localSem.examEndYmd ?: remoteSem.examEndYmd,
+                    examStatus = ExamScheduleStatus.FINAL,
+                    examVersionLabel = localSem.examVersionLabel.ifBlank { remoteSem.examVersionLabel }
+                )
+            } else {
+                remoteSem
+            }
+        }
+
+        val jsonToPersist = if (preservedAnyFinal) {
+            runCatching {
+                val root = JSONObject(json)
+                val arr = root.optJSONArray("semesters")
+                val guardedByNum = guardedSemesters.associateBy { it.number }
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val num = obj.optInt("number", i + 1)
+                        val g = guardedByNum[num] ?: continue
+                        obj.put("exam_status", g.examStatus.name)
+                        if (g.examStartYmd != null) obj.put("exam_start_date", ymdToIso(g.examStartYmd))
+                        if (g.examEndYmd != null) obj.put("exam_end_date", ymdToIso(g.examEndYmd))
+                        if (g.examVersionLabel.isNotBlank()) obj.put("exam_version_label", g.examVersionLabel)
+                    }
+                }
+                root.toString()
+            }.getOrDefault(json)
+        } else {
+            json
+        }
+
+        val finalConfig = parsed.copy(semesters = guardedSemesters)
+        activeConfig = finalConfig
+        _configVersion.value += 1
+        context.applicationContext.getSharedPreferences(PREFS_CALENDAR, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CACHED_CALENDAR_JSON, jsonToPersist)
+            .apply()
+        Log.i(TAG, "Updated academic calendar to ${finalConfig.academicYear} (updated=${finalConfig.lastUpdated}, memo=${finalConfig.memoRef})")
+        return true
+    }
+
+    private fun ymdToIso(ymd: Int): String {
+        val year = ymd / 10000
+        val month = (ymd / 100) % 100
+        val day = ymd % 100
+        return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+    }
+
+    fun clearCachedOverride(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS_CALENDAR, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_CACHED_CALENDAR_JSON)
+            .apply()
+    }
+
     fun loadFromJson(json: String): Boolean {
         return try {
             val parsed = parseConfigJson(json) ?: return false
             activeConfig = parsed
+            _configVersion.value += 1
             true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to parse academic_calendar.json: ${e.message}")
@@ -309,6 +433,7 @@ object AcademicCalendarEngine {
 
     internal fun resetToDefaultsForTest() {
         activeConfig = DEFAULT_CONFIG
+        _configVersion.value += 1
     }
 
     fun parseConfigJson(json: String): AcademicCalendarConfig? {

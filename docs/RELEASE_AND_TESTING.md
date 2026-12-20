@@ -66,11 +66,12 @@ Supported `version.json` fields (top-level or nested under `"app_update"`):
 ```
 *(Snake-case aliases `latest_version_name`, `latest_version_code`, `release_notes`, `download_url`, `file_size_bytes`, and `isMandatory` are also accepted by `parseUpdateJson`.)*
 
-### B. Timetable Metadata & Schedule Endpoints (`TimetableSyncWorker.kt`)
-* **Metadata URL (`PREF_REMOTE_METADATA_URL`)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/timetable_metadata.json`
-* **Schedule Export URL (`PREF_REMOTE_TIMETABLE_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/timetable_export.json`
-* **Worker Behavior**: Runs every **12 hours** (`TimetableApplication.schedulePeriodicTimetableSync()`), accepts `https://` URLs (plus `http://127.0.0.1|localhost|::1` for local tests), falls back to Firestore `/timetable/metadata` and `/timetable`, validates downloaded entries before overwriting Room, re-arms alarms, and throttles non-mandatory app update notifications to 36 hours.
-* **Repository Note**: Bundled copies of `timetable_metadata.json` and `timetable_export.json` live in `app/src/main/assets/` inside the repository; publishing live HTTP updates requires hosting `version.json`, `timetable_metadata.json`, and `timetable_export.json` at the repo root on `main`.
+### B. Timetable Metadata, Schedule & Academic Calendar Endpoints (`TimetableSyncWorker.kt`)
+* **Metadata URL (`PREF_REMOTE_METADATA_URL`)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_metadata.json`
+* **Schedule Export URL (`PREF_REMOTE_TIMETABLE_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_export.json`
+* **Academic Calendar URL (`PREF_REMOTE_CALENDAR_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/academic_calendar.json`
+* **Worker Behavior**: Runs every **12 hours** (`TimetableApplication.schedulePeriodicTimetableSync()`), accepts `https://` URLs (plus `http://127.0.0.1|localhost|::1` for local tests), syncs `academic_calendar.json` independently (with Firestore `/timetable/calendar` fallback and `FINAL` exam downgrade protection), falls back to Firestore `/timetable/metadata` and `/timetable`, validates downloaded entries before overwriting Room, re-arms alarms, and throttles non-mandatory app update notifications to 36 hours.
+* **Repository Note**: The remote defaults read directly from `app/src/main/assets/` on `main`, so publishing updates to `timetable_metadata.json`, `timetable_export.json`, or `academic_calendar.json` immediately serves both new APK builds and live HTTP sync. Publishing app update notices still requires hosting `version.json` at the repo root on `main`.
 
 ---
 

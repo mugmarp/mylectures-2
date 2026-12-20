@@ -63,8 +63,9 @@ class TimetableApplication : Application() {
                 )
         } catch (_: Exception) { }
 
-        // Load authoritative academic calendar dates (MUST memo & exam bounds)
+        // Load authoritative academic calendar dates (bundled asset first, then newer cached remote override)
         com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this)
+        com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this)
 
         // Initialize Android NotificationChannels for academic task reminders and class alarms
         com.lectures.core.notification.NotificationHelper.createNotificationChannels(this)
@@ -136,6 +137,17 @@ class TimetableApplication : Application() {
                     force = true,
                     preserveImminentExisting = true,
                     reason = "remote_user_data"
+                )
+            }
+        }
+
+        syncRepository.onRemoteCalendarPulled = { rawJson ->
+            val updated = com.lectures.features.calendar.AcademicCalendarEngine.applyRemoteJsonIfNewer(this, rawJson)
+            if (updated && repository.checkIsOnboardingCompleted()) {
+                resyncLocalAlarmsFromSettings(
+                    force = true,
+                    preserveImminentExisting = true,
+                    reason = "remote_academic_calendar"
                 )
             }
         }

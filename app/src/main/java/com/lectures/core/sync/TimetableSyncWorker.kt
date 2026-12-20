@@ -33,8 +33,10 @@ class TimetableSyncWorker(
         const val WORK_NAME = "PeriodicTimetableSyncWork"
         const val PREF_REMOTE_METADATA_URL = "remote_timetable_metadata_url"
         const val PREF_REMOTE_TIMETABLE_URL = "remote_timetable_export_url"
-        const val DEFAULT_METADATA_URL = "https://raw.githubusercontent.com/mugmarp/mylectures-2/main/timetable_metadata.json"
-        const val DEFAULT_TIMETABLE_EXPORT_URL = "https://raw.githubusercontent.com/mugmarp/mylectures-2/main/timetable_export.json"
+        const val PREF_REMOTE_CALENDAR_URL = "remote_academic_calendar_url"
+        const val DEFAULT_METADATA_URL = "https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_metadata.json"
+        const val DEFAULT_TIMETABLE_EXPORT_URL = "https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_export.json"
+        const val DEFAULT_CALENDAR_URL = "https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/academic_calendar.json"
 
         private val httpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -58,6 +60,12 @@ class TimetableSyncWorker(
             try {
                 val localMeta: TimetableMetadata? = db.timetableDao().getTimetableMetadataSync()
                 Log.d(TAG, "Current local timetable metadata: ${localMeta?.versionLabel} (updated: ${localMeta?.lastUpdated})")
+
+                // 0. Sync academic calendar independently (HTTP asset first, then Firestore /timetable/calendar)
+                val calendarSyncResult = syncAcademicCalendar(appContext, app)
+                val calendarUpdated = calendarSyncResult == CalendarSyncResult.UPDATED
+                val calendarReachable = calendarSyncResult != CalendarSyncResult.UNAVAILABLE
+                var didForceResync = false
 
                 // 1. Try remote HTTP metadata check first, then fallback to Firestore metadata
                 var remoteMeta: TimetableMetadata? = fetchFromHttp(appContext)
@@ -107,6 +115,7 @@ class TimetableSyncWorker(
                                 preserveImminentExisting = true,
                                 reason = "timetable_sync_worker"
                             )
+                            didForceResync = true
 
                             if (app.etagStore.isNotificationsEnabled()) {
                                 NotificationHelper.showTimetableUpdatedNotification(
@@ -127,10 +136,11 @@ class TimetableSyncWorker(
                             com.lectures.core.alarm.AlarmSyncCoordinator.resyncAll(
                                 context = appContext,
                                 repository = app.repository,
-                                force = false,
+                                force = calendarUpdated,
                                 preserveImminentExisting = true,
-                                reason = "periodic_worker_heal"
+                                reason = if (calendarUpdated) "academic_calendar_synced" else "periodic_worker_heal"
                             )
+                            if (calendarUpdated) didForceResync = true
                         }
                     }
                 } else {
@@ -139,11 +149,23 @@ class TimetableSyncWorker(
                         com.lectures.core.alarm.AlarmSyncCoordinator.resyncAll(
                             context = appContext,
                             repository = app.repository,
-                            force = false,
+                            force = calendarUpdated,
                             preserveImminentExisting = true,
-                            reason = "periodic_worker_offline_heal"
+                            reason = if (calendarUpdated) "academic_calendar_synced" else "periodic_worker_offline_heal"
                         )
+                        if (calendarUpdated) didForceResync = true
                     }
+                }
+
+                // If entries synced AND calendar updated before we ran the forced resync, didForceResync is already true
+                if (calendarUpdated && !didForceResync && app.repository.checkIsOnboardingCompleted()) {
+                    com.lectures.core.alarm.AlarmSyncCoordinator.resyncAll(
+                        context = appContext,
+                        repository = app.repository,
+                        force = true,
+                        preserveImminentExisting = true,
+                        reason = "academic_calendar_synced"
+                    )
                 }
 
                 // 4. Also check for new App Releases (browser release page check)
@@ -179,7 +201,7 @@ class TimetableSyncWorker(
                     }
                 }
 
-                if (remoteMeta == null) {
+                if (remoteMeta == null && !calendarReachable) {
                     if (runAttemptCount < 2) Result.retry() else Result.failure()
                 } else {
                     Result.success()
@@ -254,11 +276,67 @@ class TimetableSyncWorker(
             }
         }
 
+        private enum class CalendarSyncResult {
+            UNAVAILABLE,
+            UP_TO_DATE,
+            UPDATED
+        }
+
+        private suspend fun syncAcademicCalendar(appContext: Context, app: TimetableApplication): CalendarSyncResult {
+            var rawJson = fetchCalendarFromHttp(appContext)
+            if (rawJson == null) {
+                rawJson = app.syncRepository.fetchRemoteAcademicCalendarJson()
+            }
+            if (rawJson.isNullOrBlank()) {
+                return CalendarSyncResult.UNAVAILABLE
+            }
+            val updated = com.lectures.features.calendar.AcademicCalendarEngine.applyRemoteJsonIfNewer(appContext, rawJson)
+            return if (updated) CalendarSyncResult.UPDATED else CalendarSyncResult.UP_TO_DATE
+        }
+
+        private fun fetchCalendarFromHttp(appContext: Context): String? {
+            val prefs = appContext.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
+            val metadataUrl = prefs.getString(PREF_REMOTE_METADATA_URL, DEFAULT_METADATA_URL) ?: DEFAULT_METADATA_URL
+            val calendarUrl = prefs.getString(PREF_REMOTE_CALENDAR_URL, null)
+                ?.takeIf { it.isNotBlank() }
+                ?: deriveCalendarUrl(metadataUrl)
+            if (!isAllowedSyncUrl(calendarUrl)) {
+                return null
+            }
+
+            return try {
+                val request = Request.Builder()
+                    .url(calendarUrl)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "Lectures-Android-SyncWorker")
+                    .build()
+
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        Log.d(TAG, "Remote academic calendar fetch returned code ${response.code}")
+                        return null
+                    }
+                    response.body?.string()?.takeIf { it.isNotBlank() }
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "fetchCalendarFromHttp skipped or network unavailable: ${e.message}")
+                null
+            }
+        }
+
         internal fun deriveExportUrl(metadataUrl: String): String {
             return if (metadataUrl.endsWith("timetable_metadata.json")) {
                 metadataUrl.removeSuffix("timetable_metadata.json") + "timetable_export.json"
             } else {
                 DEFAULT_TIMETABLE_EXPORT_URL
+            }
+        }
+
+        internal fun deriveCalendarUrl(metadataUrl: String): String {
+            return if (metadataUrl.endsWith("timetable_metadata.json")) {
+                metadataUrl.removeSuffix("timetable_metadata.json") + "academic_calendar.json"
+            } else {
+                DEFAULT_CALENDAR_URL
             }
         }
 
