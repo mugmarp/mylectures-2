@@ -14,68 +14,26 @@ object TimeUtil {
     val DAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
     /**
-     * MUST 2026/2027 Academic Year Semester I commenced around late August / early September.
-     * Calculates current active semester week (e.g. "Week 6 • Semester 1").
+     * Returns the current semester/week or academic phase label
+     * (e.g. "Week 6 • Sem 1", "Exams • Sem 1", or "Academic Recess"),
+     * sourced directly from [com.lectures.features.calendar.AcademicCalendarEngine].
      */
     fun currentSemesterWeekLabel(): String = semesterWeekLabelFor(Calendar.getInstance())
 
     fun semesterWeekLabelFor(now: Calendar): String {
-        val month = now.get(Calendar.MONTH)
-        val dayOfMonth = now.get(Calendar.DAY_OF_MONTH)
-        if ((month == Calendar.AUGUST && dayOfMonth < 24) || month == Calendar.JUNE || month == Calendar.JULY) {
-            return "Academic Recess"
-        }
-
-        val weekLabel = academicWeekFor(now)
-        if (weekLabel == "Recess") return "Academic Recess"
-        val semesterNumber = if (month >= Calendar.AUGUST || month <= Calendar.JANUARY) 1 else 2
-        return "$weekLabel • Sem $semesterNumber"
+        val context = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(now)
+        return context.shortHeaderLabel
     }
 
     /**
-     * Returns strictly the week identifier (e.g. "Week 7", "Recess / Exams", or "Recess")
+     * Returns strictly the compact week/phase identifier (e.g. "Week 7", "Exams", or "Recess")
      * without repeating the semester number.
      */
     fun currentAcademicWeek(): String = academicWeekFor(Calendar.getInstance())
 
     fun academicWeekFor(now: Calendar): String {
-        val year = now.get(Calendar.YEAR)
-        val month = now.get(Calendar.MONTH)
-        val dayOfMonth = now.get(Calendar.DAY_OF_MONTH)
-
-        if ((month == Calendar.AUGUST && dayOfMonth < 24) || month == Calendar.JUNE || month == Calendar.JULY) {
-            return "Recess"
-        }
-
-        val semStart = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (month >= Calendar.AUGUST) {
-                set(Calendar.YEAR, year)
-                set(Calendar.MONTH, Calendar.AUGUST)
-                set(Calendar.DAY_OF_MONTH, 24)
-            } else if (month <= Calendar.JANUARY) {
-                set(Calendar.YEAR, year - 1)
-                set(Calendar.MONTH, Calendar.AUGUST)
-                set(Calendar.DAY_OF_MONTH, 24)
-            } else {
-                set(Calendar.YEAR, year)
-                set(Calendar.MONTH, Calendar.FEBRUARY)
-                set(Calendar.DAY_OF_MONTH, 1)
-            }
-        }
-
-        val diffMillis = now.timeInMillis - semStart.timeInMillis
-        val diffDays = (diffMillis / (1000L * 60L * 60L * 24L)).toInt()
-        val weekNum = (diffDays / 7) + 1
-
-        return when {
-            weekNum <= 0 -> "Recess"
-            weekNum in 1..17 -> "Week $weekNum"
-            else -> "Recess / Exams"
-        }
+        val context = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(now)
+        return context.compactWeekLabel
     }
 
     fun todayName(): String {

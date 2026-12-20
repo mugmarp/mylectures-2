@@ -231,8 +231,13 @@ fun TimetableScreen(
         }
     }
 
-    val globalNextUp = remember(entries, todayName, clockPulse) {
-        findActualNextUp(entries, todayName)
+    val academicContext = remember(todayName, clockPulse) {
+        com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+    }
+    val lecturesPaused = academicContext.isLecturesPaused
+
+    val globalNextUp = remember(entries, todayName, clockPulse, lecturesPaused) {
+        if (lecturesPaused) null else findActualNextUp(entries, todayName)
     }
 
     val dayEntries = remember(entries, selectedDay, selectedFilter) {
@@ -267,17 +272,21 @@ fun TimetableScreen(
     val selectedDayInfo = dayInfoList.firstOrNull { it.first.equals(selectedDay, ignoreCase = true) }
     val formattedSelectedDate = selectedDayInfo?.third ?: selectedDay
 
-    val todayEntries = remember(entries, todayName) {
-        entries.filter { it.dayOfWeek.equals(todayName, ignoreCase = true) }
-            .sortedBy { TimeUtil.toMinutes(it.startTime) }
+    val todayEntries = remember(entries, todayName, lecturesPaused) {
+        if (lecturesPaused) {
+            emptyList()
+        } else {
+            entries.filter { it.dayOfWeek.equals(todayName, ignoreCase = true) }
+                .sortedBy { TimeUtil.toMinutes(it.startTime) }
+        }
     }
     val todayDateFormatted = remember(dayInfoList, todayName) {
         dayInfoList.firstOrNull { it.first.equals(todayName, ignoreCase = true) }?.third
             ?: SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
     }
 
-    val allTodayClassesCompleted = remember(todayEntries, clockPulse) {
-        if (todayEntries.isEmpty()) {
+    val allTodayClassesCompleted = remember(todayEntries, clockPulse, lecturesPaused) {
+        if (lecturesPaused || todayEntries.isEmpty()) {
             false
         } else {
             val now = Calendar.getInstance()
@@ -603,7 +612,15 @@ fun TimetableScreen(
                     }
                 }
 
-                if (currentNextUp != null) {
+                if (lecturesPaused && programme.isNotBlank()) {
+                    item(key = "academic_phase_hero_card") {
+                        com.lectures.ui.components.AcademicPhaseCountdownCard(
+                            academicContext = academicContext,
+                            onViewCalendar = onNavigateToCalendar,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+                        )
+                    }
+                } else if (currentNextUp != null) {
                     item(key = "today_hero_card") {
                         val entry = currentNextUp.entry
                         val note = notes[entry.naturalKey]
@@ -681,8 +698,17 @@ fun TimetableScreen(
                         else -> selectedFilter
                     }
                     ScheduleHeaderSection(
-                        title = if (isViewingToday) "Day Timeline" else "$selectedDay's Schedule",
-                        dateText = if (isViewingToday) "" else formattedSelectedDate,
+                        title = when {
+                            lecturesPaused && isViewingToday -> "Reference Schedule"
+                            lecturesPaused -> "$selectedDay (Paused)"
+                            isViewingToday -> "Day Timeline"
+                            else -> "$selectedDay's Schedule"
+                        },
+                        dateText = when {
+                            lecturesPaused -> "Standard timetable kept for notes & reference"
+                            isViewingToday -> ""
+                            else -> formattedSelectedDate
+                        },
                         activeFilter = filterLabel,
                         onFilterClicked = {
                             selectedFilter = when (selectedFilter) {

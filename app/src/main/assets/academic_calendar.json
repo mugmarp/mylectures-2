@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "academic_year": "2026/2027",
+  "memo_ref": "MUST 5/13",
+  "source": "MUST Academic Registrar & timetable.must.ac.ug",
+  "last_updated": 1765411200000,
+  "semesters": [
+    {
+      "number": 1,
+      "label": "Semester 1",
+      "start_date": "2026-08-24",
+      "teaching_start_date": "2026-08-31",
+      "end_date": "2026-12-12",
+      "exam_start_date": "2026-11-27",
+      "exam_end_date": "2026-12-12",
+      "exam_status": "FINAL",
+      "exam_version_label": "2026/2027 End of Semester I Final Examinations Timetable"
+    },
+    {
+      "number": 2,
+      "label": "Semester 2",
+      "start_date": "2027-01-23",
+      "teaching_start_date": "2027-01-23",
+      "end_date": "2027-05-28",
+      "exam_start_date": "2027-05-17",
+      "exam_end_date": "2027-05-28",
+      "exam_status": "NOT_PUBLISHED",
+      "exam_version_label": "Semester 2 Examinations (Pending)"
+    }
+  ],
+  "milestones": [
+    {
+      "id": "sem1_orient",
+      "title": "Orientation & Registration",
+      "description": "Freshers orientation, student registration & course enrollment verification.",
+      "date_display": "Aug 24 – Aug 30, 2026",
+      "start_date": "2026-08-24",
+      "end_date": "2026-08-30",
+      "phase": "ORIENTATION",
+      "is_holiday": false
+    },
+    {
+      "id": "sem1_commence",
+      "title": "Semester 1 Lectures Commence",
+      "description": "Official commencement of teaching and lab sessions across all departments.",
+      "date_display": "Aug 31, 2026",
+      "start_date": "2026-08-31",
+      "end_date": "2026-08-31",
+      "phase": "TEACHING",
+      "is_holiday": false
+    },
+    {
+      "id": "sem1_add_drop",
+      "title": "Course Add / Drop Deadline",
+      "description": "Final day for students to adjust elective course modules with departmental approval.",
+      "date_display": "Sep 18, 2026",
+      "start_date": "2026-09-18",
+      "end_date": "2026-09-18",
+      "phase": "TEACHING",
+      "is_holiday": false
+    },
+    {
+      "id": "independence_day",
+      "title": "Independence Day (Public Holiday)",
+      "description": "National Public Holiday. University lectures and administrative offices closed.",
+      "date_display": "Oct 9, 2026",
+      "start_date": "2026-10-09",
+      "end_date": "2026-10-09",
+      "phase": "RECESS",
+      "is_holiday": true
+    },
+    {
+      "id": "sem1_midsem",
+      "title": "Mid-Semester Continuous Assessment",
+      "description": "Mid-term tests, practical assessments & project progress presentations (Week 8).",
+      "date_display": "Oct 19 – Oct 23, 2026",
+      "start_date": "2026-10-19",
+      "end_date": "2026-10-23",
+      "phase": "MID_SEM_TESTS",
+      "is_holiday": false
+    },
+    {
+      "id": "sem1_exams",
+      "title": "Semester 1 Final Examinations",
+      "description": "End of Semester 1 university examinations period (per published Final Timetable).",
+      "date_display": "Nov 27 – Dec 12, 2026",
+      "start_date": "2026-11-27",
+      "end_date": "2026-12-12",
+      "phase": "EXAMINATIONS",
+      "is_holiday": false
+    },
+    {
+      "id": "sem1_recess",
+      "title": "Semester 1 Break & Holidays",
+      "description": "End of First Semester (Ref: MUST 5/13). Semester II begins Saturday, 23rd January 2027.",
+      "date_display": "Dec 13, 2026 – Jan 22, 2027",
+      "start_date": "2026-12-13",
+      "end_date": "2027-01-22",
+      "phase": "RECESS",
+      "is_holiday": true
+    },
+    {
+      "id": "sem2_commence",
+      "title": "Semester 2 Begins",
+      "description": "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13).",
+      "date_display": "Jan 23, 2027",
+      "start_date": "2027-01-23",
+      "end_date": "2027-01-23",
+      "phase": "TEACHING",
+      "is_holiday": false
+    },
+    {
+      "id": "sem2_midsem",
+      "title": "Semester 2 Mid-Semester Tests",
+      "description": "Continuous assessment tests and coursework submission checkpoint (tentative).",
+      "date_display": "Mar 15 – Mar 19, 2027",
+      "start_date": "2027-03-15",
+      "end_date": "2027-03-19",
+      "phase": "MID_SEM_TESTS",
+      "is_holiday": false
+    },
+    {
+      "id": "easter_break",
+      "title": "Easter Recess (Public Holiday)",
+      "description": "Good Friday & Easter Monday university break.",
+      "date_display": "Mar 26 – Mar 29, 2027",
+      "start_date": "2027-03-26",
+      "end_date": "2027-03-29",
+      "phase": "RECESS",
+      "is_holiday": true
+    },
+    {
+      "id": "sem2_revision",
+      "title": "Semester 2 Revision Week",
+      "description": "Reading week and examination preparation (tentative, pending official calendar).",
+      "date_display": "May 10 – May 14, 2027",
+      "start_date": "2027-05-10",
+      "end_date": "2027-05-14",
+      "phase": "REVISION",
+      "is_holiday": false
+    },
+    {
+      "id": "sem2_exams",
+      "title": "Semester 2 Final Examinations",
+      "description": "End of academic year examinations (tentative until Final Exam Timetable is published).",
+      "date_display": "May 17 – May 28, 2027",
+      "start_date": "2027-05-17",
+      "end_date": "2027-05-28",
+      "phase": "EXAMINATIONS",
+      "is_holiday": false
+    }
+  ]
+}

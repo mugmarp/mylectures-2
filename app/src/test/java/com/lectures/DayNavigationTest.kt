@@ -100,9 +100,10 @@ class DayNavigationTest {
         assertEquals(2027, state.currentYear)
         assertEquals(java.util.Calendar.JANUARY, state.currentMonth)
         assertEquals(18, state.selectedDay)
-        assertEquals(2, state.academicContext.semesterNumber)
+        // Per MUST 5/13 memo, Semester 2 begins Saturday Jan 23, 2027 — Jan 18 is still recess
+        assertEquals(com.lectures.features.calendar.AcademicPhase.RECESS, state.academicContext.phase)
         assertEquals("Monday", state.selectedDayOfWeek)
-        assertTrue(state.academicContext.isInstructionalDay)
+        assertTrue(!state.academicContext.isInstructionalDay)
     }
 
     @Test
@@ -117,6 +118,32 @@ class DayNavigationTest {
         assertEquals(com.lectures.features.calendar.AcademicPhase.MID_SEM_TESTS, midsemContext.phase)
         assertNotNull(midsemContext.primaryMilestone)
         assertEquals("sem1_midsem", midsemContext.primaryMilestone?.id)
+
+        // Check Final Exams date (per live index_end_of_semseter.html): Dec 3, 2026
+        val examContext = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+            2026, java.util.Calendar.DECEMBER, 3
+        )
+        assertEquals(com.lectures.features.calendar.AcademicPhase.EXAMINATIONS, examContext.phase)
+        assertTrue(examContext.isLecturesPaused)
+        assertEquals("Exams • Sem 1", examContext.shortHeaderLabel)
+        assertEquals(9, examContext.countdown?.daysRemaining)
+
+        // Check Dec 20, 2026 (observed bug date): must be Recess with 34 days to Jan 23, 2027
+        val dec20Context = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+            2026, java.util.Calendar.DECEMBER, 20
+        )
+        assertEquals(com.lectures.features.calendar.AcademicPhase.RECESS, dec20Context.phase)
+        assertTrue(!dec20Context.isInstructionalDay)
+        assertEquals("Academic Recess", dec20Context.shortHeaderLabel)
+        assertEquals(34, dec20Context.countdown?.daysRemaining)
+
+        // Check Semester 2 start date (per memo MUST 5/13): Jan 23, 2027
+        val sem2Context = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(
+            2027, java.util.Calendar.JANUARY, 23
+        )
+        assertEquals(2, sem2Context.semesterNumber)
+        assertEquals(com.lectures.features.calendar.AcademicPhase.TEACHING, sem2Context.phase)
+        assertTrue(sem2Context.isInstructionalDay)
 
         // Check Christmas / Recess date: Dec 28, 2026
         val recessContext = com.lectures.features.calendar.AcademicCalendarEngine.getAcademicContextForDate(

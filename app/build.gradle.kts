@@ -36,7 +36,7 @@ android {
       if (uploadKey.exists()) {
         storeFile = uploadKey
         storePassword = System.getenv("STORE_PASSWORD")
-        keyAlias = "upload"
+        keyAlias = System.getenv("RELEASE_KEY_ALIAS")
         keyPassword = System.getenv("KEY_PASSWORD")
       } else {
         // Fallback to debug keystore for local & CI headless release assembly

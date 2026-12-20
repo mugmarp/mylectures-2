@@ -3,8 +3,32 @@ name: Android CI — Lectures
 on:
   push:
     branches: [ main, test ]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.env.example'
+      - 'signing.properties.example'
+      - 'metadata.json'
+      - 'public/**'
+      - '.vscode/**'
+      - '.idea/**'
+      - '**/*.iml'
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.env.example'
+      - 'signing.properties.example'
+      - 'metadata.json'
+      - 'public/**'
+      - '.vscode/**'
+      - '.idea/**'
+      - '**/*.iml'
   workflow_dispatch:
 
 concurrency:
@@ -88,18 +112,23 @@ jobs:
       # missingGoogleServicesStrategy = WARN and missing.passthrough=true are set).
       - name: Provision google-services.json from GitHub Secret
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
+          set -euo pipefail
           if [ -f app/google-services.json ] && [ ! -s app/google-services.json ]; then
             rm -f app/google-services.json
           fi
           if [ ! -f app/google-services.json ]; then
-            if [ -n "${GOOGLE_SERVICES_JSON//[$' \t\r\n']/}" ]; then
-              echo "Writing google-services.json from GitHub Secret..."
-              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            if [ -n "${GOOGLE_SERVICES_JSON_BASE64//[$' \t\r\n']/}" ]; then
+              echo "Decoding google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret..."
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d ' \t\r\n' | base64 -d > app/google-services.json
+              if [ ! -s app/google-services.json ]; then
+                echo "::error::Decoded app/google-services.json is empty — check GOOGLE_SERVICES_JSON_BASE64."
+                exit 1
+              fi
               ls -la app/google-services.json
             else
-              echo "::notice::GOOGLE_SERVICES_JSON secret is unset; skipping (using missingGoogleServicesStrategy=WARN)."
+              echo "::notice::GOOGLE_SERVICES_JSON_BASE64 secret is unset; skipping (using missingGoogleServicesStrategy=WARN)."
             fi
           else
             ls -la app/google-services.json
@@ -116,25 +145,26 @@ jobs:
       - name: Materialize upload keystore
         id: upload_keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
           set -euo pipefail
 
-          if [ -z "${KEYSTORE_BASE64//[$' \t\r\n']/}" ] || [ -z "${STORE_PASSWORD:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
-            echo "::notice::Upload keystore secrets (KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD) are not configured; skipping upload keystore and signing release with GitHub CI fallback keystore."
+          if [ -z "${RELEASE_KEYSTORE_BASE64//[$' \t\r\n']/}" ] || [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ] || [ -z "${RELEASE_KEY_PASSWORD:-}" ] || [ -z "${RELEASE_KEY_ALIAS:-}" ]; then
+            echo "::notice::Upload keystore secrets (RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_PASSWORD / RELEASE_KEY_ALIAS) are not fully configured; skipping upload keystore and signing release with GitHub CI fallback keystore."
             echo "has_upload_keystore=false" >> "$GITHUB_OUTPUT"
             rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
             exit 0
           fi
 
-          echo "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
 
           # A truncated/decoded-empty file would fail much later with a
           # confusing signing error, so check it is a real keystore now.
           if [ ! -s "$GITHUB_WORKSPACE/my-upload-key.jks" ]; then
-            echo "::error::Decoded keystore is empty — is KEYSTORE_BASE64 valid base64?"
+            echo "::error::Decoded keystore is empty — is RELEASE_KEYSTORE_BASE64 valid base64?"
             exit 1
           fi
           ls -la "$GITHUB_WORKSPACE/my-upload-key.jks"
@@ -144,31 +174,26 @@ jobs:
           # /dev/null — that hides the reason for a failure.
           echo "=== Aliases present in the keystore ==="
           keytool -list -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-            -storepass "$STORE_PASSWORD" || {
-              echo "::error::Cannot read the keystore — is STORE_PASSWORD correct?"
+            -storepass "$RELEASE_KEYSTORE_PASSWORD" || {
+              echo "::error::Cannot read the keystore — is RELEASE_KEYSTORE_PASSWORD correct?"
               exit 1
             }
 
-          # build.gradle.kts hardcodes keyAlias = "upload", so the keystore must
-          # contain that alias or signingConfigs.release will fail at build time.
+          # Verify the configured RELEASE_KEY_ALIAS exists in the keystore.
           if ! keytool -list -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-                 -alias upload -storepass "$STORE_PASSWORD" > /tmp/alias_check.txt 2>&1; then
-            echo "::error::Alias 'upload' is not present in the keystore."
+                 -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_KEYSTORE_PASSWORD" > /tmp/alias_check.txt 2>&1; then
+            echo "::error::Configured RELEASE_KEY_ALIAS was not found in the keystore."
             cat /tmp/alias_check.txt
-            echo ""
-            echo "build.gradle.kts sets keyAlias = \"upload\". Either recreate the"
-            echo "keystore with -alias upload, or change keyAlias to match an"
-            echo "alias listed above."
             exit 1
           fi
-          echo "Alias 'upload' found."
+          echo "Configured RELEASE_KEY_ALIAS found."
 
           # Print the fingerprint. This must be identical on every run — that is
           # the value to register in Google Cloud Console for the API key's
           # Android application restriction.
           echo "=== Upload key fingerprint (stable across runs) ==="
           keytool -list -v -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-            -alias upload -storepass "$STORE_PASSWORD" \
+            -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_KEYSTORE_PASSWORD" \
             | grep -E "Alias name:|SHA1:|SHA256:" || true
 
           echo "has_upload_keystore=true" >> "$GITHUB_OUTPUT"
@@ -185,8 +210,9 @@ jobs:
       - name: Assemble release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: ./gradlew assembleRelease --stacktrace --no-daemon
 
       # Prove the release APK is validly signed:
@@ -195,7 +221,8 @@ jobs:
       - name: Verify release APK signing certificate
         env:
           HAS_UPLOAD_KEYSTORE: ${{ steps.upload_keystore.outputs.has_upload_keystore }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           UPLOAD_KEYSTORE: ${{ github.workspace }}/my-upload-key.jks
           FALLBACK_KEYSTORE: ${{ github.workspace }}/debug.keystore
         run: |
@@ -209,7 +236,7 @@ jobs:
 
           if [ "${HAS_UPLOAD_KEYSTORE:-false}" = "true" ]; then
             KEYSTORE="$UPLOAD_KEYSTORE"
-            KEY_ALIAS="upload"
+            KEY_ALIAS="$RELEASE_KEY_ALIAS"
             KEY_PASS="$STORE_PASSWORD"
             SIGN_MODE="upload keystore"
           else

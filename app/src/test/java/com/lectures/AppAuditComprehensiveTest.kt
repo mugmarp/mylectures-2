@@ -252,11 +252,22 @@ class AppAuditComprehensiveTest {
     fun testTimeUtilSemesterWeekCalculation() {
         val label = com.lectures.core.util.TimeUtil.currentSemesterWeekLabel()
         assertNotNull(label)
-        assertTrue("Semester label should contain Week or Recess / Exams", label.contains("Week") || label.contains("Recess"))
-        assertTrue("Semester label should contain Sem 1 or Sem 2", label.contains("Sem 1") || label.contains("Sem 2"))
+        assertTrue(
+            "Semester label should describe active week or academic phase, got: $label",
+            label.contains("Week") || label.contains("Recess") || label.contains("Exams") ||
+                label.contains("Revision") || label.contains("Orientation")
+        )
+        assertTrue(
+            "Semester label should contain Sem 1/Sem 2 unless in Academic Recess, got: $label",
+            label == "Academic Recess" || label.contains("Sem 1") || label.contains("Sem 2")
+        )
 
         val acadWeek = com.lectures.core.util.TimeUtil.currentAcademicWeek()
         assertNotNull(acadWeek)
-        assertTrue("Academic week should be Week X or Recess / Exams", acadWeek.contains("Week") || acadWeek.contains("Recess"))
+        assertTrue(
+            "Academic week should be Week X or academic phase, got: $acadWeek",
+            acadWeek.contains("Week") || acadWeek.contains("Recess") || acadWeek.contains("Exams") ||
+                acadWeek.contains("Revision") || acadWeek.contains("Orientation")
+        )
     }
 }

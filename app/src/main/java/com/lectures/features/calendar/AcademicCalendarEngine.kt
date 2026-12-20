@@ -1,6 +1,11 @@
 package com.lectures.features.calendar
 
+import android.content.Context
+import android.util.Log
+import org.json.JSONObject
 import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 enum class AcademicPhase(val displayName: String, val badgeLabel: String) {
     ORIENTATION("Orientation & Registration", "Orientation"),
@@ -8,8 +13,26 @@ enum class AcademicPhase(val displayName: String, val badgeLabel: String) {
     MID_SEM_TESTS("Mid-Semester Assessments", "Mid-Sem Tests"),
     REVISION("Revision & Reading Week", "Revision"),
     EXAMINATIONS("Final University Examinations", "Exams"),
-    RECESS("Semester Recess & Break", "Recess")
+    RECESS("Semester Recess & Break", "On Break")
 }
+
+enum class ExamScheduleStatus {
+    NOT_PUBLISHED,
+    DRAFT,
+    FINAL
+}
+
+data class SemesterPeriod(
+    val number: Int,
+    val label: String,
+    val startYmd: Int,
+    val teachingStartYmd: Int,
+    val endYmd: Int,
+    val examStartYmd: Int? = null,
+    val examEndYmd: Int? = null,
+    val examStatus: ExamScheduleStatus = ExamScheduleStatus.NOT_PUBLISHED,
+    val examVersionLabel: String = ""
+)
 
 data class AcademicMilestone(
     val id: String,
@@ -40,6 +63,16 @@ data class AcademicMilestone(
     }
 }
 
+data class AcademicCountdown(
+    val badge: String,
+    val title: String,
+    val subtitle: String,
+    val targetDateLabel: String,
+    val daysRemaining: Int,
+    val phase: AcademicPhase,
+    val memoRef: String? = null
+)
+
 data class DayAcademicContext(
     val semesterNumber: Int,
     val semesterLabel: String,
@@ -47,20 +80,84 @@ data class DayAcademicContext(
     val weekLabel: String,
     val phase: AcademicPhase,
     val primaryMilestone: AcademicMilestone? = null,
-    val isInstructionalDay: Boolean
+    val isInstructionalDay: Boolean,
+    val academicYear: String = "2026/2027",
+    val memoRef: String? = null,
+    val examStatus: ExamScheduleStatus = ExamScheduleStatus.NOT_PUBLISHED,
+    val countdown: AcademicCountdown? = null
+) {
+    val isLecturesPaused: Boolean
+        get() = !isInstructionalDay
+
+    val shortHeaderLabel: String
+        get() = when (phase) {
+            AcademicPhase.RECESS -> "Academic Recess"
+            AcademicPhase.EXAMINATIONS -> "Exams • Sem $semesterNumber"
+            AcademicPhase.REVISION -> "Revision • Sem $semesterNumber"
+            AcademicPhase.ORIENTATION -> "Orientation • Sem $semesterNumber"
+            AcademicPhase.TEACHING, AcademicPhase.MID_SEM_TESTS ->
+                if (weekNumber != null) "Week $weekNumber • Sem $semesterNumber" else "Sem $semesterNumber"
+        }
+
+    val compactWeekLabel: String
+        get() = when (phase) {
+            AcademicPhase.RECESS -> "Recess"
+            AcademicPhase.EXAMINATIONS -> "Exams"
+            AcademicPhase.REVISION -> "Revision"
+            AcademicPhase.ORIENTATION -> "Orientation"
+            AcademicPhase.TEACHING, AcademicPhase.MID_SEM_TESTS ->
+                if (weekNumber != null) "Week $weekNumber" else "Active"
+        }
+}
+
+data class AcademicCalendarConfig(
+    val academicYear: String,
+    val memoRef: String?,
+    val source: String,
+    val lastUpdated: Long,
+    val semesters: List<SemesterPeriod>,
+    val milestones: List<AcademicMilestone>
 )
 
 object AcademicCalendarEngine {
 
-    // Singleton immutable milestones schedule for the 2026/2027 Academic Year
-    private val ACADEMIC_MILESTONES = listOf(
+    private const val TAG = "AcademicCalendarEngine"
+    const val ASSET_FILE_NAME = "academic_calendar.json"
+
+    private val DEFAULT_SEMESTERS = listOf(
+        SemesterPeriod(
+            number = 1,
+            label = "Semester 1",
+            startYmd = 20260824,
+            teachingStartYmd = 20260831,
+            endYmd = 20261212,
+            examStartYmd = 20261127,
+            examEndYmd = 20261212,
+            examStatus = ExamScheduleStatus.FINAL,
+            examVersionLabel = "2026/2027 End of Semester I Final Examinations Timetable"
+        ),
+        SemesterPeriod(
+            number = 2,
+            label = "Semester 2",
+            startYmd = 20270123,
+            teachingStartYmd = 20270123,
+            endYmd = 20270528,
+            examStartYmd = 20270517,
+            examEndYmd = 20270528,
+            examStatus = ExamScheduleStatus.NOT_PUBLISHED,
+            examVersionLabel = "Semester 2 Examinations (Pending)"
+        )
+    )
+
+    // Verified defaults matching app/src/main/assets/academic_calendar.json (Ref: MUST 5/13)
+    private val DEFAULT_MILESTONES = listOf(
         AcademicMilestone(
             id = "sem1_orient",
             title = "Orientation & Registration",
             description = "Freshers orientation, student registration & course enrollment verification.",
-            dateDisplay = "Aug 24 – Aug 28, 2026",
+            dateDisplay = "Aug 24 – Aug 30, 2026",
             startYear = 2026, startMonth = Calendar.AUGUST, startDay = 24,
-            endYear = 2026, endMonth = Calendar.AUGUST, endDay = 28,
+            endYear = 2026, endMonth = Calendar.AUGUST, endDay = 30,
             phase = AcademicPhase.ORIENTATION
         ),
         AcademicMilestone(
@@ -101,49 +198,40 @@ object AcademicCalendarEngine {
             phase = AcademicPhase.MID_SEM_TESTS
         ),
         AcademicMilestone(
-            id = "sem1_revision",
-            title = "Semester 1 Revision Week",
-            description = "Lecture-free reading week dedicated to independent study and examination prep.",
-            dateDisplay = "Dec 7 – Dec 11, 2026",
-            startYear = 2026, startMonth = Calendar.DECEMBER, startDay = 7,
-            endYear = 2026, endMonth = Calendar.DECEMBER, endDay = 11,
-            phase = AcademicPhase.REVISION
-        ),
-        AcademicMilestone(
             id = "sem1_exams",
             title = "Semester 1 Final Examinations",
-            description = "End of Semester 1 comprehensive university examinations period.",
-            dateDisplay = "Dec 14 – Dec 23, 2026",
-            startYear = 2026, startMonth = Calendar.DECEMBER, startDay = 14,
-            endYear = 2026, endMonth = Calendar.DECEMBER, endDay = 23,
+            description = "End of Semester 1 university examinations period (per published Final Timetable).",
+            dateDisplay = "Nov 27 – Dec 12, 2026",
+            startYear = 2026, startMonth = Calendar.NOVEMBER, startDay = 27,
+            endYear = 2026, endMonth = Calendar.DECEMBER, endDay = 12,
             phase = AcademicPhase.EXAMINATIONS
         ),
         AcademicMilestone(
             id = "sem1_recess",
-            title = "Semester 1 Recess & Holidays",
-            description = "Christmas and New Year academic break. Re-opening in mid-January.",
-            dateDisplay = "Dec 24, 2026 – Jan 17, 2027",
-            startYear = 2026, startMonth = Calendar.DECEMBER, startDay = 24,
-            endYear = 2027, endMonth = Calendar.JANUARY, endDay = 17,
+            title = "Semester 1 Break & Holidays",
+            description = "End of First Semester (Ref: MUST 5/13). Semester II begins Saturday, 23rd January 2027.",
+            dateDisplay = "Dec 13, 2026 – Jan 22, 2027",
+            startYear = 2026, startMonth = Calendar.DECEMBER, startDay = 13,
+            endYear = 2027, endMonth = Calendar.JANUARY, endDay = 22,
             phase = AcademicPhase.RECESS,
             isHoliday = true
         ),
         AcademicMilestone(
             id = "sem2_commence",
-            title = "Semester 2 Lectures Commence",
-            description = "Resumption of classes, coursework, and laboratory sessions for Semester 2.",
-            dateDisplay = "Jan 18, 2027",
-            startYear = 2027, startMonth = Calendar.JANUARY, startDay = 18,
-            endYear = 2027, endMonth = Calendar.JANUARY, endDay = 18,
+            title = "Semester 2 Begins",
+            description = "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13).",
+            dateDisplay = "Jan 23, 2027",
+            startYear = 2027, startMonth = Calendar.JANUARY, startDay = 23,
+            endYear = 2027, endMonth = Calendar.JANUARY, endDay = 23,
             phase = AcademicPhase.TEACHING
         ),
         AcademicMilestone(
             id = "sem2_midsem",
             title = "Semester 2 Mid-Semester Tests",
-            description = "Continuous assessment tests and coursework submission checkpoint.",
-            dateDisplay = "Mar 8 – Mar 12, 2027",
-            startYear = 2027, startMonth = Calendar.MARCH, startDay = 8,
-            endYear = 2027, endMonth = Calendar.MARCH, endDay = 12,
+            description = "Continuous assessment tests and coursework submission checkpoint (tentative).",
+            dateDisplay = "Mar 15 – Mar 19, 2027",
+            startYear = 2027, startMonth = Calendar.MARCH, startDay = 15,
+            endYear = 2027, endMonth = Calendar.MARCH, endDay = 19,
             phase = AcademicPhase.MID_SEM_TESTS
         ),
         AcademicMilestone(
@@ -159,105 +247,393 @@ object AcademicCalendarEngine {
         AcademicMilestone(
             id = "sem2_revision",
             title = "Semester 2 Revision Week",
-            description = "Reading week and final project presentation reviews.",
-            dateDisplay = "May 3 – May 7, 2027",
-            startYear = 2027, startMonth = Calendar.MAY, startDay = 3,
-            endYear = 2027, endMonth = Calendar.MAY, endDay = 7,
+            description = "Reading week and examination preparation (tentative, pending official calendar).",
+            dateDisplay = "May 10 – May 14, 2027",
+            startYear = 2027, startMonth = Calendar.MAY, startDay = 10,
+            endYear = 2027, endMonth = Calendar.MAY, endDay = 14,
             phase = AcademicPhase.REVISION
         ),
         AcademicMilestone(
             id = "sem2_exams",
             title = "Semester 2 Final Examinations",
-            description = "End of academic year examinations and graduation clearance.",
-            dateDisplay = "May 10 – May 21, 2027",
-            startYear = 2027, startMonth = Calendar.MAY, startDay = 10,
-            endYear = 2027, endMonth = Calendar.MAY, endDay = 21,
+            description = "End of academic year examinations (tentative until Final Exam Timetable is published).",
+            dateDisplay = "May 17 – May 28, 2027",
+            startYear = 2027, startMonth = Calendar.MAY, startDay = 17,
+            endYear = 2027, endMonth = Calendar.MAY, endDay = 28,
             phase = AcademicPhase.EXAMINATIONS
         )
     )
 
-    fun getMilestonesForAcademicYear(): List<AcademicMilestone> = ACADEMIC_MILESTONES
+    private val DEFAULT_CONFIG = AcademicCalendarConfig(
+        academicYear = "2026/2027",
+        memoRef = "MUST 5/13",
+        source = "MUST Academic Registrar & timetable.must.ac.ug",
+        lastUpdated = 1765411200000L,
+        semesters = DEFAULT_SEMESTERS,
+        milestones = DEFAULT_MILESTONES
+    )
 
-    // Anchor timestamps in milliseconds for zero-allocation semester week calculations
-    private val SEM1_START_MILLIS: Long
-    private val SEM2_START_MILLIS: Long
+    @Volatile
+    private var activeConfig: AcademicCalendarConfig = DEFAULT_CONFIG
 
-    init {
-        SEM1_START_MILLIS = Calendar.getInstance().apply {
-            set(2026, Calendar.AUGUST, 31, 0, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+    fun getActiveConfig(): AcademicCalendarConfig = activeConfig
 
-        SEM2_START_MILLIS = Calendar.getInstance().apply {
-            set(2027, Calendar.JANUARY, 18, 0, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+    fun getMilestonesForAcademicYear(): List<AcademicMilestone> = activeConfig.milestones
+
+    fun loadFromAssets(context: Context): Boolean {
+        return try {
+            val json = context.assets.open(ASSET_FILE_NAME).bufferedReader().use { it.readText() }
+            loadFromJson(json)
+        } catch (e: Exception) {
+            Log.w(TAG, "Falling back to built-in academic calendar defaults: ${e.message}")
+            false
+        }
     }
 
+    fun loadFromJson(json: String): Boolean {
+        return try {
+            val parsed = parseConfigJson(json) ?: return false
+            activeConfig = parsed
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse academic_calendar.json: ${e.message}")
+            false
+        }
+    }
+
+    internal fun resetToDefaultsForTest() {
+        activeConfig = DEFAULT_CONFIG
+    }
+
+    fun parseConfigJson(json: String): AcademicCalendarConfig? {
+        val root = JSONObject(json)
+        val academicYear = root.optString("academic_year", "").ifBlank { return null }
+        val memoRef = root.optString("memo_ref", "").ifBlank { null }
+        val source = root.optString("source", "MUST Academic Registrar")
+        val lastUpdated = root.optLong("last_updated", 0L)
+
+        val semestersArray = root.optJSONArray("semesters") ?: return null
+        val semesters = buildList {
+            for (i in 0 until semestersArray.length()) {
+                val obj = semestersArray.optJSONObject(i) ?: continue
+                val startYmd = parseIsoToYmd(obj.optString("start_date")) ?: continue
+                val teachingStartYmd = parseIsoToYmd(obj.optString("teaching_start_date")) ?: startYmd
+                val endYmd = parseIsoToYmd(obj.optString("end_date")) ?: continue
+                val examStartYmd = parseIsoToYmd(obj.optString("exam_start_date"))
+                val examEndYmd = parseIsoToYmd(obj.optString("exam_end_date"))
+                val examStatus = runCatching {
+                    ExamScheduleStatus.valueOf(obj.optString("exam_status", "NOT_PUBLISHED").uppercase(Locale.ROOT))
+                }.getOrDefault(ExamScheduleStatus.NOT_PUBLISHED)
+                add(
+                    SemesterPeriod(
+                        number = obj.optInt("number", i + 1),
+                        label = obj.optString("label", "Semester ${i + 1}"),
+                        startYmd = startYmd,
+                        teachingStartYmd = teachingStartYmd,
+                        endYmd = endYmd,
+                        examStartYmd = examStartYmd,
+                        examEndYmd = examEndYmd,
+                        examStatus = examStatus,
+                        examVersionLabel = obj.optString("exam_version_label", "")
+                    )
+                )
+            }
+        }
+        if (semesters.isEmpty()) return null
+
+        val milestonesArray = root.optJSONArray("milestones")
+        val milestones = buildList {
+            if (milestonesArray != null) {
+                for (i in 0 until milestonesArray.length()) {
+                    val obj = milestonesArray.optJSONObject(i) ?: continue
+                    val startParts = parseIsoDateParts(obj.optString("start_date")) ?: continue
+                    val endParts = parseIsoDateParts(obj.optString("end_date")) ?: startParts
+                    val phase = runCatching {
+                        AcademicPhase.valueOf(obj.optString("phase", "TEACHING").uppercase(Locale.ROOT))
+                    }.getOrNull() ?: continue
+                    add(
+                        AcademicMilestone(
+                            id = obj.optString("id", "milestone_$i"),
+                            title = obj.optString("title", phase.displayName),
+                            description = obj.optString("description", ""),
+                            dateDisplay = obj.optString("date_display", ""),
+                            startYear = startParts.first,
+                            startMonth = startParts.second,
+                            startDay = startParts.third,
+                            endYear = endParts.first,
+                            endMonth = endParts.second,
+                            endDay = endParts.third,
+                            phase = phase,
+                            isHoliday = obj.optBoolean("is_holiday", false)
+                        )
+                    )
+                }
+            }
+        }
+
+        return AcademicCalendarConfig(
+            academicYear = academicYear,
+            memoRef = memoRef,
+            source = source,
+            lastUpdated = lastUpdated,
+            semesters = semesters.sortedBy { it.startYmd },
+            milestones = milestones
+        )
+    }
+
+    fun getCurrentAcademicContext(now: Calendar = Calendar.getInstance()): DayAcademicContext =
+        getAcademicContextForDate(
+            year = now.get(Calendar.YEAR),
+            month = now.get(Calendar.MONTH),
+            day = now.get(Calendar.DAY_OF_MONTH)
+        )
+
     /**
-     * Computes the Academic Context for any given calendar date using fast integer arithmetic.
+     * Computes the authoritative Academic Context for any given calendar date using fast integer arithmetic.
      */
     fun getAcademicContextForDate(year: Int, month: Int, day: Int): DayAcademicContext {
+        val cfg = activeConfig
         val targetYmd = year * 10000 + (month + 1) * 100 + day
 
-        // Fast zero-allocation milestone lookup
-        val matchingMilestone = ACADEMIC_MILESTONES.firstOrNull { targetYmd in it.startYmd..it.endYmd }
+        val matchingMilestone = cfg.milestones.firstOrNull { targetYmd in it.startYmd..it.endYmd }
+        val activeSemester = cfg.semesters.firstOrNull { targetYmd in it.startYmd..it.endYmd }
+        val nextSemester = cfg.semesters.firstOrNull { it.startYmd > targetYmd }
+        val previousSemester = cfg.semesters.lastOrNull { it.endYmd < targetYmd }
 
-        // Determine semester number and anchor
-        val isSem1 = targetYmd in 20260824..20270117
-        val isSem2 = targetYmd in 20270118..20270630
-
-        val (semesterNum, semesterLabel) = when {
-            isSem1 -> 1 to "Semester 1"
-            isSem2 -> 2 to "Semester 2"
-            targetYmd < 20260824 -> 2 to "Academic Recess"
-            else -> 2 to "Academic Recess"
+        val semesterNumber = activeSemester?.number ?: nextSemester?.number ?: previousSemester?.number ?: 1
+        val semesterLabel = when {
+            activeSemester != null -> activeSemester.label
+            else -> "Academic Recess"
         }
 
-        val targetCal = Calendar.getInstance().apply {
-            set(year, month, day, 12, 0, 0)
-            set(Calendar.MILLISECOND, 0)
+        val calculatedWeek = if (activeSemester != null && targetYmd >= activeSemester.teachingStartYmd) {
+            val diffDays = daysBetweenYmd(activeSemester.teachingStartYmd, targetYmd)
+            if (diffDays >= 0) (diffDays / 7) + 1 else null
+        } else {
+            null
         }
-
-        val semStartMillis = if (semesterNum == 1) SEM1_START_MILLIS else SEM2_START_MILLIS
-        val diffDays = ((targetCal.timeInMillis - semStartMillis) / (1000L * 60 * 60 * 24)).toInt()
-        val calculatedWeek = if (diffDays >= 0) (diffDays / 7) + 1 else 0
 
         val (phase, weekLabel, isInstructional) = when {
             matchingMilestone != null -> {
-                val isInst = matchingMilestone.phase == AcademicPhase.TEACHING ||
-                        matchingMilestone.phase == AcademicPhase.MID_SEM_TESTS
+                val isInst = (matchingMilestone.phase == AcademicPhase.TEACHING ||
+                    matchingMilestone.phase == AcademicPhase.MID_SEM_TESTS) &&
+                    !matchingMilestone.isHoliday &&
+                    activeSemester != null &&
+                    targetYmd >= activeSemester.teachingStartYmd
+                val label = when {
+                    matchingMilestone.phase == AcademicPhase.RECESS -> "Recess / Break"
+                    matchingMilestone.phase == AcademicPhase.EXAMINATIONS ->
+                        if (calculatedWeek != null) "Exam Period (Week $calculatedWeek)" else "Exam Period"
+                    matchingMilestone.phase == AcademicPhase.REVISION ->
+                        if (calculatedWeek != null) "Revision Week (Week $calculatedWeek)" else "Revision Week"
+                    matchingMilestone.phase == AcademicPhase.ORIENTATION -> "Orientation"
+                    calculatedWeek != null -> "Week $calculatedWeek"
+                    else -> matchingMilestone.phase.badgeLabel
+                }
+                Triple(matchingMilestone.phase, label, isInst)
+            }
+            activeSemester == null -> {
+                Triple(AcademicPhase.RECESS, "Recess / Break", false)
+            }
+            activeSemester.examStartYmd != null && activeSemester.examEndYmd != null &&
+                targetYmd in activeSemester.examStartYmd..activeSemester.examEndYmd -> {
                 Triple(
-                    matchingMilestone.phase,
-                    if (calculatedWeek in 1..17) "Week $calculatedWeek" else matchingMilestone.phase.badgeLabel,
-                    isInst && !matchingMilestone.isHoliday
+                    AcademicPhase.EXAMINATIONS,
+                    if (calculatedWeek != null) "Exam Period (Week $calculatedWeek)" else "Exam Period",
+                    false
                 )
             }
-            !isSem1 && !isSem2 -> {
-                Triple(AcademicPhase.RECESS, "Recess / Break", false)
-            }
-            calculatedWeek in 1..14 -> {
-                Triple(AcademicPhase.TEACHING, "Week $calculatedWeek", true)
-            }
-            calculatedWeek == 15 -> {
-                Triple(AcademicPhase.REVISION, "Revision Week (Week 15)", false)
-            }
-            calculatedWeek in 16..17 -> {
-                Triple(AcademicPhase.EXAMINATIONS, "Exam Period (Week $calculatedWeek)", false)
+            targetYmd < activeSemester.teachingStartYmd -> {
+                Triple(AcademicPhase.ORIENTATION, "Orientation", false)
             }
             else -> {
-                Triple(AcademicPhase.RECESS, "Recess / Break", false)
+                Triple(
+                    AcademicPhase.TEACHING,
+                    if (calculatedWeek != null) "Week $calculatedWeek" else "Teaching",
+                    true
+                )
             }
         }
 
+        val countdown = buildCountdown(
+            targetYmd = targetYmd,
+            phase = phase,
+            activeSemester = activeSemester,
+            nextSemester = nextSemester,
+            previousSemester = previousSemester,
+            matchingMilestone = matchingMilestone,
+            cfg = cfg
+        )
+
         return DayAcademicContext(
-            semesterNumber = semesterNum,
+            semesterNumber = semesterNumber,
             semesterLabel = semesterLabel,
-            weekNumber = if (calculatedWeek in 1..17) calculatedWeek else null,
+            weekNumber = calculatedWeek?.takeIf { it in 1..20 },
             weekLabel = weekLabel,
             phase = phase,
             primaryMilestone = matchingMilestone,
-            isInstructionalDay = isInstructional
+            isInstructionalDay = isInstructional,
+            academicYear = cfg.academicYear,
+            memoRef = cfg.memoRef,
+            examStatus = activeSemester?.examStatus ?: ExamScheduleStatus.NOT_PUBLISHED,
+            countdown = countdown
         )
+    }
+
+    private fun buildCountdown(
+        targetYmd: Int,
+        phase: AcademicPhase,
+        activeSemester: SemesterPeriod?,
+        nextSemester: SemesterPeriod?,
+        previousSemester: SemesterPeriod?,
+        matchingMilestone: AcademicMilestone?,
+        cfg: AcademicCalendarConfig
+    ): AcademicCountdown? {
+        return when (phase) {
+            AcademicPhase.RECESS -> {
+                if (matchingMilestone?.isHoliday == true && activeSemester != null) {
+                    val resumeDays = (daysBetweenYmd(targetYmd, matchingMilestone.endYmd) + 1).coerceAtLeast(1)
+                    AcademicCountdown(
+                        badge = "HOLIDAY BREAK",
+                        title = matchingMilestone.title,
+                        subtitle = "Lectures are paused for this holiday.",
+                        targetDateLabel = formatYmdShort(matchingMilestone.endYmd),
+                        daysRemaining = resumeDays,
+                        phase = phase,
+                        memoRef = cfg.memoRef
+                    )
+                } else if (nextSemester != null) {
+                    val days = daysBetweenYmd(targetYmd, nextSemester.startYmd).coerceAtLeast(0)
+                    val closedNote = previousSemester?.let {
+                        "${it.label} ended ${formatYmdShort(it.endYmd)}"
+                    } ?: "Regular lectures are paused"
+                    val refNote = cfg.memoRef?.let { " · Ref: $it" } ?: ""
+                    AcademicCountdown(
+                        badge = "SEMESTER BREAK",
+                        title = "${nextSemester.label} begins ${formatYmdShort(nextSemester.startYmd)}",
+                        subtitle = "$closedNote$refNote",
+                        targetDateLabel = formatYmdShort(nextSemester.startYmd),
+                        daysRemaining = days,
+                        phase = phase,
+                        memoRef = cfg.memoRef
+                    )
+                } else {
+                    AcademicCountdown(
+                        badge = "ACADEMIC RECESS",
+                        title = "University on Recess",
+                        subtitle = "Awaiting the next official academic calendar release.",
+                        targetDateLabel = "TBA",
+                        daysRemaining = -1,
+                        phase = phase,
+                        memoRef = cfg.memoRef
+                    )
+                }
+            }
+            AcademicPhase.EXAMINATIONS -> {
+                val endYmd = activeSemester?.examEndYmd ?: matchingMilestone?.endYmd ?: activeSemester?.endYmd
+                val days = endYmd?.let { daysBetweenYmd(targetYmd, it).coerceAtLeast(0) } ?: -1
+                val sub = if (activeSemester?.examStatus == ExamScheduleStatus.FINAL) {
+                    "Teaching lectures are paused during Final Examinations."
+                } else {
+                    "Teaching lectures are paused. Check timetable.must.ac.ug for final exam updates."
+                }
+                AcademicCountdown(
+                    badge = "EXAMINATIONS",
+                    title = if (endYmd != null) "Final Exams End ${formatYmdShort(endYmd)}" else "Examination Period",
+                    subtitle = sub,
+                    targetDateLabel = endYmd?.let { formatYmdShort(it) } ?: "TBA",
+                    daysRemaining = days,
+                    phase = phase,
+                    memoRef = cfg.memoRef
+                )
+            }
+            AcademicPhase.REVISION -> {
+                val examStartYmd = activeSemester?.examStartYmd
+                val days = examStartYmd?.let { daysBetweenYmd(targetYmd, it).coerceAtLeast(0) } ?: -1
+                AcademicCountdown(
+                    badge = "REVISION WEEK",
+                    title = if (examStartYmd != null) "Exams Begin ${formatYmdShort(examStartYmd)}" else "Revision & Reading Week",
+                    subtitle = "Regular lectures are paused for examination preparation.",
+                    targetDateLabel = examStartYmd?.let { formatYmdShort(it) } ?: "TBA",
+                    daysRemaining = days,
+                    phase = phase,
+                    memoRef = cfg.memoRef
+                )
+            }
+            AcademicPhase.ORIENTATION -> {
+                val teachingStartYmd = activeSemester?.teachingStartYmd
+                val days = teachingStartYmd?.let { daysBetweenYmd(targetYmd, it).coerceAtLeast(0) } ?: -1
+                AcademicCountdown(
+                    badge = "ORIENTATION",
+                    title = if (teachingStartYmd != null) "Lectures Begin ${formatYmdShort(teachingStartYmd)}" else "Orientation & Registration",
+                    subtitle = "Regular lectures will begin after orientation week.",
+                    targetDateLabel = teachingStartYmd?.let { formatYmdShort(it) } ?: "TBA",
+                    daysRemaining = days,
+                    phase = phase,
+                    memoRef = cfg.memoRef
+                )
+            }
+            AcademicPhase.TEACHING, AcademicPhase.MID_SEM_TESTS -> {
+                val examStartYmd = activeSemester?.examStartYmd ?: return null
+                val days = daysBetweenYmd(targetYmd, examStartYmd)
+                if (days in 1..28) {
+                    val statusLabel = if (activeSemester.examStatus == ExamScheduleStatus.FINAL) {
+                        "Final Exam Timetable published"
+                    } else {
+                        "Tentative date — pending official exam timetable"
+                    }
+                    AcademicCountdown(
+                        badge = "EXAMS IN ${days}D",
+                        title = "Exams begin ${formatYmdShort(examStartYmd)}",
+                        subtitle = statusLabel,
+                        targetDateLabel = formatYmdShort(examStartYmd),
+                        daysRemaining = days,
+                        phase = AcademicPhase.EXAMINATIONS,
+                        memoRef = cfg.memoRef
+                    )
+                } else null
+            }
+        }
+    }
+
+    internal fun parseIsoToYmd(iso: String?): Int? {
+        val parts = parseIsoDateParts(iso) ?: return null
+        return parts.first * 10000 + (parts.second + 1) * 100 + parts.third
+    }
+
+    private fun parseIsoDateParts(iso: String?): Triple<Int, Int, Int>? {
+        if (iso.isNullOrBlank()) return null
+        val segments = iso.trim().split("-")
+        if (segments.size != 3) return null
+        val year = segments[0].toIntOrNull() ?: return null
+        val month1Based = segments[1].toIntOrNull()?.takeIf { it in 1..12 } ?: return null
+        val day = segments[2].toIntOrNull()?.takeIf { it in 1..31 } ?: return null
+        return Triple(year, month1Based - 1, day)
+    }
+
+    internal fun daysBetweenYmd(startYmd: Int, endYmd: Int): Int {
+        val sCal = ymdToUtcCalendar(startYmd)
+        val eCal = ymdToUtcCalendar(endYmd)
+        val diffMs = eCal.timeInMillis - sCal.timeInMillis
+        return TimeUnit.MILLISECONDS.toDays(diffMs).toInt()
+    }
+
+    private fun ymdToUtcCalendar(ymd: Int): Calendar {
+        val year = ymd / 10000
+        val month = ((ymd / 100) % 100) - 1
+        val day = ymd % 100
+        return Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(year, month, day, 12, 0, 0)
+        }
+    }
+
+    internal fun formatYmdShort(ymd: Int): String {
+        val year = ymd / 10000
+        val month = ((ymd / 100) % 100) - 1
+        val day = ymd % 100
+        val months = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        val mLabel = months.getOrElse(month) { "" }
+        return "$mLabel $day, $year"
     }
 }

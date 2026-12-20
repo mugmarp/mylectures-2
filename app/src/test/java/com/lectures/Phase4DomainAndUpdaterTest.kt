@@ -136,8 +136,12 @@ class Phase4DomainAndUpdaterTest {
         assertEquals("Recess", TimeUtil.academicWeekFor(julyRecess))
 
         val semStart = Calendar.getInstance().apply { set(2026, Calendar.AUGUST, 31, 10, 0, 0) }
-        assertEquals("Week 2", TimeUtil.academicWeekFor(semStart))
-        assertEquals("Week 2 • Sem 1", TimeUtil.semesterWeekLabelFor(semStart))
+        assertEquals("Week 1", TimeUtil.academicWeekFor(semStart))
+        assertEquals("Week 1 • Sem 1", TimeUtil.semesterWeekLabelFor(semStart))
+
+        val postSemBreak = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 20, 10, 0, 0) }
+        assertEquals("Academic Recess", TimeUtil.semesterWeekLabelFor(postSemBreak))
+        assertEquals("Recess", TimeUtil.academicWeekFor(postSemBreak))
     }
 
     @Test

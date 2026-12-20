@@ -574,6 +574,14 @@ fun VacantRoomsScreen(
                             textMuted = textMuted
                         )
 
+                        val desktopRoomAcademicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+                        if (desktopRoomAcademicContext.isLecturesPaused) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            com.lectures.ui.components.VacantRoomsPhaseNotice(
+                                academicContext = desktopRoomAcademicContext
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(8.dp))
 
                         LazyVerticalGrid(
@@ -738,6 +746,15 @@ fun VacantRoomsScreen(
                             isDark = isDark,
                             textMuted = textMuted
                         )
+                    }
+
+                    val roomAcademicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+                    if (roomAcademicContext.isLecturesPaused) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "phase_notice") {
+                            com.lectures.ui.components.VacantRoomsPhaseNotice(
+                                academicContext = roomAcademicContext
+                            )
+                        }
                     }
 
                     if (filteredRooms.isEmpty()) {

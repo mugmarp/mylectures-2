@@ -63,6 +63,9 @@ class TimetableApplication : Application() {
                 )
         } catch (_: Exception) { }
 
+        // Load authoritative academic calendar dates (MUST memo & exam bounds)
+        com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this)
+
         // Initialize Android NotificationChannels for academic task reminders and class alarms
         com.lectures.core.notification.NotificationHelper.createNotificationChannels(this)
 

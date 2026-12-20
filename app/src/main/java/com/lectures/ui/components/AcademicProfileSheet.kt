@@ -76,7 +76,10 @@ fun AcademicProfileSheet(
     val effectiveAcademicYear = academicYear.ifBlank { dbMetadata?.academicYear ?: savedYear }
     val effectiveSemester = semester.ifBlank { dbMetadata?.semester ?: savedSem }
     val clockPulse = com.lectures.core.util.rememberLiveClockPulse()
-    val academicWeek = remember(clockPulse) { com.lectures.core.util.TimeUtil.currentAcademicWeek() }
+    val academicContext = remember(clockPulse) {
+        com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+    }
+    val academicWeek = academicContext.compactWeekLabel
 
     val versionLabel = dbMetadata?.versionLabel ?: currentTimetableVersion
     val versionStatus = dbMetadata?.status ?: currentTimetableStatus
@@ -262,16 +265,32 @@ fun AcademicProfileSheet(
                             color = accentColor,
                             letterSpacing = 0.5.sp
                         )
+                        val statusBg = when {
+                            effectiveEnrolled.isBlank() -> ext.surfaceElevated
+                            academicContext.isLecturesPaused -> ext.warningBg
+                            else -> ext.successBg
+                        }
+                        val statusTextColor = when {
+                            effectiveEnrolled.isBlank() -> ext.textMuted
+                            academicContext.isLecturesPaused -> ext.warningText
+                            else -> ext.successText
+                        }
+                        val statusLabel = when {
+                            effectiveEnrolled.isBlank() -> "Unset"
+                            academicContext.isLecturesPaused -> academicContext.phase.badgeLabel
+                            else -> "Active"
+                        }
                         Box(
                             modifier = Modifier
-                                .background(ext.successBg, RoundedCornerShape(8.dp))
+                                .background(statusBg, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .testTag("academic_sheet_status_badge")
                         ) {
                             Text(
-                                text = if (effectiveEnrolled.isNotBlank()) "Active" else "Unset",
+                                text = statusLabel,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = ext.successText
+                                color = statusTextColor
                             )
                         }
                     }
@@ -299,6 +318,11 @@ fun AcademicProfileSheet(
                     ProfileItemRow(icon = Icons.Outlined.LocationOn, label = "Campus", value = campusName)
                     Spacer(modifier = Modifier.height(12.dp))
                     ProfileItemRow(icon = Icons.Outlined.CalendarMonth, label = "Semester", value = "$effectiveSemester • $academicWeek")
+                    academicContext.countdown?.let { cd ->
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val countdownValue = if (cd.daysRemaining > 0) "${cd.targetDateLabel} (in ${cd.daysRemaining}d)" else cd.targetDateLabel
+                        ProfileItemRow(icon = Icons.Outlined.Event, label = "Key Date", value = countdownValue)
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     ProfileItemRow(icon = Icons.Outlined.AccessTime, label = "Timetable Version", value = versionDisplay)
                 }

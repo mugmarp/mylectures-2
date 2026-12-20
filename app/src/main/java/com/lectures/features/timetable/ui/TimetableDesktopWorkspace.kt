@@ -160,9 +160,13 @@ fun TimetableDesktopWorkspace(
             )
         }
 
+        val academicContext = remember(todayName) {
+            com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
+        }
         // Compact Desktop Action & Live Status Toolbar (single horizontal band so schedule fits above the fold)
         DesktopTimetableToolbar(
             globalNextUp = globalNextUp,
+            academicContext = academicContext,
             notes = notes,
             selectedDay = selectedDay,
             todayName = todayName,
@@ -324,6 +328,7 @@ fun TimetableDesktopWorkspace(
 @Composable
 private fun DesktopTimetableToolbar(
     globalNextUp: GlobalNextUp?,
+    academicContext: com.lectures.features.calendar.DayAcademicContext,
     notes: Map<String, LectureNote>,
     selectedDay: String,
     todayName: String,
@@ -354,8 +359,13 @@ private fun DesktopTimetableToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Compact Live / Next-Up Pill Strip
-            if (globalNextUp != null) {
+            // Compact Live / Next-Up Pill Strip or Academic Phase Countdown Strip
+            if (academicContext.isLecturesPaused) {
+                com.lectures.ui.components.AcademicPhaseCompactStrip(
+                    academicContext = academicContext,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (globalNextUp != null) {
                 val e = globalNextUp.entry
                 val hasAlarm = notes[e.naturalKey]?.alarmMinutes != null
                 Row(
