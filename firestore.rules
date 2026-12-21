@@ -70,10 +70,10 @@ service cloud.firestore {
         && d.device_model is string && d.device_model.size() <= 128
         && d.android_version is string && d.android_version.size() <= 32
         && d.sdk_int is int && d.sdk_int >= 1 && d.sdk_int <= 100
-        && d.first_launch_timestamp is int
+        && d.first_launch_timestamp is int && d.first_launch_timestamp >= 0
         && d.last_active_at == request.time
-        && d.total_launches is int && d.total_launches >= 0
-        && d.features_used is map;
+        && d.total_launches is int && d.total_launches >= 0 && d.total_launches <= 1000000
+        && d.features_used is map && d.features_used.size() <= 100;
     }
 
     // ---------------------------------------------------------------------
@@ -109,14 +109,15 @@ service cloud.firestore {
         && d.androidRelease is string && d.androidRelease.size() <= 32
         && d.deviceModel is string && d.deviceModel.size() <= 128
         && d.enrolledProgramme is string && d.enrolledProgramme.size() <= 128
-        && d.submittedAt is int;
+        && d.submittedAt is int && d.submittedAt > 0 && d.submittedAt <= request.time.toMillis() + 86400000;
     }
 
     // ---------------------------------------------------------------------
     // /users/{userId} — authenticated student workspace & cloud backup.
     // ---------------------------------------------------------------------
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserProfile();
 
       match /notes/{noteId} {
         allow read, delete: if isOwner(userId);
@@ -137,6 +138,20 @@ service cloud.firestore {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && docId == 'preferences' && isValidSettings();
       }
+    }
+
+    function isValidUserProfile() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'displayName',
+          'email',
+          'photoUrl',
+          'updatedAt'
+        ])
+        && (!('displayName' in d) || isOptString(d.displayName, 128))
+        && (!('email' in d) || isOptString(d.email, 254))
+        && (!('photoUrl' in d) || isOptString(d.photoUrl, 512))
+        && (!('updatedAt' in d) || (d.updatedAt is int && d.updatedAt >= 0) || d.updatedAt is timestamp);
     }
 
     function isValidNote(userId, noteId) {
@@ -251,16 +266,16 @@ service cloud.firestore {
         ])
         && isOptString(d.programme, 128)
         && d.theme_mode is string && d.theme_mode.size() <= 32
-        && d.theme_accent is int
+        && d.theme_accent is int && d.theme_accent >= 0 && d.theme_accent <= 50
         && d.notifications_enabled is bool
-        && d.class_alarm_lead_minutes is int
-        && d.task_reminder_lead_hours is int
+        && d.class_alarm_lead_minutes is int && d.class_alarm_lead_minutes >= 0 && d.class_alarm_lead_minutes <= 1440
+        && d.task_reminder_lead_hours is int && d.task_reminder_lead_hours >= 0 && d.task_reminder_lead_hours <= 720
         && d.alarm_vibration is bool
         && (!('daily_digest_enabled' in d) || d.daily_digest_enabled is bool)
         && (!('alarm_sound' in d) || (d.alarm_sound is string && d.alarm_sound.size() <= 64))
         && d.academic_year is string && d.academic_year.size() <= 32
         && d.semester is string && d.semester.size() <= 32
-        && d.updated_at is int;
+        && d.updated_at is int && d.updated_at >= 0;
     }
 
     // Default deny for anything not matched above.

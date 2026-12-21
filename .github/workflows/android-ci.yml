@@ -36,6 +36,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  python-tests:
+    name: Python Tooling Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: python3 -m pip install --disable-pip-version-check beautifulsoup4
+
+      - name: Run scraper & tooling unit tests
+        run: python3 -m unittest discover -s tools/tests -v
+
   build:
     name: Build & Test
     runs-on: ubuntu-latest

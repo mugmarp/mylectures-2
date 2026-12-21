@@ -9,8 +9,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
 /**
@@ -37,11 +41,17 @@ object InAppUpdateManager {
     private var cachedUpdateInfo: Pair<Long, AppUpdateInfo?>? = null
     private const val CACHE_TTL_MS = 15 * 60 * 1000L // 15 minutes
 
+    internal const val MAX_UPDATE_JSON_BYTES = 64L * 1024L
+    internal const val MAX_GITHUB_RELEASE_BYTES = 512L * 1024L
+    private const val MAX_REDIRECTS = 5
+    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+
     private val httpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -163,76 +173,140 @@ object InAppUpdateManager {
         }
     }
 
-    private fun fetchFromVersionJson(url: String): Result<AppUpdateInfo?> {
-        if (!isSecureHttpsUrl(url)) {
+    internal fun executeHttpsGetBounded(
+        url: String,
+        acceptHeader: String,
+        maxBytes: Long,
+        client: OkHttpClient = httpClient
+    ): Result<String> {
+        var currentUrl = url
+        if (!isSecureHttpsUrl(currentUrl)) {
             return Result.failure(SecurityException("Metadata URL must use HTTPS"))
         }
         return try {
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .header("User-Agent", "Lectures-Updater/${BuildConfig.VERSION_NAME}")
-                .build()
+            var redirects = 0
+            while (true) {
+                val request = Request.Builder()
+                    .url(currentUrl)
+                    .header("Accept", acceptHeader)
+                    .header("User-Agent", "Lectures-Updater/${BuildConfig.VERSION_NAME}")
+                    .build()
 
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return Result.failure(IllegalStateException("HTTP ${response.code} from version metadata"))
+                client.newCall(request).execute().use { response ->
+                    if (response.code in REDIRECT_CODES) {
+                        redirects++
+                        if (redirects > MAX_REDIRECTS) {
+                            return Result.failure(IOException("Too many redirects while fetching update metadata"))
+                        }
+                        val location = response.header("Location")
+                            ?: return Result.failure(IOException("Redirect response missing Location header"))
+                        val resolvedUrl = request.url.resolve(location)?.toString()
+                        if (!isSecureHttpsUrl(resolvedUrl)) {
+                            return Result.failure(SecurityException("Insecure or invalid redirect URL rejected"))
+                        }
+                        currentUrl = resolvedUrl!!
+                        return@use
+                    }
+
+                    if (!response.isSuccessful) {
+                        val message = if (response.code == 403 && currentUrl.contains("api.github.com")) {
+                            "GitHub API rate limit exceeded (HTTP 403)"
+                        } else {
+                            "HTTP ${response.code} from update endpoint"
+                        }
+                        return Result.failure(IllegalStateException(message))
+                    }
+
+                    val body = readBodyBounded(response, maxBytes)
+                    return Result.success(body)
                 }
-                val body = response.body?.string() ?: return Result.failure(IllegalStateException("Empty response body"))
-                val info = parseUpdateJson(body)
-                Result.success(info)
             }
+            @Suppress("UNREACHABLE_CODE")
+            Result.failure(IOException("Unexpected redirect termination"))
         } catch (e: Exception) {
-            Log.d(TAG, "fetchFromVersionJson failed: ${e.message}")
             Result.failure(e)
         }
     }
 
-    private fun fetchFromGitHubReleases(): Result<AppUpdateInfo?> {
-        return try {
-            val request = Request.Builder()
-                .url(GITHUB_RELEASES_API_URL)
-                .header("Accept", "application/vnd.github.v3+json")
-                .header("User-Agent", "Lectures-Updater/${BuildConfig.VERSION_NAME}")
-                .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val message = if (response.code == 403) {
-                        "GitHub API rate limit exceeded (HTTP 403)"
-                    } else {
-                        "HTTP ${response.code} from GitHub Releases"
-                    }
-                    return Result.failure(IllegalStateException(message))
-                }
-                val body = response.body?.string() ?: return Result.failure(IllegalStateException("Empty response body"))
-                val json = JSONObject(body)
-
-                val tagName = json.optString("tag_name", "").removePrefix("v")
-                val releaseNotes = json.optString("body", "Bug fixes and improvements")
-                val publishedAt = json.optString("published_at", "").ifBlank { null }
-                val releasePageUrl = json.optString("html_url", "").ifBlank { FALLBACK_RELEASES_WEB_URL }
-                if (!isSecureHttpsUrl(releasePageUrl)) {
-                    return Result.failure(SecurityException("Release URL must use HTTPS"))
-                }
-
-                val parsedCode = parseVersionCodeFromTag(tagName)
-
-                Result.success(
-                    AppUpdateInfo(
-                        versionCode = parsedCode,
-                        versionName = tagName.ifBlank { "Latest" },
-                        releaseNotes = releaseNotes,
-                        downloadUrl = releasePageUrl,
-                        fileSizeBytes = 0L,
-                        publishedAt = publishedAt
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            Log.d(TAG, "fetchFromGitHubReleases failed: ${e.message}")
-            Result.failure(e)
+    internal fun readBodyBounded(response: Response, maxBytes: Long): String {
+        val body = response.body ?: throw IllegalStateException("Empty response body")
+        val contentLength = body.contentLength()
+        if (contentLength > maxBytes) {
+            throw IOException("Update response exceeds maximum allowed size ($contentLength > $maxBytes bytes)")
         }
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0L
+        body.byteStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) {
+                    throw IOException("Update response exceeds maximum allowed size (> $maxBytes bytes)")
+                }
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toString(StandardCharsets.UTF_8.name())
+    }
+
+    private fun fetchFromVersionJson(url: String): Result<AppUpdateInfo?> {
+        val bodyResult = executeHttpsGetBounded(
+            url = url,
+            acceptHeader = "application/json",
+            maxBytes = MAX_UPDATE_JSON_BYTES
+        )
+        return bodyResult.fold(
+            onSuccess = { body -> Result.success(parseUpdateJson(body)) },
+            onFailure = { e ->
+                Log.d(TAG, "fetchFromVersionJson failed: ${e.message}")
+                Result.failure(e)
+            }
+        )
+    }
+
+    private fun fetchFromGitHubReleases(): Result<AppUpdateInfo?> {
+        val bodyResult = executeHttpsGetBounded(
+            url = GITHUB_RELEASES_API_URL,
+            acceptHeader = "application/vnd.github.v3+json",
+            maxBytes = MAX_GITHUB_RELEASE_BYTES
+        )
+        return bodyResult.fold(
+            onSuccess = { body ->
+                try {
+                    val json = JSONObject(body)
+
+                    val tagName = json.optString("tag_name", "").removePrefix("v")
+                    val releaseNotes = json.optString("body", "Bug fixes and improvements")
+                    val publishedAt = json.optString("published_at", "").ifBlank { null }
+                    val releasePageUrl = json.optString("html_url", "").ifBlank { FALLBACK_RELEASES_WEB_URL }
+                    if (!isSecureHttpsUrl(releasePageUrl)) {
+                        return Result.failure(SecurityException("Release URL must use HTTPS"))
+                    }
+
+                    val parsedCode = parseVersionCodeFromTag(tagName)
+
+                    Result.success(
+                        AppUpdateInfo(
+                            versionCode = parsedCode,
+                            versionName = tagName.ifBlank { "Latest" },
+                            releaseNotes = releaseNotes,
+                            downloadUrl = releasePageUrl,
+                            fileSizeBytes = 0L,
+                            publishedAt = publishedAt
+                        )
+                    )
+                } catch (e: Exception) {
+                    Log.d(TAG, "fetchFromGitHubReleases parse failed: ${e.message}")
+                    Result.failure(e)
+                }
+            },
+            onFailure = { e ->
+                Log.d(TAG, "fetchFromGitHubReleases failed: ${e.message}")
+                Result.failure(e)
+            }
+        )
     }
 
     fun parseUpdateJson(jsonString: String): AppUpdateInfo? {

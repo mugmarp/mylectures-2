@@ -16,5 +16,6 @@
     <exclude domain="sharedpref" path="mustime_inapp_notifications.xml" />
     <exclude domain="sharedpref" path="mustime_armed_alarms.xml" />
     <exclude domain="sharedpref" path="mustime_academic_calendar.xml" />
+    <exclude domain="sharedpref" path="mustime_feedback.xml" />
 </full-backup-content>
 

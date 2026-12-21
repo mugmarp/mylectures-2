@@ -74,12 +74,7 @@ class SyncRepository(
 
                 if (toUpsert.isNotEmpty() || toRemove.isNotEmpty()) {
                     scope.launch(Dispatchers.IO) {
-                        if (toUpsert.isNotEmpty()) {
-                            db.timetableDao().upsertEntries(toUpsert)
-                        }
-                        toRemove.forEach { key ->
-                            db.timetableDao().deleteByNaturalKey(key)
-                        }
+                        applyLiveTimetableChanges(toUpsert, toRemove)
                     }
                 }
             }
@@ -1007,6 +1002,31 @@ class SyncRepository(
                 com.lectures.core.storage.AttachmentStore.delete(context.applicationContext, orphanPath)
             }
         }
+    }
+
+    internal suspend fun applyLiveTimetableChanges(
+        toUpsert: List<TimetableEntry>,
+        toRemove: List<String>
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (toUpsert.isNotEmpty()) {
+            db.timetableDao().upsertEntries(toUpsert)
+        }
+        if (toRemove.isEmpty()) return@withContext true
+
+        val existingCount = db.timetableDao().getEntryCount()
+        val uniqueRemovals = toRemove.distinct()
+        val projectedCount = (existingCount - uniqueRemovals.size).coerceAtLeast(0)
+        if (!TimetableSyncWorker.isValidEntryCountForReplacement(existingCount, projectedCount)) {
+            Log.w(
+                TAG,
+                "Blocking suspicious live timetable removal batch (${uniqueRemovals.size} of $existingCount entries; $projectedCount would remain)."
+            )
+            return@withContext false
+        }
+        uniqueRemovals.forEach { key ->
+            db.timetableDao().deleteByNaturalKey(key)
+        }
+        true
     }
 
     companion object {
