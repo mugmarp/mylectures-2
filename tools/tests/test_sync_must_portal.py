@@ -367,7 +367,7 @@ class SyncMustPortalTests(unittest.TestCase):
         parsed = sync.parse_teaching_html(html_doc)
         self.assertEqual(len(parsed.entries), 1)
         entry = parsed.entries[0]
-        self.assertEqual(entry["natural_key"], "AB- MED_PCH|OBG3122/SUG3122|Monday|08:00")
+        self.assertEqual(entry["natural_key"], "AB- MED_PCH|OBG3122_SUG3122|Monday|08:00")
         self.assertEqual(entry["program_group"], "AB- MED/PCH")
         self.assertEqual(entry["course_code"], "OBG3122/SUG3122")
         self.assertEqual(entry["time_slot"], "08:00-09:00")
@@ -484,6 +484,111 @@ class SyncMustPortalTests(unittest.TestCase):
 
             self.assertEqual(p1.read_text(encoding="utf-8"), '["original"]\n')
             self.assertEqual(p2.read_text(encoding="utf-8"), '{"v": 1}\n')
+
+    def test_multi_entry_cell_splitting_hr_and_stacked_codes_with_rowspan(self) -> None:
+        html_doc = """
+        <html><head><title>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</h1>
+        <table><caption>BIT I</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th></tr>
+          <tr>
+            <td>08:00-09:00</td>
+            <td rowspan="2">CSC1101<br>Intro to Computing<br>Dr. A<br>LT1<hr>MTH1102<br>Calculus I<br>Dr. B<br>LT2</td>
+            <td>OBG3122/SUG3122<br>Combined Rotation<br>CLINICAL<br>Dr. C<br>Ward 4<br>PHY1103<br>Applied Physics<br>Dr. D<br>S101</td>
+          </tr>
+          <tr><td>09:00-10:00</td><td></td></tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(html_doc)
+        self.assertEqual(len(parsed.entries), 4)
+        by_code = {e["course_code"]: e for e in parsed.entries}
+
+        self.assertEqual(by_code["CSC1101"]["end_time"], "10:00")
+        self.assertEqual(by_code["CSC1101"]["room"], "LT1")
+        self.assertEqual(by_code["MTH1102"]["end_time"], "10:00")
+        self.assertEqual(by_code["MTH1102"]["room"], "LT2")
+
+        # Slash-combined single code stays intact while stacked next course code splits cleanly
+        self.assertIn("OBG3122/SUG3122", by_code)
+        self.assertEqual(by_code["OBG3122/SUG3122"]["natural_key"], "BIT I|OBG3122_SUG3122|Tuesday|08:00")
+        self.assertEqual(by_code["OBG3122/SUG3122"]["end_time"], "09:00")
+        self.assertEqual(by_code["PHY1103"]["room"], "S101")
+        self.assertEqual(by_code["PHY1103"]["lecturer"], "Dr. D")
+
+    def test_inline_cohorts_and_shared_with_aggregation(self) -> None:
+        html_doc = """
+        <html><head><title>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</h1>
+        <table><caption>BCS I</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th></tr>
+          <tr>
+            <td>08:00-09:00</td>
+            <td rowspan="2">CSC1101<br>Programming<br>LECTURE<br>Dr. Kato<br>LT1<br>With: BNS III, MBR III &amp; BCS I</td>
+            <td>MED2100<br>Grand Round</td>
+          </tr>
+          <tr><td>09:00-10:00</td><td></td></tr>
+        </table>
+        <table><caption>BIT I</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th></tr>
+          <tr>
+            <td>08:00-09:00</td>
+            <td rowspan="2">CSC1101<br>Programming<br>LECTURE<br>Dr. Kato<br>lt1</td>
+            <td>MED2100<br>Grand Round</td>
+          </tr>
+          <tr><td>09:00-10:00</td><td></td></tr>
+        </table>
+        <table><caption>BSE I</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th></tr>
+          <tr>
+            <td>08:00-09:00</td>
+            <td>CSC1101<br>Programming<br>LECTURE<br>Dr. Kato<br>LT1</td>
+            <td>MED2100<br>Grand Round</td>
+          </tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(html_doc)
+        self.assertEqual(len(parsed.entries), 6)
+
+        for entry in parsed.entries:
+            self.assertNotIn("_inline_cohorts", entry)
+            self.assertNotIn(entry["program_group"], entry["shared_with"])
+            self.assertEqual(entry["shared_with"], sorted(set(entry["shared_with"])))
+
+        by_key = {(e["program_group"], e["course_code"]): e for e in parsed.entries}
+
+        # BCS I and BIT I share the 08:00-10:00 rowspan block; BSE I only spans 08:00-09:00
+        bcs_csc = by_key[("BCS I", "CSC1101")]
+        self.assertEqual(bcs_csc["lecturer"], "Dr. Kato")
+        self.assertEqual(bcs_csc["room"], "LT1")
+        self.assertEqual(bcs_csc["shared_with"], ["BIT I", "BNS III", "MBR III"])
+
+        bit_csc = by_key[("BIT I", "CSC1101")]
+        self.assertEqual(bit_csc["shared_with"], ["BCS I"])
+
+        bse_csc = by_key[("BSE I", "CSC1101")]
+        self.assertEqual(bse_csc["shared_with"], [])
+
+        # room=None sessions sharing the exact slot still aggregate across cohorts
+        self.assertEqual(by_key[("BCS I", "MED2100")]["shared_with"], ["BIT I", "BSE I"])
+        self.assertEqual(by_key[("BIT I", "MED2100")]["shared_with"], ["BCS I", "BSE I"])
+        self.assertEqual(by_key[("BSE I", "MED2100")]["shared_with"], ["BCS I", "BIT I"])
+
+        # Unique natural keys across all cohort entries
+        keys = [e["natural_key"] for e in parsed.entries]
+        self.assertEqual(len(keys), len(set(keys)))
+
+        # Aggregation is idempotent
+        self.assertEqual(sync.aggregate_shared_cohorts(parsed.entries), parsed.entries)
+
+    def test_inline_shared_line_does_not_become_title_or_lecturer(self) -> None:
+        parsed = sync._parse_teaching_cell("CSC1101\n(Shared with: BIT I, BSE I)")
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed["course_title"], "CSC1101")
+        self.assertIsNone(parsed["lecturer"])
+        self.assertIsNone(parsed["room"])
+        self.assertNotIn("_inline_cohorts", parsed)
+
 
 
 if __name__ == "__main__":

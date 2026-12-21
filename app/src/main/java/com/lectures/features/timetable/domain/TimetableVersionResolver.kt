@@ -10,8 +10,8 @@ object TimetableVersionResolver {
     fun resolve(
         rawVersion: String?,
         isExplicitFinal: Boolean? = null,
-        academicYear: String = "2026/2027",
-        semester: String = "Semester 1",
+        academicYear: String = com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR,
+        semester: String = com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER,
         releaseNotes: String? = null,
         totalEntries: Int = 1304,
         lastUpdatedMillis: Long = System.currentTimeMillis()

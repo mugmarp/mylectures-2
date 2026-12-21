@@ -359,10 +359,15 @@ class TolerantTableParser(HTMLParser):
                     rowspan=self._safe_span(attr_map.get("rowspan")),
                 )
                 self._cell_parts = []
-            elif t in ("br", "p", "div", "hr") and self._current_cell is not None:
+            elif t == "hr" and self._current_cell is not None:
+                self._cell_parts.append("\n---\n")
+            elif t in ("br", "p", "div") and self._current_cell is not None:
                 self._cell_parts.append("\n")
-        elif self._table_depth > 1 and self._current_cell is not None and t in ("br", "tr", "p", "div"):
-            self._cell_parts.append("\n")
+        elif self._table_depth > 1 and self._current_cell is not None:
+            if t == "hr":
+                self._cell_parts.append("\n---\n")
+            elif t in ("br", "tr", "p", "div"):
+                self._cell_parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
@@ -817,12 +822,80 @@ def _clean_program_label(text: str) -> str:
     return clean_text(text).strip()
 
 
-def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
-    """Parse a FET-style teaching cell containing course code, title, type, lecturer, room."""
-    raw = html.unescape(cell_text or "").strip()
-    if not raw or raw in ("-", "---", "—", "BREAK", "LUNCH"):
+CELL_DIVIDER_RE = re.compile(r"^[-–—=]{3,}$")
+INLINE_SHARED_LINE_RE = re.compile(
+    r"^\s*\(?\s*(?:shared\s+with|with)\s*:?\s*([^)]+?)\s*\)?\s*$",
+    re.IGNORECASE,
+)
+SHARED_TOKEN_SPLIT_RE = re.compile(r"\s*(?:,|;|&|\band\b)\s*", re.IGNORECASE)
+
+
+def _extract_inline_cohorts(line: str) -> list[str] | None:
+    """Extract explicit inline cohort references such as 'With: BNS III, MBR III'."""
+    match = INLINE_SHARED_LINE_RE.match(line)
+    if not match:
         return None
-    lines = [clean_text(line) for line in re.split(r"[\r\n]+", raw) if clean_text(line)]
+    raw_list = match.group(1).strip()
+    if not raw_list:
+        return None
+    tokens = [clean_text(tok) for tok in SHARED_TOKEN_SPLIT_RE.split(raw_list)]
+    cohorts = [tok for tok in tokens if tok and len(tok) <= 32]
+    return cohorts if cohorts else None
+
+
+def _split_teaching_cell_blocks(cell_text: str) -> list[list[str]]:
+    """
+    Split a FET-style teaching cell into one or more logical session blocks.
+    Supports explicit <hr> / '---' separators and stacked course-code blocks.
+    """
+    raw = html.unescape(cell_text or "").strip()
+    if not raw:
+        return []
+
+    raw_lines = [clean_text(line) for line in re.split(r"[\r\n]+", raw) if clean_text(line)]
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    current_code: str | None = None
+
+    for line in raw_lines:
+        if CELL_DIVIDER_RE.match(line):
+            if current:
+                blocks.append(current)
+                current = []
+                current_code = None
+            continue
+        if line in ("-", "—") or line.upper() in ("BREAK", "LUNCH"):
+            if current:
+                blocks.append(current)
+                current = []
+                current_code = None
+            continue
+
+        line_code_match = COURSE_CODE_RE.match(line)
+        line_code = re.sub(r"\s+", "", line_code_match.group(1)) if line_code_match else None
+        if (
+            current
+            and line_code is not None
+            and current_code is not None
+            and line_code != current_code
+            and len(current) >= 2
+        ):
+            blocks.append(current)
+            current = [line]
+            current_code = line_code
+            continue
+
+        current.append(line)
+        if current_code is None and line_code is not None:
+            current_code = line_code
+
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
+    """Parse a single logical teaching session block into entry fields."""
     if not lines:
         return None
 
@@ -838,14 +911,14 @@ def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
             session_type = st
             break
 
-    # Heuristic line extraction: code/title first, room/lecturer in remaining lines
+    # Heuristic line extraction: code/title first, room/lecturer/inline cohorts in remaining lines
     consumed_second_line = False
     course_title = lines[0]
     if course_code in course_title.replace(" ", ""):
         remainder = re.sub(COURSE_CODE_RE, "", course_title, count=1).strip(" -:|,")
         if remainder:
             course_title = remainder
-        elif len(lines) > 1:
+        elif len(lines) > 1 and _extract_inline_cohorts(lines[1]) is None:
             course_title = lines[1]
             consumed_second_line = True
         else:
@@ -859,9 +932,14 @@ def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
 
     lecturer: str | None = None
     room: str | None = None
+    inline_cohorts: list[str] = []
     detail_start_idx = 2 if consumed_second_line else 1
     for line in lines[detail_start_idx:]:
         if not line:
+            continue
+        parsed_inline = _extract_inline_cohorts(line)
+        if parsed_inline is not None:
+            inline_cohorts.extend(parsed_inline)
             continue
         if session_type and line.upper() == session_type:
             continue
@@ -880,7 +958,120 @@ def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
         "session_type": session_type,
         "lecturer": lecturer,
         "room": room,
+        "_inline_cohorts": inline_cohorts,
     }
+
+
+def _parse_teaching_cell_entries(cell_text: str) -> list[dict[str, Any]]:
+    """Parse all valid teaching sessions stacked inside a single HTML cell."""
+    parsed_entries: list[dict[str, Any]] = []
+    for block in _split_teaching_cell_blocks(cell_text):
+        parsed = _parse_teaching_block(block)
+        if parsed is not None:
+            parsed_entries.append(parsed)
+    return parsed_entries
+
+
+def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
+    """Parse the first teaching session in a cell (kept for single-entry callers)."""
+    entries = _parse_teaching_cell_entries(cell_text)
+    if not entries:
+        return None
+    first = dict(entries[0])
+    first.pop("_inline_cohorts", None)
+    return first
+
+
+def aggregate_shared_cohorts(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Populate `shared_with` across cohorts sharing the exact same session slot
+    `(day, start_time, end_time, course_code, room)` plus any inline cell cohort hints.
+    """
+    slot_groups: dict[tuple[str, str, str, str, str], set[str]] = {}
+    for entry in entries:
+        room_norm = (entry.get("room") or "").strip().upper()
+        slot_key = (
+            entry["day"],
+            entry["start_time"],
+            entry.get("end_time") or "",
+            entry["course_code"].upper(),
+            room_norm,
+        )
+        slot_groups.setdefault(slot_key, set()).add(entry["program_group"])
+
+    result: list[dict[str, Any]] = []
+    for entry in entries:
+        cleaned = dict(entry)
+        inline_cohorts = cleaned.pop("_inline_cohorts", []) or []
+        own_group = cleaned["program_group"]
+        own_lower = own_group.lower()
+
+        room_norm = (cleaned.get("room") or "").strip().upper()
+        slot_key = (
+            cleaned["day"],
+            cleaned["start_time"],
+            cleaned.get("end_time") or "",
+            cleaned["course_code"].upper(),
+            room_norm,
+        )
+        cohorts_by_lower: dict[str, str] = {}
+        for cohort in list(cleaned.get("shared_with") or []) + list(slot_groups.get(slot_key, set())) + list(inline_cohorts):
+            label = clean_text(cohort)
+            if not label:
+                continue
+            low = label.lower()
+            if low == own_lower:
+                continue
+            cohorts_by_lower.setdefault(low, label)
+
+        cleaned["shared_with"] = sorted(cohorts_by_lower.values())
+        result.append(cleaned)
+    return result
+
+
+def _ingest_teaching_cell(
+    cell_obj: HtmlCell,
+    day: str,
+    slot: str,
+    start_time: str,
+    end_time: str,
+    program_group: str,
+    nk_group: str,
+    dedup: dict[str, dict[str, Any]],
+    seen_cells: dict[int, list[dict[str, Any]]],
+) -> None:
+    cell_id = id(cell_obj)
+    if cell_id in seen_cells:
+        for existing in seen_cells[cell_id]:
+            if existing["day"] == day and end_time > existing["end_time"]:
+                existing["end_time"] = end_time
+        return
+
+    parsed_entries = _parse_teaching_cell_entries(cell_obj.text)
+    if not parsed_entries:
+        return
+
+    registered: list[dict[str, Any]] = []
+    for parsed_cell in parsed_entries:
+        nk = f"{nk_group}|{sanitize_natural_key_part(parsed_cell['course_code'])}|{day}|{start_time}"
+        entry = {
+            "natural_key": nk,
+            "program_group": program_group,
+            "day": day,
+            "time_slot": slot,
+            "start_time": start_time,
+            "end_time": end_time,
+            "course_code": parsed_cell["course_code"],
+            "course_title": parsed_cell["course_title"],
+            "session_type": parsed_cell["session_type"],
+            "lecturer": parsed_cell["lecturer"],
+            "room": parsed_cell["room"],
+            "shared_with": [],
+            "_inline_cohorts": parsed_cell.get("_inline_cohorts", []),
+        }
+        dedup[nk] = entry
+        registered.append(entry)
+    seen_cells[cell_id] = registered
 
 
 def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
@@ -945,7 +1136,7 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
 
         # Mode A: columns are days, column 0 holds time slots (merge rowspan blocks sharing same HtmlCell)
         if day_cols:
-            seen_cells: dict[int, dict[str, Any]] = {}
+            seen_cells: dict[int, list[dict[str, Any]]] = {}
             for r_idx in range(header_row_idx + 1, len(grid)):
                 row = grid[r_idx]
                 if not row:
@@ -957,33 +1148,10 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                 for c_idx, day in day_cols.items():
                     if c_idx >= len(row):
                         continue
-                    cell_obj = row[c_idx]
-                    cell_id = id(cell_obj)
-                    if cell_id in seen_cells:
-                        existing = seen_cells[cell_id]
-                        if existing["day"] == day and end_time > existing["end_time"]:
-                            existing["end_time"] = end_time
-                        continue
-                    parsed_cell = _parse_teaching_cell(cell_obj.text)
-                    if not parsed_cell:
-                        continue
-                    nk = f"{nk_group}|{parsed_cell['course_code']}|{day}|{start_time}"
-                    entry = {
-                        "natural_key": nk,
-                        "program_group": program_group,
-                        "day": day,
-                        "time_slot": slot,
-                        "start_time": start_time,
-                        "end_time": end_time,
-                        "course_code": parsed_cell["course_code"],
-                        "course_title": parsed_cell["course_title"],
-                        "session_type": parsed_cell["session_type"],
-                        "lecturer": parsed_cell["lecturer"],
-                        "room": parsed_cell["room"],
-                        "shared_with": [],
-                    }
-                    dedup[nk] = entry
-                    seen_cells[cell_id] = entry
+                    _ingest_teaching_cell(
+                        row[c_idx], day, slot, start_time, end_time,
+                        program_group, nk_group, dedup, seen_cells,
+                    )
         # Mode B: columns are time slots, column 0 holds day names (merge colspan blocks sharing same HtmlCell)
         elif time_cols:
             seen_cells = {}
@@ -997,36 +1165,14 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                 for c_idx, (slot, start_time, end_time) in time_cols.items():
                     if c_idx >= len(row):
                         continue
-                    cell_obj = row[c_idx]
-                    cell_id = id(cell_obj)
-                    if cell_id in seen_cells:
-                        existing = seen_cells[cell_id]
-                        if existing["day"] == day and end_time > existing["end_time"]:
-                            existing["end_time"] = end_time
-                        continue
-                    parsed_cell = _parse_teaching_cell(cell_obj.text)
-                    if not parsed_cell:
-                        continue
-                    nk = f"{nk_group}|{parsed_cell['course_code']}|{day}|{start_time}"
-                    entry = {
-                        "natural_key": nk,
-                        "program_group": program_group,
-                        "day": day,
-                        "time_slot": slot,
-                        "start_time": start_time,
-                        "end_time": end_time,
-                        "course_code": parsed_cell["course_code"],
-                        "course_title": parsed_cell["course_title"],
-                        "session_type": parsed_cell["session_type"],
-                        "lecturer": parsed_cell["lecturer"],
-                        "room": parsed_cell["room"],
-                        "shared_with": [],
-                    }
-                    dedup[nk] = entry
-                    seen_cells[cell_id] = entry
+                    _ingest_teaching_cell(
+                        row[c_idx], day, slot, start_time, end_time,
+                        program_group, nk_group, dedup, seen_cells,
+                    )
 
+    aggregated = aggregate_shared_cohorts(list(dedup.values()))
     result.entries = sorted(
-        dedup.values(),
+        aggregated,
         key=lambda e: (e["program_group"], e["course_code"], e["day"], e["start_time"]),
     )
     if not result.entries:

@@ -56,10 +56,16 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
         _timetableStatusPref.value = status
     }
 
-    private val _academicYearPref = MutableStateFlow(prefs.getString(ACADEMIC_YEAR_KEY, "2026/2027") ?: "2026/2027")
+    private val _academicYearPref = MutableStateFlow(
+        prefs.getString(ACADEMIC_YEAR_KEY, com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR)
+            ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
+    )
     val academicYearPref: Flow<String> = _academicYearPref.asStateFlow()
 
-    private val _semesterPref = MutableStateFlow(prefs.getString(SEMESTER_KEY, "Semester 1") ?: "Semester 1")
+    private val _semesterPref = MutableStateFlow(
+        prefs.getString(SEMESTER_KEY, com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER)
+            ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
+    )
     val semesterPref: Flow<String> = _semesterPref.asStateFlow()
 
     private val _classAlarmLeadPref = MutableStateFlow(prefs.getInt(CLASS_ALARM_LEAD_KEY, 30))
@@ -82,8 +88,12 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
 
     fun isDailyDigestEnabled(): Boolean = prefs.getBoolean(DAILY_DIGEST_ENABLED_KEY, true)
 
-    fun getAcademicYear(): String = prefs.getString(ACADEMIC_YEAR_KEY, "2026/2027") ?: "2026/2027"
-    fun getSemester(): String = prefs.getString(SEMESTER_KEY, "Semester 1") ?: "Semester 1"
+    fun getAcademicYear(): String =
+        prefs.getString(ACADEMIC_YEAR_KEY, com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR)
+            ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
+    fun getSemester(): String =
+        prefs.getString(SEMESTER_KEY, com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER)
+            ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
 
     suspend fun setAcademicSession(academicYear: String, semester: String) {
         prefs.edit()
