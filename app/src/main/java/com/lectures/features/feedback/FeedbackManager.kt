@@ -51,10 +51,14 @@ class FeedbackManager(private val context: Context, private val etagStore: ETagS
     private val LOCAL_FEEDBACK_LOG_KEY = "cached_feedback_queue"
     private val PENDING_RETRY_QUEUE_KEY = "pending_feedback_retry_queue"
 
-    private val firestore: FirebaseFirestore? = try {
-        FirebaseFirestore.getInstance()
-    } catch (_: Throwable) {
+    private val firestore: FirebaseFirestore? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
         null
+    } else {
+        try {
+            FirebaseFirestore.getInstance()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private val queueMutex = Mutex()

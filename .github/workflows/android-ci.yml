@@ -46,7 +46,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
@@ -104,6 +104,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
           key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/libs.versions.toml') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
@@ -215,9 +216,6 @@ jobs:
 
           echo "has_upload_keystore=true" >> "$GITHUB_OUTPUT"
 
-      - name: Compile Kotlin (debug)
-        run: ./gradlew compileDebugKotlin --stacktrace --no-daemon
-
       - name: Assemble debug APK
         run: ./gradlew assembleDebug --stacktrace --no-daemon
 
@@ -324,6 +322,7 @@ jobs:
       # it makes the job report green while the step exits 1, which hides real
       # failures (that is exactly how a broken test compile went unnoticed).
       - name: Run unit tests
+        timeout-minutes: 15
         run: ./gradlew testDebugUnitTest --stacktrace --no-daemon
 
       - name: Upload Debug APK
@@ -368,33 +367,28 @@ jobs:
             echo "::error::mustime_prepopulated.db is missing; createFromAsset will fail"
             exit 1
           fi
-          # Fingerprint the committed asset so drift can be reported below.
-          BEFORE=$(sha256sum app/src/main/assets/mustime_prepopulated.db | cut -d' ' -f1)
-          echo "committed_asset_sha256=$BEFORE" >> "$GITHUB_ENV"
-
+          # Save a copy of the committed asset so we can compare logical schema/row equivalence
+          # instead of raw sha256sum (which differs across libsqlite3 version header bytes).
+          cp app/src/main/assets/mustime_prepopulated.db /tmp/committed_mustime_prepopulated.db
           python3 tools/generate_prepopulated_db.py --schemas app/schemas
-
-          AFTER=$(sha256sum app/src/main/assets/mustime_prepopulated.db | cut -d' ' -f1)
-          echo "rebuilt_asset_sha256=$AFTER" >> "$GITHUB_ENV"
 
       - name: Verify rebuilt prepackaged DB asset
         if: always()
         run: python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
 
       # The rebuilt asset only reaches the repo if a human commits the artifact.
-      # Surface the drift loudly so a stale asset cannot ship unnoticed.
+      # Compare logically so SQLite library version bytes do not trigger false alarms.
       - name: Report prepackaged DB asset drift
         if: always()
         run: |
-          if [ -z "${rebuilt_asset_sha256:-}" ]; then
-            echo "::warning::Prepackaged DB regeneration did not produce an output hash."
-          elif [ "${committed_asset_sha256:-}" != "${rebuilt_asset_sha256:-}" ]; then
-            echo "::warning::Committed mustime_prepopulated.db does not match the current schema. Download the 'prepopulated-db' artifact and commit it."
-            echo "  committed: ${committed_asset_sha256:-unknown}"
-            echo "  rebuilt:   ${rebuilt_asset_sha256:-unknown}"
+          if [ ! -f /tmp/committed_mustime_prepopulated.db ]; then
+            echo "::warning::Committed prepackaged DB snapshot missing; skipping logical comparison."
+          elif python3 tools/generate_prepopulated_db.py --compare-with /tmp/committed_mustime_prepopulated.db; then
+            echo "Prepackaged DB asset is logically up to date with the exported schema."
           else
-            echo "Prepackaged DB asset is up to date with the exported schema."
+            echo "::warning::Committed mustime_prepopulated.db does not match the current schema or timetable data. Download the 'prepopulated-db' artifact and commit it."
           fi
+          rm -f /tmp/committed_mustime_prepopulated.db
 
       - name: Upload regenerated prepackaged DB asset
         if: always()

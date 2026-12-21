@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
 class TimetableApplication : Application() {
     companion object {
         private const val TAG = "TimetableApplication"
+        internal fun isUnitTestEnvironment(): Boolean =
+            System.getProperty("lectures.unitTest") == "true"
     }
 
     lateinit var database: AppDatabase
@@ -48,28 +50,30 @@ class TimetableApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        try {
-            com.google.firebase.FirebaseApp.initializeApp(this)
-        } catch (e: Exception) {
-            Log.w(TAG, "Firebase initialization skipped or failed", e)
-        }
+        if (!isUnitTestEnvironment()) {
+            try {
+                com.google.firebase.FirebaseApp.initializeApp(this)
+            } catch (e: Exception) {
+                Log.w(TAG, "Firebase initialization skipped or failed", e)
+            }
 
-        // Install App Check: Debug provider in debug builds (via reflection so release builds
-        // compile cleanly without debug-only artifact on classpath), Play Integrity in release.
-        try {
-            val factory = if (BuildConfig.DEBUG) {
-                runCatching {
-                    val clazz = Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
-                    val getInstance = clazz.getMethod("getInstance")
-                    getInstance.invoke(null) as com.google.firebase.appcheck.AppCheckProviderFactory
-                }.getOrNull()
-            } else null
-            com.google.firebase.appcheck.FirebaseAppCheck.getInstance()
-                .installAppCheckProviderFactory(
-                    factory ?: com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
-                )
-        } catch (e: Exception) {
-            Log.w(TAG, "Firebase App Check installation skipped or failed", e)
+            // Install App Check: Debug provider in debug builds (via reflection so release builds
+            // compile cleanly without debug-only artifact on classpath), Play Integrity in release.
+            try {
+                val factory = if (BuildConfig.DEBUG) {
+                    runCatching {
+                        val clazz = Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
+                        val getInstance = clazz.getMethod("getInstance")
+                        getInstance.invoke(null) as com.google.firebase.appcheck.AppCheckProviderFactory
+                    }.getOrNull()
+                } else null
+                com.google.firebase.appcheck.FirebaseAppCheck.getInstance()
+                    .installAppCheckProviderFactory(
+                        factory ?: com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
+                    )
+            } catch (e: Exception) {
+                Log.w(TAG, "Firebase App Check installation skipped or failed", e)
+            }
         }
 
         // Load authoritative academic calendar dates (bundled asset first, then newer cached remote override)
@@ -126,8 +130,10 @@ class TimetableApplication : Application() {
         schedulePeriodicTimetableSync()
 
         // Ensure pre-packaged / asset database is hydrated locally without attaching network listeners
-        applicationScope.launch {
-            dataLoader.loadInitialDataIfNeeded()
+        if (!isUnitTestEnvironment()) {
+            applicationScope.launch {
+                dataLoader.loadInitialDataIfNeeded()
+            }
         }
 
         syncRepository.onRemoteSettingsPulled = {

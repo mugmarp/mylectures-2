@@ -35,11 +35,15 @@ import kotlinx.coroutines.withContext
  */
 class AuthRepository private constructor() {
 
-    private val auth: FirebaseAuth? = try {
-        FirebaseAuth.getInstance()
-    } catch (e: Throwable) {
-        Log.w(TAG, "FirebaseAuth initialization warning: ${e.message}")
+    private val auth: FirebaseAuth? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
         null
+    } else {
+        try {
+            FirebaseAuth.getInstance()
+        } catch (e: Throwable) {
+            Log.w(TAG, "FirebaseAuth initialization warning: ${e.message}")
+            null
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

@@ -353,13 +353,77 @@ def _split_top_level(s: str) -> list[str]:
     return out
 
 
+def compare_databases_logically(path_a: Path, path_b: Path) -> list[str]:
+    """
+    Compare two SQLite databases by schema, identity hash, metadata, and rows,
+    ignoring binary file-header metadata (such as libsqlite3 version bytes) that
+    varies across OS/Python builds.
+    """
+    diffs: list[str] = []
+    conn_a = sqlite3.connect(str(path_a))
+    conn_b = sqlite3.connect(str(path_b))
+    try:
+        uv_a = conn_a.execute("PRAGMA user_version").fetchone()[0]
+        uv_b = conn_b.execute("PRAGMA user_version").fetchone()[0]
+        if uv_a != uv_b:
+            diffs.append(f"user_version mismatch: {uv_a} vs {uv_b}")
+
+        sql_a = sorted(conn_a.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+        ).fetchall())
+        sql_b = sorted(conn_b.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+        ).fetchall())
+        if sql_a != sql_b:
+            diffs.append("sqlite_master schema definition mismatch")
+
+        tables_a = {r[0] for r in conn_a.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        )}
+        tables_b = {r[0] for r in conn_b.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        )}
+        if tables_a != tables_b:
+            diffs.append(f"table set mismatch: {sorted(tables_a)} vs {sorted(tables_b)}")
+            return diffs
+
+        for table in sorted(tables_a):
+            rows_a = sorted(conn_a.execute(f"SELECT * FROM `{table}`").fetchall())
+            rows_b = sorted(conn_b.execute(f"SELECT * FROM `{table}`").fetchall())
+            if rows_a != rows_b:
+                diffs.append(
+                    f"table `{table}` content mismatch ({len(rows_a)} vs {len(rows_b)} rows)"
+                )
+    finally:
+        conn_a.close()
+        conn_b.close()
+    return diffs
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--schemas", type=Path, default=DEFAULT_SCHEMA_DIR,
                     help="directory containing <db-class>/<version>.json")
     ap.add_argument("--check", action="store_true",
                     help="validate an existing asset without rebuilding")
+    ap.add_argument("--compare-with", type=Path, default=None,
+                    help="logically compare OUTPUT_DB against another SQLite DB file")
     args = ap.parse_args()
+
+    if args.compare_with is not None:
+        if not OUTPUT_DB.exists():
+            print(f"ERROR: {OUTPUT_DB} does not exist")
+            return 1
+        if not args.compare_with.exists():
+            print(f"ERROR: {args.compare_with} does not exist")
+            return 1
+        diffs = compare_databases_logically(args.compare_with, OUTPUT_DB)
+        if diffs:
+            for d in diffs:
+                print(f"  DIFF: {d}")
+            return 2
+        print("OK — databases are logically identical")
+        return 0
 
     schema = load_schema(args.schemas)
     identity_hash = schema["database"]["identityHash"]

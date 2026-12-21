@@ -42,10 +42,14 @@ class AnalyticsManager(private val context: Context) {
     private val KEY_ENROLLED_PROGRAMME = "telemetry_programme"
     private val KEY_TELEMETRY_ENABLED = "telemetry_enabled"
 
-    private val firestore: FirebaseFirestore? = try {
-        FirebaseFirestore.getInstance()
-    } catch (_: Throwable) {
+    private val firestore: FirebaseFirestore? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
         null
+    } else {
+        try {
+            FirebaseFirestore.getInstance()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private val featureLock = Any()

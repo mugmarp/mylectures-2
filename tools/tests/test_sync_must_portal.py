@@ -716,6 +716,45 @@ class SyncMustPortalTests(unittest.TestCase):
         self.assertEqual(by_code["PHS1121"]["shared_with"], ["BSP I", "PHA I"])
         self.assertEqual(by_code["MTH7102"]["course_title"], "Model Theory")
 
+    def test_slash_joined_clinical_ward_rounds_keep_lecturers_out_of_title(self) -> None:
+        teach_html = """
+        <html><head><title>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</h1>
+        <table><caption>AB-MED/PCH</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th><th>Wednesday</th></tr>
+          <tr>
+            <td>10:00-11:00</td>
+            <td rowspan="3">MBR V<br />OBG5112 /SUG5112  /PCH5112 /MED5112<br />Medical Ward<br /></td>
+            <td rowspan="3">MBR V<br />OBG5112 /SUG5112  /PCH5112 /MED5112<br />Peter  A. Kalubi, Samuel Jjunju, Musa  Kayondo, Felix Oyania<br />OBG Ward<br /></td>
+            <td rowspan="3">MBR III<br />SUG3122  / OBG3122 /PCH3212 /MED3122<br />Samuel Jjunju<br />Wards<br /></td>
+          </tr>
+          <tr><td>11:00-12:00</td></tr>
+          <tr><td>12:00-13:00</td></tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(teach_html)
+        by_day = {e["day"]: e for e in parsed.entries}
+        self.assertEqual(len(by_day), 3)
+
+        mon = by_day["Monday"]
+        self.assertEqual(mon["course_title"], "Clinical Ward Round")
+        self.assertIsNone(mon["lecturer"])
+        self.assertEqual(mon["room"], "Medical Ward")
+        self.assertNotIn("/", mon["natural_key"])
+
+        tue = by_day["Tuesday"]
+        self.assertEqual(tue["course_title"], "Clinical Ward Round")
+        self.assertEqual(
+            tue["lecturer"],
+            "Peter A. Kalubi, Samuel Jjunju, Musa Kayondo, Felix Oyania",
+        )
+        self.assertEqual(tue["room"], "OBG Ward")
+
+        wed = by_day["Wednesday"]
+        self.assertEqual(wed["course_title"], "Clinical Ward Round")
+        self.assertEqual(wed["lecturer"], "Samuel Jjunju")
+        self.assertEqual(wed["room"], "Wards")
+
 
 if __name__ == "__main__":
     unittest.main()

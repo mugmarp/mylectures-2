@@ -74,6 +74,8 @@ android {
         if (localRobolectricDir.exists()) {
           it.systemProperty("robolectric.dependency.dir", localRobolectricDir.absolutePath)
         }
+        // Prevent live Firebase/Firestore calls and startup DataLoader races when CI provisions google-services.json.
+        it.systemProperty("lectures.unitTest", "true")
       }
     }
   }

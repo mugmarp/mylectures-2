@@ -1008,6 +1008,45 @@ def _extract_header_cohorts(line: str) -> list[str] | None:
     return tokens
 
 
+NON_LECTURER_TITLE_WORDS_RE = re.compile(
+    r"\b("
+    r"introduction|theory|practical|practicals|tutorial|clinical|seminar|lecture|lab|"
+    r"health|medicine|surgery|paediatrics|obstetrics|gynaecology|nursing|biology|"
+    r"chemistry|physics|mathematics|engineering|programming|management|ethics|"
+    r"skills|research|project|anatomy|physiology|pathology|pharmacology|"
+    r"biochemistry|microbiology|statistics|economics|law|education|computing|"
+    r"systems|design|analysis|science|studies|business|entrepreneurship|communication|"
+    r"ward|wards|round|rounds|placement|rotation|clerkship"
+    r")\b",
+    re.IGNORECASE,
+)
+LECTURER_NAME_TOKEN_RE = re.compile(
+    r"^(?:(?:Dr|Prof|Mr|Mrs|Ms|Rev|Eng)\.?\s+)?[A-Z][a-zA-Z.'-]*(?:\s+[A-Z][a-zA-Z.'-]*){0,3}$"
+)
+
+
+def _looks_like_lecturer_list(line: str) -> bool:
+    """Detect single or comma-separated human lecturer names without course/room tokens."""
+    raw = clean_text(line)
+    if not raw or ROOM_HINT_RE.search(raw) or COURSE_CODE_RE.search(raw):
+        return False
+    if any(pattern.search(raw) for pattern, _ in SPECIAL_SESSION_CODES):
+        return False
+    if NON_LECTURER_TITLE_WORDS_RE.search(raw):
+        return False
+    if re.search(r"\d", raw):
+        return False
+    parts = [clean_text(part) for part in raw.split(",") if clean_text(part)]
+    if not parts:
+        return False
+    # Require either multiple comma-separated names or an explicit title / 2-4 word person name
+    if len(parts) == 1:
+        words = parts[0].split()
+        if not (PERSON_TITLE_PREFIX_RE.match(parts[0]) or 2 <= len(words) <= 4):
+            return False
+    return all(LECTURER_NAME_TOKEN_RE.match(part) for part in parts)
+
+
 def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
     """Parse a single logical teaching session block into entry fields."""
     if not lines:
@@ -1053,6 +1092,9 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
             session_type = st
             break
 
+    is_combined_code = "/" in course_code
+    has_ward_context = bool(re.search(r"\bwards?\b", joined, re.IGNORECASE))
+
     # Heuristic line extraction: code/title first, room/lecturer/inline cohorts in remaining lines
     consumed_second_line = False
     course_title = work_lines[0]
@@ -1064,9 +1106,12 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
             len(work_lines) > 1
             and _extract_inline_cohorts(work_lines[1]) is None
             and not ROOM_HINT_RE.search(work_lines[1])
+            and not (is_combined_code and _looks_like_lecturer_list(work_lines[1]))
         ):
             course_title = work_lines[1]
             consumed_second_line = True
+        elif is_combined_code:
+            course_title = "Clinical Ward Round" if has_ward_context else "Combined Session"
         else:
             course_title = work_lines[0] if is_special_block else course_code
     course_title = re.sub(
@@ -1079,7 +1124,11 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
         r"\s+(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB)\s*$",
         "",
         course_title,
-    ).strip(" -:|,") or course_code
+    ).strip(" -:|,") or (
+        ("Clinical Ward Round" if has_ward_context else "Combined Session")
+        if is_combined_code
+        else course_code
+    )
 
     lecturer: str | None = None
     room: str | None = None
@@ -1097,6 +1146,8 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
             continue
         if room is None and ROOM_HINT_RE.search(line):
             room = line
+        elif lecturer is None and _looks_like_lecturer_list(line):
+            lecturer = line
         elif lecturer is None and not re.search(r"^\d+$", line) and len(line.split()) <= 6:
             lecturer = line
         elif room is None:

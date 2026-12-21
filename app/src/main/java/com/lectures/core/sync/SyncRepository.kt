@@ -26,10 +26,14 @@ import kotlinx.coroutines.withContext
 
 class SyncRepository(
     private val db: AppDatabase,
-    private val firestore: FirebaseFirestore? = try {
-        FirebaseFirestore.getInstance()
-    } catch (e: Throwable) {
+    private val firestore: FirebaseFirestore? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
         null
+    } else {
+        try {
+            FirebaseFirestore.getInstance()
+        } catch (e: Throwable) {
+            null
+        }
     }
 ) {
     private val listenerLock = Any()

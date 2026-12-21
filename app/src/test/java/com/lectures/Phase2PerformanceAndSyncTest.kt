@@ -166,7 +166,7 @@ class Phase2PerformanceAndSyncTest {
                                     }
                                 """.trimIndent()
                                 val bytes = body.toByteArray()
-                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
                                 out.write(bytes)
                             }
                             requestLine.contains("timetable_export.json") && serveEntries.get() -> {
@@ -188,11 +188,11 @@ class Phase2PerformanceAndSyncTest {
                                     ]
                                 """.trimIndent()
                                 val bytes = body.toByteArray()
-                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
                                 out.write(bytes)
                             }
                             else -> {
-                                out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                                out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
                             }
                         }
                         out.flush()
@@ -351,7 +351,7 @@ class Phase2PerformanceAndSyncTest {
                                     }
                                 """.trimIndent()
                                 val bytes = body.toByteArray()
-                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
                                 out.write(bytes)
                             }
                             requestLine.contains("timetable_export.json") -> {
@@ -373,10 +373,10 @@ class Phase2PerformanceAndSyncTest {
                                     ]
                                 """.trimIndent()
                                 val bytes = body.toByteArray()
-                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
                                 out.write(bytes)
                             }
-                            else -> out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                            else -> out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
                         }
                         out.flush()
                     }

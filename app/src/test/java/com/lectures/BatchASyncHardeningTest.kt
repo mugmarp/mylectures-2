@@ -60,7 +60,7 @@ class BatchASyncHardeningTest {
                         val reason = if (code == 200) "OK" else "Not Found"
                         val out = s.getOutputStream()
                         out.write(
-                            "HTTP/1.1 $code $reason\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\n\r\n"
+                            "HTTP/1.1 $code $reason\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${body.size}\r\n\r\n"
                                 .toByteArray()
                         )
                         out.write(body)

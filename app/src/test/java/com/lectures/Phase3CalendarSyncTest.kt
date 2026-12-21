@@ -230,10 +230,10 @@ class Phase3CalendarSyncTest {
                         val out = s.getOutputStream()
                         if (requestLine.contains("/academic_calendar.json")) {
                             val bytes = remoteCalendar.toByteArray()
-                            out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
+                            out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray())
                             out.write(bytes)
                         } else {
-                            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                            out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
                         }
                         out.flush()
                     }
@@ -281,12 +281,12 @@ class Phase3CalendarSyncTest {
                         val out = s.getOutputStream()
                         if (requestLine.contains("/academic_calendar.json")) {
                             out.write(
-                                "HTTP/1.1 200 OK\r\nContent-Type: $contentType\r\nContent-Length: ${responseBody.size}\r\n\r\n"
+                                "HTTP/1.1 200 OK\r\nContent-Type: $contentType\r\nConnection: close\r\nContent-Length: ${responseBody.size}\r\n\r\n"
                                     .toByteArray()
                             )
                             out.write(responseBody)
                         } else {
-                            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                            out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
                         }
                         out.flush()
                     }
