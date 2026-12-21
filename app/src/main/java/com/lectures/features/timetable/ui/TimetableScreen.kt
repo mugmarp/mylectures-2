@@ -378,7 +378,7 @@ fun TimetableScreen(
             } else false
         },
         topBar = {
-            val semesterWeekLabel = remember(todayName, clockPulse) { TimeUtil.currentSemesterWeekLabel() }
+            val semesterWeekLabel = remember(todayName, clockPulse, calendarVersion) { TimeUtil.currentSemesterWeekLabel() }
             TimetableTopAppBar(
                 program = programme,
                 subtitle = if (programme.isNotBlank()) semesterWeekLabel else "Select Programme",

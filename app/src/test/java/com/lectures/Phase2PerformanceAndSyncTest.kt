@@ -134,6 +134,7 @@ class Phase2PerformanceAndSyncTest {
             totalEntries = 5,
             lastUpdatedMillis = 1_700_000_000_000L
         )
+        app.database.timetableDao().deleteAllEntries()
         app.database.timetableDao().upsertTimetableMetadata(initialMeta)
 
         val serveEntries = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -320,6 +321,7 @@ class Phase2PerformanceAndSyncTest {
             totalEntries = 5,
             lastUpdatedMillis = 1_700_000_000_000L
         )
+        app.database.timetableDao().deleteAllEntries()
         app.database.timetableDao().upsertTimetableMetadata(initialMeta)
 
         val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))

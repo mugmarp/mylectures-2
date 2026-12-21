@@ -744,12 +744,25 @@ class SettingsViewModel(
 
                     val existingCount = repository.dao.getEntryCount()
                     val localMeta = repository.getTimetableMetadata()
-                    val remoteMeta = repository.syncRepository?.fetchRemoteTimetableMetadata()
+                    val httpMeta = com.lectures.core.sync.TimetableSyncWorker.fetchFromHttp(getApplication())
+                    val fromHttp = httpMeta != null
+                    val remoteMeta = httpMeta ?: repository.syncRepository?.fetchRemoteTimetableMetadata()
                     if (remoteMeta != null) {
                         val needsEntriesFetch = existingCount == 0 ||
                             com.lectures.core.sync.TimetableSyncWorker.isNewerVersion(localMeta, remoteMeta)
                         if (needsEntriesFetch) {
-                            val syncedEntries = repository.syncRepository.syncRemoteTimetableEntries()
+                            var syncedEntries = 0
+                            val appDb = (application as? TimetableApplication)?.database
+                            if (fromHttp && dataLoader != null && appDb != null) {
+                                syncedEntries = com.lectures.core.sync.TimetableSyncWorker.syncEntriesFromHttp(
+                                    appContext = getApplication(),
+                                    dataLoader = dataLoader,
+                                    db = appDb
+                                )
+                            }
+                            if (syncedEntries == 0) {
+                                syncedEntries = repository.syncRepository?.syncRemoteTimetableEntries() ?: 0
+                            }
                             if (syncedEntries > 0) {
                                 val resolvedMeta = remoteMeta.copy(
                                     lastUpdated = if (remoteMeta.lastUpdated > 0L) remoteMeta.lastUpdated else System.currentTimeMillis(),

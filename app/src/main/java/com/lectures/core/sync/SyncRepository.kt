@@ -101,7 +101,7 @@ class SyncRepository(
                     val remoteUpdated = doc.getLong("last_updated")
                         ?: doc.getLong("updated_at")
                         ?: doc.getTimestamp("updated_at")?.toDate()?.time
-                        ?: System.currentTimeMillis()
+                        ?: 0L
 
                     val meta = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
                         rawVersion = versionLabel,
@@ -113,7 +113,23 @@ class SyncRepository(
                         lastUpdatedMillis = remoteUpdated
                     )
                     scope.launch(Dispatchers.IO) {
-                        db.timetableDao().upsertTimetableMetadata(meta)
+                        val localMeta = db.timetableDao().getTimetableMetadataSync()
+                        val matchesExistingSchedule = localMeta != null &&
+                            localMeta.versionLabel == meta.versionLabel &&
+                            localMeta.draftNumber == meta.draftNumber &&
+                            localMeta.isFinal == meta.isFinal &&
+                            localMeta.academicYear == meta.academicYear &&
+                            localMeta.semester == meta.semester &&
+                            localMeta.totalSessions == meta.totalSessions
+                        if (localMeta == null || (matchesExistingSchedule && meta.lastUpdated > 0L && meta.lastUpdated > localMeta.lastUpdated)) {
+                            val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
+                            db.timetableDao().upsertTimetableMetadata(resolvedMeta)
+                        } else if (!matchesExistingSchedule) {
+                            Log.d(
+                                TAG,
+                                "Skipping out-of-band Firestore metadata update (${meta.versionLabel} / ${meta.semester}) until matching entries sync."
+                            )
+                        }
                     }
                 }
             }
@@ -225,13 +241,20 @@ class SyncRepository(
                 .filter { it.id != "metadata" && it.id != "calendar" }
                 .mapNotNull { it.toTimetableEntry() }
                 .toList()
-            if (entries.isNotEmpty()) {
+            val existingCount = db.timetableDao().getEntryCount()
+            if (TimetableSyncWorker.isValidEntryCountForReplacement(existingCount, entries.size)) {
                 db.withTransaction {
                     db.timetableDao().deleteAllEntries()
                     db.timetableDao().insertAll(entries)
                 }
+                entries.size
+            } else {
+                Log.w(
+                    TAG,
+                    "Rejected suspicious Firestore timetable count (${entries.size} vs existing $existingCount); keeping cached entries."
+                )
+                0
             }
-            entries.size
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w(TAG, "syncRemoteTimetableEntries failed: ${e.message}")

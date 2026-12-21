@@ -234,15 +234,25 @@ class DataLoader(
                     obj.optString("release_notes").ifBlank { null }
                 } else null
                 val totalSessions = obj.optInt("total_sessions", 1304)
+                val lastUpdated = obj.optLong("last_updated", 0L)
+                val explicitDraftNumber = if (obj.has("draft_number") && !obj.isNull("draft_number")) {
+                    obj.optInt("draft_number").takeIf { it > 0 }
+                } else null
 
-                com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
+                val resolved = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
                     rawVersion = rawVersion,
                     isExplicitFinal = isExplicitFinal,
                     academicYear = acadYear,
                     semester = semester,
                     releaseNotes = releaseNotes,
-                    totalEntries = totalSessions
+                    totalEntries = totalSessions,
+                    lastUpdatedMillis = if (lastUpdated > 0L) lastUpdated else System.currentTimeMillis()
                 )
+                if (!resolved.isFinal && explicitDraftNumber != null) {
+                    resolved.copy(draftNumber = explicitDraftNumber)
+                } else {
+                    resolved
+                }
             }
         } catch (e: Exception) {
             com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(

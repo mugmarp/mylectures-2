@@ -321,7 +321,7 @@ fun AcademicProfileSheet(
                     val semesterRowValue = if (academicContext.semesterLabel == "Academic Recess") {
                         "Between Semesters"
                     } else {
-                        "$effectiveSemester • $academicWeek"
+                        "${academicContext.semesterLabel} • $academicWeek"
                     }
                     ProfileItemRow(icon = Icons.Outlined.CalendarMonth, label = "Semester", value = semesterRowValue)
                     academicContext.countdown?.let { cd ->

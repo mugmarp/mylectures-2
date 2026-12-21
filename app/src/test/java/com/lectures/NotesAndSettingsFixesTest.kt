@@ -313,10 +313,18 @@ class NotesAndSettingsFixesTest {
             com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL,
             null
         )
+        val previousMetadataUrl = syncPrefs.getString(
+            com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_METADATA_URL,
+            null
+        )
         syncPrefs.edit()
             .putString(
                 com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL,
                 "http://127.0.0.1:1/academic_calendar.json"
+            )
+            .putString(
+                com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_METADATA_URL,
+                "http://127.0.0.1:1/timetable_metadata.json"
             )
             .commit()
         try {
@@ -335,6 +343,11 @@ class NotesAndSettingsFixesTest {
                     remove(com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL)
                 } else {
                     putString(com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL, previousCalendarUrl)
+                }
+                if (previousMetadataUrl == null) {
+                    remove(com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_METADATA_URL)
+                } else {
+                    putString(com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_METADATA_URL, previousMetadataUrl)
                 }
             }.commit()
         }

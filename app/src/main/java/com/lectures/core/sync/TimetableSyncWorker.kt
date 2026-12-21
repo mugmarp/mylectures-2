@@ -84,7 +84,7 @@ class TimetableSyncWorker(
                         // 3. Download and atomically apply actual timetable entries BEFORE claiming schedules updated
                         var syncedCount = 0
                         if (fromHttp) {
-                            syncedCount = syncEntriesFromHttp(appContext, app)
+                            syncedCount = syncEntriesFromHttp(appContext, app.dataLoader, db)
                         }
                         if (syncedCount == 0) {
                             syncedCount = app.syncRepository.syncRemoteTimetableEntries()
@@ -97,7 +97,7 @@ class TimetableSyncWorker(
                                 syncedCount
                             }
                             val syncedMeta = remoteMeta.copy(
-                                lastUpdated = System.currentTimeMillis(),
+                                lastUpdated = if (remoteMeta.lastUpdated > 0L) remoteMeta.lastUpdated else System.currentTimeMillis(),
                                 totalSessions = resolvedTotalSessions
                             )
                             db.timetableDao().upsertTimetableMetadata(syncedMeta)
@@ -213,7 +213,19 @@ class TimetableSyncWorker(
             }
         }
 
-        private fun fetchFromHttp(appContext: Context): TimetableMetadata? {
+        private const val MAX_METADATA_BYTES = 64L * 1024L // 64 KB
+        private const val MAX_TIMETABLE_EXPORT_BYTES = 5L * 1024L * 1024L // 5 MB
+
+        internal fun isValidEntryCountForReplacement(existingCount: Int, incomingCount: Int): Boolean {
+            if (incomingCount <= 0) return false
+            return if (existingCount >= 100) {
+                incomingCount >= maxOf(100, existingCount / 2)
+            } else {
+                true
+            }
+        }
+
+        internal fun fetchFromHttp(appContext: Context): TimetableMetadata? {
             val prefs = appContext.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
             val url = prefs.getString(PREF_REMOTE_METADATA_URL, DEFAULT_METADATA_URL)
                 ?.takeIf { isAllowedSyncUrl(it) }
@@ -231,7 +243,17 @@ class TimetableSyncWorker(
                         Log.d(TAG, "Remote HTTP check returned code ${response.code}")
                         return null
                     }
-                    val bodyString = response.body?.string() ?: return null
+                    val body = response.body ?: return null
+                    if (body.contentLength() > MAX_METADATA_BYTES) {
+                        Log.w(TAG, "Rejected oversized timetable metadata response (${body.contentLength()} bytes)")
+                        return null
+                    }
+                    val source = body.source()
+                    if (source.request(MAX_METADATA_BYTES + 1L)) {
+                        Log.w(TAG, "Rejected oversized timetable metadata stream (exceeded $MAX_METADATA_BYTES bytes)")
+                        return null
+                    }
+                    val bodyString = source.readUtf8()
                     parseMetadataJson(bodyString)
                 }
             } catch (e: Exception) {
@@ -240,7 +262,11 @@ class TimetableSyncWorker(
             }
         }
 
-        private suspend fun syncEntriesFromHttp(appContext: Context, app: TimetableApplication): Int {
+        internal suspend fun syncEntriesFromHttp(
+            appContext: Context,
+            dataLoader: com.lectures.features.timetable.data.DataLoader,
+            db: AppDatabase
+        ): Int {
             val prefs = appContext.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
             val metadataUrl = prefs.getString(PREF_REMOTE_METADATA_URL, DEFAULT_METADATA_URL) ?: DEFAULT_METADATA_URL
             val exportUrl = prefs.getString(PREF_REMOTE_TIMETABLE_URL, null)
@@ -262,11 +288,26 @@ class TimetableSyncWorker(
                         Log.d(TAG, "Remote timetable entries fetch returned code ${response.code}")
                         return 0
                     }
-                    val bodyStream = response.body?.byteStream() ?: return 0
-                    val entries = app.dataLoader.parseEntriesFromStream(bodyStream)
-                    if (entries.isNotEmpty()) {
-                        app.dataLoader.replaceTimetableEntries(entries)
+                    val body = response.body ?: return 0
+                    if (body.contentLength() > MAX_TIMETABLE_EXPORT_BYTES) {
+                        Log.w(TAG, "Rejected oversized timetable export response (${body.contentLength()} bytes)")
+                        return 0
+                    }
+                    val source = body.source()
+                    if (source.request(MAX_TIMETABLE_EXPORT_BYTES + 1L)) {
+                        Log.w(TAG, "Rejected oversized timetable export stream (exceeded $MAX_TIMETABLE_EXPORT_BYTES bytes)")
+                        return 0
+                    }
+                    val payloadBytes = source.readByteArray()
+                    val entries = dataLoader.parseEntriesFromStream(java.io.ByteArrayInputStream(payloadBytes))
+                    val existingCount = db.timetableDao().getEntryCount()
+                    if (isValidEntryCountForReplacement(existingCount, entries.size)) {
+                        dataLoader.replaceTimetableEntries(entries)
                     } else {
+                        Log.w(
+                            TAG,
+                            "Rejected suspicious timetable export count (${entries.size} vs existing $existingCount); keeping cached entries."
+                        )
                         0
                     }
                 }

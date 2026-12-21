@@ -636,7 +636,7 @@ fun CalendarScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "2026/2027 Academic Schedule",
+                                text = "${uiState.academicContext.academicYear} Academic Schedule",
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -702,7 +702,7 @@ fun CalendarScreen(
                         item {
                             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                                 Text(
-                                    text = "2026/2027 Academic Schedule",
+                                    text = "${uiState.academicContext.academicYear} Academic Schedule",
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface

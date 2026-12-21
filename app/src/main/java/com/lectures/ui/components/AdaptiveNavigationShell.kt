@@ -54,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -184,7 +185,8 @@ fun AdaptiveNavigationRailOrSidebar(
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 val clockPulse = com.lectures.core.util.rememberLiveClockPulse()
-                                val academicWeek = remember(clockPulse) { TimeUtil.currentAcademicWeek() }
+                                val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsState()
+                                val academicWeek = remember(clockPulse, calendarVersion) { TimeUtil.currentAcademicWeek() }
                                 Column {
                                     Text(
                                         text = "Lectures",
