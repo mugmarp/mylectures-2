@@ -13,7 +13,7 @@ on:
       skip_teaching_export:
         description: 'Only check exam/calendar dates (skip teaching HTML)'
         type: boolean
-        default: false
+        default: true
 
 concurrency:
   group: sync-must-portal
@@ -45,7 +45,7 @@ jobs:
       - name: Run MUST portal sync
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
-          SKIP_TEACHING: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_teaching_export || false }}
+          SKIP_TEACHING: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_teaching_export || github.event_name != 'workflow_dispatch' }}
         run: |
           set -euo pipefail
           ARGS=(
@@ -72,8 +72,36 @@ jobs:
             echo "Timetable assets unchanged; skipping DB regeneration."
           fi
 
-      - name: Validate academic_calendar.json JSON syntax
-        run: python3 -m json.tool app/src/main/assets/academic_calendar.json > /dev/null
+      - name: Validate calendar, metadata, and timetable schemas
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          sys.path.insert(0, "tools")
+          import sync_must_portal as sync
+
+          with open("app/src/main/assets/academic_calendar.json", encoding="utf-8") as fh:
+              cal = json.load(fh)
+          cal_errors = sync.validate_calendar_schema(cal)
+          if cal_errors:
+              raise SystemExit(f"academic_calendar.json schema errors: {cal_errors}")
+
+          with open("app/src/main/assets/timetable_metadata.json", encoding="utf-8") as fh:
+              meta = json.load(fh)
+          with open("app/src/main/assets/timetable_export.json", encoding="utf-8") as fh:
+              entries = json.load(fh)
+          if not isinstance(entries, list) or not entries:
+              raise SystemExit("timetable_export.json must be a non-empty list")
+          keys = [e.get("natural_key", "") for e in entries]
+          if any(not k or "/" in k for k in keys):
+              raise SystemExit("timetable_export.json contains empty or '/' natural_key")
+          if len(keys) != len(set(keys)):
+              raise SystemExit("timetable_export.json contains duplicate natural_key values")
+          if meta.get("total_sessions") != len(entries):
+              raise SystemExit(
+                  f"total_sessions mismatch: metadata={meta.get('total_sessions')} export={len(entries)}"
+              )
+          print(f"Schema validation passed ({len(entries)} sessions, {len(cal.get('milestones', []))} milestones).")
+          PY
 
       - name: Commit and push updated assets
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
@@ -99,4 +127,8 @@ jobs:
           fi
 
           git commit -m "chore(sync): update MUST academic calendar & timetable assets"
-          git push origin main
+          if ! git push origin main; then
+            echo "::warning::Direct push to main failed (check branch protection or GITHUB_TOKEN permissions)."
+            echo "> **Warning:** Direct push to \`main\` was rejected (likely branch protection). Re-run with a PAT or open a PR." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

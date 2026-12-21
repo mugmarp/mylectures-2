@@ -20,7 +20,7 @@ Defined in [`app/build.gradle.kts`](../app/build.gradle.kts):
 | Release ProGuard File | `app/proguard-rules.pro` |
 
 ### Signing Configuration (`signingConfigs.release`)
-1. Reads `KEYSTORE_PATH` (default `${rootDir}/my-upload-key.jks`), `STORE_PASSWORD`, and `KEY_PASSWORD` with fixed `keyAlias = "upload"` (documented in [`signing.properties.example`](../signing.properties.example) and [`.env.example`](../.env.example)).
+1. Reads `KEYSTORE_PATH` (default `${rootDir}/my-upload-key.jks`), `STORE_PASSWORD`, `KEY_PASSWORD`, and `RELEASE_KEY_ALIAS` (documented in [`signing.properties.example`](../signing.properties.example) and [`.env.example`](../.env.example)).
 2. When no upload keystore exists on disk, `signingConfigs.release` automatically falls back to `${rootDir}/debug.keystore` (`androiddebugkey` / `android`) so local and unconfigured CI builds still assemble a signed APK.
 
 ---
@@ -32,8 +32,8 @@ Triggered on pushes to `main` and `test`, pull requests to `main`, and manual `w
 ### Pipeline Steps
 1. **SDK & Gradle Setup**: Sets up Temurin JDK 21, installs `platforms;android-36` / `platforms;android-36.1`, generates Gradle wrapper `9.3.1` (not checked into git), and generates an ephemeral `debug.keystore`.
 2. **Optional Secrets Injection**:
-   * `GOOGLE_SERVICES_JSON` → writes `app/google-services.json` if present (otherwise relies on `missingGoogleServicesStrategy = WARN`).
-   * `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD` → decodes `my-upload-key.jks` and validates alias `upload`.
+   * `GOOGLE_SERVICES_JSON_BASE64` → Base64-decodes into `app/google-services.json` if present (otherwise relies on `missingGoogleServicesStrategy = WARN`).
+   * `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`, `RELEASE_KEY_ALIAS` → decodes `my-upload-key.jks` and validates the configured alias.
 3. **Compile, Assemble & Verify Signature**:
    * Runs `compileDebugKotlin`, `assembleDebug`, and `assembleRelease`.
    * Extracts SHA-1/SHA-256 via `apksigner` and asserts the release APK certificate matches the active upload or fallback keystore.
@@ -43,10 +43,10 @@ Triggered on pushes to `main` and `test`, pull requests to `main`, and manual `w
 5. **Uploaded Artifacts**: `lectures-debug-apk`, `lectures-release-apk`, `test-report`, `prepopulated-db`, and `room-schemas`.
 
 ### 2B. Scheduled Portal Sync Workflow (`.github/workflows/sync-timetable.yml`)
-Runs daily at `04:00 UTC` (and manually via `workflow_dispatch` with optional `dry_run` and `skip_teaching_export` inputs):
+Runs daily at `04:00 UTC` (and manually via `workflow_dispatch` with optional `dry_run` and `skip_teaching_export` inputs; `skip_teaching_export` defaults to `true` on both cron and dispatch until teaching export parsing is verified against a live `index_teaching.html` snapshot):
 1. Runs `python3 -m unittest discover -s tools/tests -v` to verify scraper safeguards before touching assets.
-2. Runs `python3 tools/sync_must_portal.py --assets-dir app/src/main/assets` (stdlib-only Python) to inspect `timetable.must.ac.ug` (`index_teaching.html`, `index_end_of_semseter.html`, and `index_examination_monitoring_team.html`), strip HTML comments, ignore `#`/missing links, repair outlier header years, cross-check exam bounds, and enforce anti-downgrade (`FINAL` never replaced by `DRAFT`/empty).
-3. Regenerates and validates `app/src/main/assets/mustime_prepopulated.db` whenever `timetable_export.json` or `timetable_metadata.json` changes, then commits updated assets only when semantic diffs exist.
+2. Runs `python3 tools/sync_must_portal.py --assets-dir app/src/main/assets` (stdlib-only Python) to inspect `timetable.must.ac.ug` (`index_end_of_semseter.html`, `index_examination_monitoring_team.html`, and opt-in `index_teaching.html`), pin HTTPS redirects to the portal origin, strip HTML comments, ignore `#`/missing links, repair outlier header years safely, cross-check exam bounds, and enforce anti-downgrade (`FINAL` never replaced by `DRAFT`/empty).
+3. Regenerates `app/src/main/assets/mustime_prepopulated.db` when timetable assets change, validates `academic_calendar.json` via `validate_calendar_schema()` plus metadata/export integrity (`natural_key` uniqueness and `total_sessions` match), then commits updated assets only when semantic diffs exist.
 
 ---
 
@@ -103,11 +103,11 @@ Excludes SQLite write-ahead journals (`mustime_db-wal`, `mustime_db-shm`, `musti
 
 ## 5. Automated Testing & Visual Regression Matrix
 
-The test source set under `app/src/test/java/com/lectures/` comprises **36 Kotlin test files (`269` `@Test` cases)** plus **5 Roborazzi visual snapshot tests** under `app/src/test/screenshots/`.
+The test source set under `app/src/test/java/com/lectures/` comprises **40 Kotlin test files (`298` `@Test` cases)** plus **5 Roborazzi visual snapshot tests** under `app/src/test/screenshots/`.
 
 ### Verification Commands
 ```bash
-# Run all 36 Robolectric, Room, security, UI & policy suites
+# Run all 40 Robolectric, Room, security, UI & policy suites
 gradle :app:testDebugUnitTest
 
 # Verify Roborazzi screenshots against committed PNGs (or update with recordRoborazziDebug)

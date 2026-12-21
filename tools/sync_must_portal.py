@@ -28,7 +28,9 @@ from __future__ import annotations
 import argparse
 import calendar as py_calendar
 import datetime as dt
+import gzip
 import html
+import io
 import json
 import os
 import re
@@ -85,7 +87,9 @@ DAY_LOOKUP.update({
 
 ROMAN_SEM_MAP = {"I": 1, "1": 1, "FIRST": 1, "II": 2, "2": 2, "SECOND": 2}
 
-COURSE_CODE_RE = re.compile(r"\b([A-Z]{2,5}\s?\d{3,4}[A-Z]?)\b")
+COURSE_CODE_RE = re.compile(
+    r"\b([A-Z]{2,5}\s?\d{3,4}[A-Z]?(?:\s*/\s*[A-Z]{2,5}\s?\d{3,4}[A-Z]?)*)\b"
+)
 TIME_RANGE_RE = re.compile(
     r"(\d{1,2})\s*[:.]\s*(\d{2})\s*[-–—to]+\s*(\d{1,2})\s*[:.]\s*(\d{2})",
     re.IGNORECASE,
@@ -118,6 +122,57 @@ def strip_html_comments(raw_html: str) -> str:
 
 def clean_text(value: str) -> str:
     return WHITESPACE_RE.sub(" ", html.unescape(value or "")).strip()
+
+
+def clean_cell_text(value: str) -> str:
+    """Normalize inline whitespace inside each line while preserving line breaks."""
+    raw = html.unescape(value or "")
+    lines = [
+        re.sub(r"[ \t\f\v]+", " ", part).strip()
+        for part in re.split(r"[\r\n]+", raw)
+    ]
+    return "\n".join(line for line in lines if line)
+
+
+def sanitize_natural_key_part(value: str) -> str:
+    """Replace Firestore-forbidden path separators in natural_key segments."""
+    return clean_text(value).replace("/", "_")
+
+
+PRESERVED_ACRONYMS = {
+    "MUST", "CVE", "MBA", "BCS", "BIT", "BSE", "EEE", "BME", "PEEM", "MIE",
+    "MBR", "PHA", "BNS", "MLS", "BSP", "PHS", "DCM", "DEM", "DCAM", "DLT",
+    "BPCD", "BGWH", "IT", "ICT", "PG", "UG", "LT", "LAB", "I", "II", "III",
+    "IV", "V", "VI", "VII", "VIII", "IX", "X",
+}
+MINOR_TITLE_WORDS = {"of", "and", "for", "in", "to", "the", "at", "on", "by"}
+
+
+def smart_title_case(text: str) -> str:
+    """Convert ALL-CAPS portal labels to readable title case while preserving acronyms & Roman numerals."""
+    if not text or not text.isupper():
+        return text
+
+    def _convert_token(token: str, is_first: bool) -> str:
+        if not token:
+            return token
+        parts = re.split(r"([/\-()&,:;])", token)
+        out: list[str] = []
+        for idx, part in enumerate(parts):
+            if not part or re.fullmatch(r"[/\-()&,:;]", part):
+                out.append(part)
+                continue
+            upper = part.upper()
+            if upper in PRESERVED_ACRONYMS or re.fullmatch(r"\d+(?:ST|ND|RD|TH)?", upper):
+                out.append(upper if upper in PRESERVED_ACRONYMS else part.lower())
+            elif not is_first and idx == 0 and part.lower() in MINOR_TITLE_WORDS:
+                out.append(part.lower())
+            else:
+                out.append(part.capitalize())
+        return "".join(out)
+
+    words = text.split()
+    return " ".join(_convert_token(w, i == 0) for i, w in enumerate(words))
 
 
 def normalize_url(href: str | None, base_url: str = PORTAL_BASE_URL) -> str | None:
@@ -210,6 +265,7 @@ class TolerantTableParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title: str = ""
         self.headings: list[str] = []
+        self.primary_headings: list[str] = []
         self.tables: list[HtmlTable] = []
 
         self._in_ignored = 0
@@ -238,7 +294,7 @@ class TolerantTableParser(HTMLParser):
 
     def _close_cell(self) -> None:
         if self._current_cell is not None and self._current_row is not None:
-            self._current_cell.text = clean_text(" ".join(self._cell_parts))
+            self._current_cell.text = clean_cell_text(" ".join(self._cell_parts))
             self._current_row.append(self._current_cell)
         self._current_cell = None
         self._cell_parts = []
@@ -326,6 +382,8 @@ class TolerantTableParser(HTMLParser):
             text = clean_text(" ".join(self._heading_parts))
             if text:
                 self.headings.append(text)
+                if t in ("h1", "h2"):
+                    self.primary_headings.append(text)
                 self._last_heading = text
             self._heading_tag = None
             self._heading_parts = []
@@ -506,56 +564,87 @@ def discover_portal_links(raw_html: str | None) -> DiscoveredLinks:
     return result
 
 
-def parse_page_metadata(title: str, headings: list[str], tables: list[HtmlTable]) -> PageMetadata:
-    """Detect academic year, semester number, and FINAL/DRAFT status from headings/title."""
-    candidates: list[str] = []
+def parse_page_metadata(
+    title: str,
+    headings: list[str],
+    tables: list[HtmlTable],
+    primary_headings: list[str] | None = None,
+) -> PageMetadata:
+    """Detect academic year, semester number, and FINAL/DRAFT status from title and primary headings."""
+    high_priority: list[str] = []
     if title:
-        candidates.append(title)
-    candidates.extend(headings[:12])
-    if tables:
-        if tables[0].caption:
-            candidates.append(tables[0].caption)
-        if tables[0].heading_before:
-            candidates.append(tables[0].heading_before)
+        high_priority.append(title)
+    if primary_headings is not None:
+        high_priority.extend(primary_headings[:6])
+    else:
+        high_priority.extend(headings[:2])
 
-    combined = " | ".join(candidates)
+    all_candidates: list[str] = list(high_priority)
+    for h in headings[:12]:
+        if h not in all_candidates:
+            all_candidates.append(h)
+    if tables:
+        if tables[0].caption and tables[0].caption not in all_candidates:
+            all_candidates.append(tables[0].caption)
+        if tables[0].heading_before and tables[0].heading_before not in all_candidates:
+            all_candidates.append(tables[0].heading_before)
+
+    combined_all = " | ".join(all_candidates)
     meta = PageMetadata()
 
-    year_match = ACAD_YEAR_RE.search(combined)
+    year_match = ACAD_YEAR_RE.search(" | ".join(high_priority)) or ACAD_YEAR_RE.search(combined_all)
     if year_match:
         start_y, end_y = int(year_match.group(1)), int(year_match.group(2))
         if end_y == start_y + 1:
             meta.academic_year = f"{start_y}/{end_y}"
 
-    sem_match = SEMESTER_RE.search(combined)
+    sem_match = SEMESTER_RE.search(" | ".join(high_priority)) or SEMESTER_RE.search(combined_all)
     if sem_match:
         meta.semester_number = ROMAN_SEM_MAP.get(sem_match.group(1).upper())
 
-    # Prefer explicit version label from the first heading mentioning timetable/exam/teaching
-    for cand in candidates:
+    # Prefer explicit version label from title/h1/h2 mentioning timetable/exam/teaching
+    for cand in high_priority + all_candidates:
         if re.search(r"timetable|examination|exam|teaching", cand, re.IGNORECASE):
             meta.version_label = cand.strip()
             break
-    if not meta.version_label and candidates:
-        meta.version_label = candidates[0].strip()
+    if not meta.version_label and all_candidates:
+        meta.version_label = all_candidates[0].strip()
 
-    upper = combined.upper()
-    draft_match = DRAFT_RE.search(upper)
-    has_final = bool(re.search(r"\bFINAL\b", upper))
-    has_final_draft = bool(re.search(r"\bFINAL\s+DRAFT\b", upper))
+    # Classify version strictly from high-priority title/h1/h2 first so lower notice headings
+    # (e.g., "Provisional room allocation below") cannot downgrade a FINAL timetable.
+    primary_upper = " | ".join(high_priority).upper()
+    fallback_upper = combined_all.upper()
+    status_source = primary_upper if primary_upper.strip() else fallback_upper
 
-    if has_final_draft or (has_final and not draft_match):
-        meta.version_status = "FINAL"
-        meta.draft_number = None
+    draft_match = DRAFT_RE.search(status_source)
+    has_final = bool(re.search(r"\bFINAL\b", status_source))
+    has_final_draft = bool(re.search(r"\bFINAL\s+DRAFT\b", status_source))
+
+    if has_final_draft:
+        # "FINAL DRAFT" is still a draft until formally released as FINAL.
+        meta.version_status = "DRAFT"
+        if draft_match and draft_match.group(2):
+            meta.draft_number = int(draft_match.group(2))
     elif draft_match:
         meta.version_status = "DRAFT"
         if draft_match.group(2):
             meta.draft_number = int(draft_match.group(2))
     elif has_final:
         meta.version_status = "FINAL"
-    elif tables:
-        # Tables exist without an explicit FINAL/DRAFT label: treat cautiously as DRAFT
-        meta.version_status = "DRAFT"
+        meta.draft_number = None
+    elif tables and re.search(r"\b(TIMETABLE|EXAMINATION|EXAM|TEACHING)\b", status_source):
+        # Only infer DRAFT from fallback headings if primary headings had no status at all.
+        fb_draft = DRAFT_RE.search(fallback_upper)
+        fb_final_draft = bool(re.search(r"\bFINAL\s+DRAFT\b", fallback_upper))
+        fb_final = bool(re.search(r"\bFINAL\b", fallback_upper))
+        if fb_final_draft or fb_draft:
+            meta.version_status = "DRAFT"
+            if fb_draft and fb_draft.group(2):
+                meta.draft_number = int(fb_draft.group(2))
+        elif fb_final:
+            meta.version_status = "FINAL"
+        else:
+            meta.version_status = "NOT_PUBLISHED"
 
     return meta
 
@@ -590,22 +679,28 @@ def parse_header_dates_with_outlier_repair(
     max_freq = max(year_counts.values())
     top_years = sorted(y for y, c in year_counts.items() if c == max_freq)
 
-    dominant_year = top_years[0]
-    if len(top_years) > 1 and academic_year:
-        m = ACAD_YEAR_RE.search(academic_year)
-        if m:
-            ay_start, ay_end = int(m.group(1)), int(m.group(2))
-            avg_month = sum(item[2] for item in parsed_items) / len(parsed_items)
-            preferred = ay_start if avg_month >= 7 else ay_end
-            if preferred in top_years:
-                dominant_year = preferred
+    dominant_year: int | None = top_years[0]
+    if len(top_years) > 1:
+        dominant_year = None
+        if academic_year:
+            m = ACAD_YEAR_RE.search(academic_year)
+            if m:
+                ay_start, ay_end = int(m.group(1)), int(m.group(2))
+                avg_month = sum(item[2] for item in parsed_items) / len(parsed_items)
+                preferred = ay_start if avg_month >= 7 else ay_end
+                if preferred in top_years:
+                    dominant_year = preferred
 
     repaired_dates: list[dt.date] = []
     repairs: list[str] = []
 
     for raw_text, year, month, day in parsed_items:
         effective_year = year
-        if year != dominant_year and year_counts[year] <= max(1, len(parsed_items) // 4):
+        if (
+            dominant_year is not None
+            and year != dominant_year
+            and year_counts[year] <= max(1, len(parsed_items) // 4)
+        ):
             # Only repair clear minority outlier years (e.g. 2023 typo inside 2026 headers)
             try:
                 dt.date(dominant_year, month, day)
@@ -642,7 +737,12 @@ def parse_exam_html(raw_html: str | None) -> ExamParseResult:
         result.warnings.append("Exam HTML contained zero tables; treating as NOT_PUBLISHED.")
         return result
 
-    meta = parse_page_metadata(parser.title, parser.headings, parser.tables)
+    meta = parse_page_metadata(
+        parser.title,
+        parser.headings,
+        parser.tables,
+        primary_headings=parser.primary_headings,
+    )
     result.academic_year = meta.academic_year
     result.semester_number = meta.semester_number
     result.status = meta.version_status
@@ -730,7 +830,7 @@ def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
     code_match = COURSE_CODE_RE.search(joined)
     if not code_match:
         return None
-    course_code = code_match.group(1).replace(" ", "")
+    course_code = re.sub(r"\s+", "", code_match.group(1))
 
     session_type: str | None = None
     for st in ("PRACTICAL", "TUTORIAL", "CLINICAL", "THEORY", "SEMINAR", "LECTURE", "LAB"):
@@ -739,12 +839,19 @@ def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
             break
 
     # Heuristic line extraction: code/title first, room/lecturer in remaining lines
+    consumed_second_line = False
     course_title = lines[0]
     if course_code in course_title.replace(" ", ""):
         remainder = re.sub(COURSE_CODE_RE, "", course_title, count=1).strip(" -:|,")
-        course_title = remainder or (lines[1] if len(lines) > 1 else course_code)
+        if remainder:
+            course_title = remainder
+        elif len(lines) > 1:
+            course_title = lines[1]
+            consumed_second_line = True
+        else:
+            course_title = course_code
     course_title = re.sub(
-        r"\b(THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB)\b",
+        r"\s*(?:\(\s*(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB)\s*\)|[-–:]\s*(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB))\s*$",
         "",
         course_title,
         flags=re.IGNORECASE,
@@ -752,14 +859,15 @@ def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
 
     lecturer: str | None = None
     room: str | None = None
-    for line in lines[1:]:
+    detail_start_idx = 2 if consumed_second_line else 1
+    for line in lines[detail_start_idx:]:
         if not line:
             continue
         if session_type and line.upper() == session_type:
             continue
         if line.replace(" ", "") == course_code:
             continue
-        if room is None and re.search(r"\b(LT|LAB|ROOM|RM|S\d{3}|E\d{3}|B\d{3}|HALL|AUD|CFL|OFL|GFL|FFL|SFL|TFL|K\d+|MB\d+)\b", line, re.IGNORECASE):
+        if room is None and re.search(r"\b(LT\d*|LAB|ROOM|RM|WARD|S\d{3}|E\d{3}|B\d{3}|HALL|AUD|CFL|OFL|GFL|FFL|SFL|TFL|K\d+|MB\d+)\b", line, re.IGNORECASE):
             room = line
         elif lecturer is None and not re.search(r"^\d+$", line) and len(line.split()) <= 6:
             lecturer = line
@@ -792,7 +900,12 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
         result.warnings.append("Teaching HTML contained zero tables.")
         return result
 
-    meta = parse_page_metadata(parser.title, parser.headings, parser.tables)
+    meta = parse_page_metadata(
+        parser.title,
+        parser.headings,
+        parser.tables,
+        primary_headings=parser.primary_headings,
+    )
     result.academic_year = meta.academic_year
     result.semester_number = meta.semester_number
     result.status = meta.version_status
@@ -818,6 +931,7 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
         if not program_group or header_row_idx >= len(grid):
             continue
 
+        nk_group = sanitize_natural_key_part(program_group)
         headers = grid[header_row_idx]
         day_cols: dict[int, str] = {}
         time_cols: dict[int, tuple[str, str, str]] = {}
@@ -829,8 +943,9 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
             if t:
                 time_cols[c_idx] = t
 
-        # Mode A: columns are days, column 0 holds time slots
+        # Mode A: columns are days, column 0 holds time slots (merge rowspan blocks sharing same HtmlCell)
         if day_cols:
+            seen_cells: dict[int, dict[str, Any]] = {}
             for r_idx in range(header_row_idx + 1, len(grid)):
                 row = grid[r_idx]
                 if not row:
@@ -842,11 +957,18 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                 for c_idx, day in day_cols.items():
                     if c_idx >= len(row):
                         continue
-                    parsed_cell = _parse_teaching_cell(row[c_idx].text)
+                    cell_obj = row[c_idx]
+                    cell_id = id(cell_obj)
+                    if cell_id in seen_cells:
+                        existing = seen_cells[cell_id]
+                        if existing["day"] == day and end_time > existing["end_time"]:
+                            existing["end_time"] = end_time
+                        continue
+                    parsed_cell = _parse_teaching_cell(cell_obj.text)
                     if not parsed_cell:
                         continue
-                    nk = f"{program_group}|{parsed_cell['course_code']}|{day}|{start_time}"
-                    dedup[nk] = {
+                    nk = f"{nk_group}|{parsed_cell['course_code']}|{day}|{start_time}"
+                    entry = {
                         "natural_key": nk,
                         "program_group": program_group,
                         "day": day,
@@ -860,8 +982,11 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                         "room": parsed_cell["room"],
                         "shared_with": [],
                     }
-        # Mode B: columns are time slots, column 0 holds day names
+                    dedup[nk] = entry
+                    seen_cells[cell_id] = entry
+        # Mode B: columns are time slots, column 0 holds day names (merge colspan blocks sharing same HtmlCell)
         elif time_cols:
+            seen_cells = {}
             for r_idx in range(header_row_idx + 1, len(grid)):
                 row = grid[r_idx]
                 if not row:
@@ -872,11 +997,18 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                 for c_idx, (slot, start_time, end_time) in time_cols.items():
                     if c_idx >= len(row):
                         continue
-                    parsed_cell = _parse_teaching_cell(row[c_idx].text)
+                    cell_obj = row[c_idx]
+                    cell_id = id(cell_obj)
+                    if cell_id in seen_cells:
+                        existing = seen_cells[cell_id]
+                        if existing["day"] == day and end_time > existing["end_time"]:
+                            existing["end_time"] = end_time
+                        continue
+                    parsed_cell = _parse_teaching_cell(cell_obj.text)
                     if not parsed_cell:
                         continue
-                    nk = f"{program_group}|{parsed_cell['course_code']}|{day}|{start_time}"
-                    dedup[nk] = {
+                    nk = f"{nk_group}|{parsed_cell['course_code']}|{day}|{start_time}"
+                    entry = {
                         "natural_key": nk,
                         "program_group": program_group,
                         "day": day,
@@ -890,6 +1022,8 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                         "room": parsed_cell["room"],
                         "shared_with": [],
                     }
+                    dedup[nk] = entry
+                    seen_cells[cell_id] = entry
 
     result.entries = sorted(
         dedup.values(),
@@ -1023,7 +1157,7 @@ def merge_exam_into_calendar(
         )
         return updated, False, notes
 
-    clean_label = exam_result.version_label.title() if exam_result.version_label.isupper() else exam_result.version_label
+    clean_label = smart_title_case(exam_result.version_label)
     changed = False
 
     if incoming_status == "FINAL":
@@ -1157,9 +1291,27 @@ def evaluate_teaching_update(
             m.get("total_sessions"),
         )
 
-    entries_same = json.dumps(existing_entries, sort_keys=True) == json.dumps(
-        teaching_result.entries, sort_keys=True
-    )
+    def _index_entries_by_key(items: list[dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
+        indexed: dict[str, dict[str, Any]] = {}
+        for item in items:
+            key = item.get("natural_key")
+            if not key or key in indexed:
+                return None
+            indexed[str(key)] = item
+        return indexed
+
+    incoming_by_key = _index_entries_by_key(teaching_result.entries)
+    if incoming_by_key is None:
+        notes.append("Rejected teaching scrape containing empty or duplicate natural_key values.")
+        return existing_metadata, existing_entries, False, notes
+
+    existing_by_key = _index_entries_by_key(existing_entries)
+    if existing_by_key is not None:
+        entries_same = existing_by_key == incoming_by_key
+    else:
+        entries_same = json.dumps(existing_entries, sort_keys=True) == json.dumps(
+            teaching_result.entries, sort_keys=True
+        )
     meta_same = semantic_meta(existing_metadata) == semantic_meta(new_meta)
 
     if entries_same and meta_same:
@@ -1177,8 +1329,32 @@ def evaluate_teaching_update(
 # HTTP & atomic file I/O
 # ---------------------------------------------------------------------------
 
+class _PortalRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Pin all redirects strictly to https://timetable.must.ac.ug."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        parsed = urllib.parse.urlparse(newurl)
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() != PORTAL_HOST:
+            raise urllib.error.HTTPError(
+                newurl,
+                code,
+                f"Blocked off-origin or insecure redirect to {newurl}",
+                headers,
+                fp,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _decompress_gzip_bounded(raw: bytes, max_bytes: int) -> bytes:
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+        out = gz.read(max_bytes + 1)
+    if len(out) > max_bytes:
+        raise ValueError(f"Decompressed gzip stream exceeded {max_bytes} bytes")
+    return out
+
+
 def fetch_portal_html(url: str | None) -> tuple[str | None, str | None]:
-    """Fetch HTML over HTTPS with size/timeout caps. Returns (html, error)."""
+    """Fetch HTML over HTTPS with origin-pinned redirects, bounded gzip, and size/timeout caps."""
     if not url:
         return None, "URL not available"
     parsed = urllib.parse.urlparse(url)
@@ -1192,8 +1368,9 @@ def fetch_portal_html(url: str | None) -> tuple[str | None, str | None]:
             "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
         },
     )
+    opener = urllib.request.build_opener(_PortalRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECONDS) as resp:
+        with opener.open(req, timeout=HTTP_TIMEOUT_SECONDS) as resp:
             status = getattr(resp, "status", 200)
             if status >= 400:
                 return None, f"HTTP {status} for {url}"
@@ -1203,6 +1380,9 @@ def fetch_portal_html(url: str | None) -> tuple[str | None, str | None]:
             raw = resp.read(MAX_HTML_BYTES + 1)
             if len(raw) > MAX_HTML_BYTES:
                 return None, f"Response stream exceeded {MAX_HTML_BYTES} bytes for {url}"
+            encoding = (resp.headers.get("Content-Encoding") or "").lower().strip()
+            if encoding == "gzip":
+                raw = _decompress_gzip_bounded(raw, MAX_HTML_BYTES)
             charset = resp.headers.get_content_charset() or "utf-8"
             return raw.decode(charset, errors="replace"), None
     except urllib.error.HTTPError as exc:
@@ -1229,6 +1409,30 @@ def atomic_write_json(path: Path, data: Any) -> None:
     except Exception:
         if os.path.exists(tmp_name):
             os.unlink(tmp_name)
+        raise
+
+
+def write_json_pair_atomic(first_path: Path, first_data: Any, second_path: Path, second_data: Any) -> None:
+    """Write two interdependent JSON files with rollback of the first if the second replace fails."""
+    first_backup = first_path.read_bytes() if first_path.exists() else None
+    first_replaced = False
+    try:
+        atomic_write_json(first_path, first_data)
+        first_replaced = True
+        atomic_write_json(second_path, second_data)
+    except Exception:
+        if first_replaced:
+            if first_backup is not None:
+                fd, tmp_name = tempfile.mkstemp(prefix=f".{first_path.name}.rb.", dir=str(first_path.parent))
+                try:
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(first_backup)
+                    os.replace(tmp_name, first_path)
+                except Exception:
+                    if os.path.exists(tmp_name):
+                        os.unlink(tmp_name)
+            elif first_path.exists():
+                first_path.unlink()
         raise
 
 
@@ -1320,11 +1524,15 @@ def run_sync(args: argparse.Namespace) -> int:
     )
     notes.extend(merge_notes)
 
+    schema_aborted = False
     if calendar_changed:
         schema_errors = validate_calendar_schema(merged_calendar)
         if schema_errors:
-            notes.append(f"Aborted calendar write due to schema errors: {'; '.join(schema_errors)}")
+            msg = f"Aborted calendar write due to schema errors: {'; '.join(schema_errors)}"
+            notes.append(msg)
+            print(f"::warning::{msg}", file=sys.stderr)
             calendar_changed = False
+            schema_aborted = True
         elif not args.dry_run:
             atomic_write_json(calendar_path, merged_calendar)
 
@@ -1348,8 +1556,10 @@ def run_sync(args: argparse.Namespace) -> int:
         )
         notes.extend(teach_notes)
         if teaching_changed and not args.dry_run:
-            atomic_write_json(export_path, new_entries)
-            atomic_write_json(metadata_path, new_meta)
+            write_json_pair_atomic(export_path, new_entries, metadata_path, new_meta)
+
+    if root_err and not args.root_file:
+        print(f"::warning::Portal root fetch failed: {root_err}", file=sys.stderr)
 
     report = {
         "exam_status": exam_result.status,
@@ -1384,7 +1594,7 @@ def run_sync(args: argparse.Namespace) -> int:
         with args.summary_file.open("a", encoding="utf-8") as fh:
             fh.write(summary_md)
 
-    return 0
+    return 2 if schema_aborted else 0
 
 
 def main(argv: list[str] | None = None) -> int:

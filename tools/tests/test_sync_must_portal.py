@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import gzip
 import json
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(TOOLS_DIR) not in sys.path:
@@ -254,7 +258,10 @@ class SyncMustPortalTests(unittest.TestCase):
         self.assertEqual(parsed.semester_number, 2)
         self.assertEqual(len(parsed.entries), 4)
         self.assertEqual(parsed.entries[0]["course_code"], "CVE1110")
+        self.assertEqual(parsed.entries[0]["course_title"], "Structural Analysis")
         self.assertEqual(parsed.entries[0]["session_type"], "THEORY")
+        self.assertEqual(parsed.entries[0]["lecturer"], "Dr. Okello")
+        self.assertEqual(parsed.entries[0]["room"], "LT1")
 
         # Existing FINAL Semester 1 with 100 entries rejects collapsed scrape (4 < 100)
         existing_meta = {
@@ -346,6 +353,137 @@ class SyncMustPortalTests(unittest.TestCase):
             self.assertEqual(updated["semesters"][1]["exam_status"], "FINAL")
             self.assertEqual(updated["semesters"][1]["exam_start_date"], "2027-05-12")
             self.assertEqual(sync.validate_calendar_schema(updated), [])
+
+    def test_rowspan_merges_multi_hour_block_and_sanitizes_slash_keys(self) -> None:
+        html_doc = """
+        <html><head><title>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</h1>
+        <table><caption>AB- MED/PCH</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th></tr>
+          <tr><td>08:00-09:00</td><td rowspan="2">OBG3122/SUG3122<br>Clinical Rotation<br>CLINICAL<br>Dr. Kato<br>Ward 4</td><td></td></tr>
+          <tr><td>09:00-10:00</td><td></td></tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(html_doc)
+        self.assertEqual(len(parsed.entries), 1)
+        entry = parsed.entries[0]
+        self.assertEqual(entry["natural_key"], "AB- MED_PCH|OBG3122/SUG3122|Monday|08:00")
+        self.assertEqual(entry["program_group"], "AB- MED/PCH")
+        self.assertEqual(entry["course_code"], "OBG3122/SUG3122")
+        self.assertEqual(entry["time_slot"], "08:00-09:00")
+        self.assertEqual(entry["start_time"], "08:00")
+        self.assertEqual(entry["end_time"], "10:00")
+        self.assertEqual(entry["lecturer"], "Dr. Kato")
+        self.assertEqual(entry["room"], "Ward 4")
+
+    def test_metadata_priority_final_draft_and_table_only_page(self) -> None:
+        # Lower heading mentioning provisional notice must not downgrade FINAL title
+        m_final = sync.parse_page_metadata(
+            title="2026/2027 Semester II FINAL Examination Timetable",
+            headings=["2026/2027 Semester II FINAL Examination Timetable", "Provisional room notice below"],
+            tables=[sync.HtmlTable()],
+            primary_headings=["2026/2027 Semester II FINAL Examination Timetable"],
+        )
+        self.assertEqual(m_final.version_status, "FINAL")
+
+        # FINAL DRAFT must be treated as DRAFT, never FINAL
+        m_final_draft = sync.parse_page_metadata(
+            title="2026/2027 Semester II FINAL DRAFT Examinations",
+            headings=[],
+            tables=[sync.HtmlTable()],
+            primary_headings=[],
+        )
+        self.assertEqual(m_final_draft.version_status, "DRAFT")
+
+        # Generic table page without timetable keyword stays NOT_PUBLISHED
+        m_notice = sync.parse_page_metadata(
+            title="Maintenance Notice",
+            headings=[],
+            tables=[sync.HtmlTable()],
+            primary_headings=[],
+        )
+        self.assertEqual(m_notice.version_status, "NOT_PUBLISHED")
+
+    def test_outlier_year_tie_and_smart_title_case(self) -> None:
+        dates, repairs = sync.parse_header_dates_with_outlier_repair(
+            ["Monday 1 Dec 2023", "Tuesday 2 Dec 2026"]
+        )
+        self.assertEqual(repairs, [])
+        self.assertEqual([d.year for d in dates], [2023, 2026])
+
+        self.assertEqual(
+            sync.smart_title_case("2026/2027 END OF SEMESTER II FINAL EXAMINATIONS TIMETABLE (CVE/MBA)"),
+            "2026/2027 End of Semester II Final Examinations Timetable (CVE/MBA)",
+        )
+
+    def test_redirect_handler_pins_origin_and_gzip_decompress_is_bounded(self) -> None:
+        handler = sync._PortalRedirectHandler()
+        req = urllib.request.Request("https://timetable.must.ac.ug/index_teaching.html")
+        with self.assertRaises(urllib.error.HTTPError):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example.com/p.html")
+        with self.assertRaises(urllib.error.HTTPError):
+            handler.redirect_request(req, None, 302, "Found", {}, "http://timetable.must.ac.ug/index_teaching.html")
+
+        compressed = gzip.compress(b"<html><body>ok</body></html>")
+        self.assertEqual(sync._decompress_gzip_bounded(compressed, 1024), b"<html><body>ok</body></html>")
+        huge = gzip.compress(b"A" * 2048)
+        with self.assertRaises(ValueError):
+            sync._decompress_gzip_bounded(huge, 1024)
+
+    def test_order_independent_diff_duplicate_rejection_and_pair_rollback(self) -> None:
+        e1 = {"natural_key": "A|C1|Monday|08:00", "course_code": "C1"}
+        e2 = {"natural_key": "A|C2|Monday|10:00", "course_code": "C2"}
+        existing_meta = {
+            "version_label": "Final Timetable",
+            "status": "Official Final",
+            "is_final": True,
+            "draft_number": None,
+            "academic_year": "2026/2027",
+            "semester": "Semester 1",
+            "total_sessions": 2,
+            "last_updated": 1700000000000,
+        }
+        reordered = sync.TeachingParseResult(
+            status="FINAL",
+            academic_year="2026/2027",
+            semester_number=1,
+            entries=[e2, e1],
+        )
+        _, _, changed, _ = sync.evaluate_teaching_update(
+            existing_meta, [e1, e2], reordered, allow_shrink=True
+        )
+        self.assertFalse(changed)
+
+        duped = sync.TeachingParseResult(
+            status="FINAL",
+            academic_year="2026/2027",
+            semester_number=1,
+            entries=[e1, dict(e1)],
+        )
+        _, _, changed_dup, notes_dup = sync.evaluate_teaching_update(
+            existing_meta, [e1, e2], duped, allow_shrink=True
+        )
+        self.assertFalse(changed_dup)
+        self.assertTrue(any("duplicate natural_key" in n for n in notes_dup))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = Path(tmp) / "export.json"
+            p2 = Path(tmp) / "meta.json"
+            p1.write_text('["original"]\n', encoding="utf-8")
+            p2.write_text('{"v": 1}\n', encoding="utf-8")
+            orig_write = sync.atomic_write_json
+
+            def fail_second(path: Path, data: object) -> None:
+                if path == p2:
+                    raise OSError("simulated disk full")
+                orig_write(path, data)
+
+            with mock.patch.object(sync, "atomic_write_json", side_effect=fail_second):
+                with self.assertRaises(OSError):
+                    sync.write_json_pair_atomic(p1, ["new"], p2, {"v": 2})
+
+            self.assertEqual(p1.read_text(encoding="utf-8"), '["original"]\n')
+            self.assertEqual(p2.read_text(encoding="utf-8"), '{"v": 1}\n')
 
 
 if __name__ == "__main__":

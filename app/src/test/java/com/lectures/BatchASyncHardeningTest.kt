@@ -249,4 +249,41 @@ class BatchASyncHardeningTest {
             assertEquals(2, app.database.timetableDao().getEntryCount())
         }
     }
+
+    @Test
+    fun parseMetadataJson_forwardsExplicitDraftNumberOnlyWhenNonFinal() {
+        val nonFinal = TimetableSyncWorker.parseMetadataJson(
+            """
+            {
+              "version_label": "Pre-release Schedule",
+              "is_final": false,
+              "draft_number": 3,
+              "academic_year": "2026/2027",
+              "semester": "Semester 2",
+              "total_sessions": 1200,
+              "last_updated": 1765000000000
+            }
+            """.trimIndent()
+        )
+        assertNotNull(nonFinal)
+        assertFalse(nonFinal!!.isFinal)
+        assertEquals(3, nonFinal.draftNumber)
+
+        val finalMeta = TimetableSyncWorker.parseMetadataJson(
+            """
+            {
+              "version_label": "Final Timetable",
+              "is_final": true,
+              "draft_number": 3,
+              "academic_year": "2026/2027",
+              "semester": "Semester 1",
+              "total_sessions": 1304,
+              "last_updated": 1765000000000
+            }
+            """.trimIndent()
+        )
+        assertNotNull(finalMeta)
+        assertTrue(finalMeta!!.isFinal)
+        assertNull(finalMeta.draftNumber)
+    }
 }

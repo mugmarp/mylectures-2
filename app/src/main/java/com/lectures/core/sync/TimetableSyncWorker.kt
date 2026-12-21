@@ -417,7 +417,11 @@ class TimetableSyncWorker(
                     else -> 0L
                 }
 
-                TimetableVersionResolver.resolve(
+                val explicitDraftNumber = if (obj.has("draft_number") && !obj.isNull("draft_number")) {
+                    obj.optInt("draft_number").takeIf { it > 0 }
+                } else null
+
+                val resolved = TimetableVersionResolver.resolve(
                     rawVersion = rawVersion,
                     isExplicitFinal = isExplicitFinal,
                     academicYear = acadYear,
@@ -426,6 +430,11 @@ class TimetableSyncWorker(
                     totalEntries = totalSessions,
                     lastUpdatedMillis = serverTimestamp
                 )
+                if (!resolved.isFinal && explicitDraftNumber != null) {
+                    resolved.copy(draftNumber = explicitDraftNumber)
+                } else {
+                    resolved
+                }
             } catch (_: Exception) {
                 null
             }

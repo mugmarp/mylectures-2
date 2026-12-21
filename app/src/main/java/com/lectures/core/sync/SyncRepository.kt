@@ -103,7 +103,9 @@ class SyncRepository(
                         ?: doc.getTimestamp("updated_at")?.toDate()?.time
                         ?: 0L
 
-                    val meta = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
+                    val explicitDraftNumber = doc.getLong("draft_number")?.toInt()?.takeIf { it > 0 }
+
+                    val resolvedMetaCandidate = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
                         rawVersion = versionLabel,
                         isExplicitFinal = isFinal,
                         academicYear = acadYear,
@@ -112,6 +114,11 @@ class SyncRepository(
                         totalEntries = totalSessions,
                         lastUpdatedMillis = remoteUpdated
                     )
+                    val meta = if (!resolvedMetaCandidate.isFinal && explicitDraftNumber != null) {
+                        resolvedMetaCandidate.copy(draftNumber = explicitDraftNumber)
+                    } else {
+                        resolvedMetaCandidate
+                    }
                     scope.launch(Dispatchers.IO) {
                         val localMeta = db.timetableDao().getTimetableMetadataSync()
                         val matchesExistingSchedule = localMeta != null &&
@@ -173,7 +180,9 @@ class SyncRepository(
                     ?: doc.getTimestamp("updated_at")?.toDate()?.time
                     ?: 0L
 
-                com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
+                val explicitDraftNumber = doc.getLong("draft_number")?.toInt()?.takeIf { it > 0 }
+
+                val resolved = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
                     rawVersion = versionLabel,
                     isExplicitFinal = isFinal,
                     academicYear = acadYear,
@@ -182,6 +191,11 @@ class SyncRepository(
                     totalEntries = totalSessions,
                     lastUpdatedMillis = remoteUpdated
                 )
+                if (!resolved.isFinal && explicitDraftNumber != null) {
+                    resolved.copy(draftNumber = explicitDraftNumber)
+                } else {
+                    resolved
+                }
             } else null
         } catch (e: Exception) {
             if (e is CancellationException) throw e

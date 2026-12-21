@@ -785,7 +785,8 @@ class SettingsViewModel(
                                     dataLoader.replaceTimetableEntries(entries)
                                 }
                                 dataLoader.loadMetadataFromAssets()?.let { meta ->
-                                    repository.updateTimetableMetadata(meta.copy(lastUpdated = System.currentTimeMillis()))
+                                    val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
+                                    repository.updateTimetableMetadata(resolvedMeta)
                                 }
                                 assetFallbackLoaded = true
                             }
@@ -799,7 +800,8 @@ class SettingsViewModel(
                         }
                         val meta = dataLoader.loadMetadataFromAssets()
                         if (meta != null) {
-                            repository.updateTimetableMetadata(meta.copy(lastUpdated = System.currentTimeMillis()))
+                            val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
+                            repository.updateTimetableMetadata(resolvedMeta)
                         }
                         assetFallbackLoaded = true
                     }
