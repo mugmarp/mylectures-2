@@ -276,7 +276,7 @@ Every push to `main` runs [`.github/workflows/android-ci.yml`](.github/workflows
 
 The workflow generates a throwaway debug keystore, since `debug.keystore` is gitignored. The release signing config falls back to the debug keystore when no upload key is present, so CI produces a signed release APK.
 
-`google-services.json` is injected from a GitHub Secret (`GOOGLE_SERVICES_JSON`) at build time. It is gitignored and never committed.
+`google-services.json` is injected from a GitHub Secret (`GOOGLE_SERVICES_JSON_BASE64`) at build time. It is gitignored and never committed.
 
 ---
 

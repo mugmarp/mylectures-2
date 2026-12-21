@@ -97,7 +97,8 @@ class SyncRepository(
                     val acadYear = doc.getString("academic_year") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
                     val semester = doc.getString("semester") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
                     val releaseNotes = doc.getString("release_notes")
-                    val totalSessions = doc.getLong("total_sessions")?.toInt() ?: 1304
+                    val totalSessions = doc.getLong("total_sessions")?.toInt()
+                        ?: com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS
                     val remoteUpdated = doc.getLong("last_updated")
                         ?: doc.getLong("updated_at")
                         ?: doc.getTimestamp("updated_at")?.toDate()?.time
@@ -174,7 +175,8 @@ class SyncRepository(
                 val acadYear = doc.getString("academic_year") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
                 val semester = doc.getString("semester") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
                 val releaseNotes = doc.getString("release_notes")
-                val totalSessions = doc.getLong("total_sessions")?.toInt() ?: 1304
+                val totalSessions = doc.getLong("total_sessions")?.toInt()
+                    ?: com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS
                 val remoteUpdated = doc.getLong("last_updated")
                     ?: doc.getLong("updated_at")
                     ?: doc.getTimestamp("updated_at")?.toDate()?.time

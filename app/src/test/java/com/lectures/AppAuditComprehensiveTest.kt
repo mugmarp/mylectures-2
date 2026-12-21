@@ -270,4 +270,37 @@ class AppAuditComprehensiveTest {
                 acadWeek.contains("Revision") || acadWeek.contains("Orientation")
         )
     }
+
+    @Test
+    fun testDataLoaderPreservesSmallerExistingSchedule() = runBlocking {
+        val testPrefsName = "test_loader_small_schedule_prefs"
+        context.getSharedPreferences(testPrefsName, Context.MODE_PRIVATE).edit().clear().commit()
+
+        val smallEntries = (1..5).map { idx ->
+            com.lectures.features.timetable.domain.TimetableEntry(
+                natural_key = "BCS I|CSC110$idx|Monday|08:00",
+                program_group = "BCS I",
+                day = "Monday",
+                time_slot = "08:00-09:00",
+                start_time = "08:00",
+                end_time = "09:00",
+                course_code = "CSC110$idx",
+                course_title = "Course $idx",
+                session_type = "LECTURE",
+                lecturer = "Dr. Test",
+                room = "LT1"
+            )
+        }
+        db.timetableDao().insertAll(smallEntries)
+        assertEquals(5, db.timetableDao().getEntryCount())
+
+        val loader = com.lectures.features.timetable.data.DataLoader(context, db, testPrefsName)
+        loader.loadInitialDataIfNeeded()
+
+        assertEquals(
+            "DataLoader must not wipe a valid non-empty schedule with fewer than 1,000 entries",
+            5,
+            db.timetableDao().getEntryCount()
+        )
+    }
 }

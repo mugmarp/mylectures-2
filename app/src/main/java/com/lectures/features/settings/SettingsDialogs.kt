@@ -433,7 +433,7 @@ internal fun VersionDetailsDialog(
                     Text("Scheduled Sessions", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        "${meta?.totalSessions ?: 1304} Sessions · ${UniversityDirectory.ALL_ROOMS.size} Rooms",
+                        "${meta?.totalSessions ?: com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS} Sessions · ${UniversityDirectory.ALL_ROOMS.size} Rooms",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.End,

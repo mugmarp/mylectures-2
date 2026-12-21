@@ -410,7 +410,7 @@ class TimetableSyncWorker(
                 val releaseNotes = if (obj.has("release_notes") && !obj.isNull("release_notes")) {
                     obj.optString("release_notes").ifBlank { null }
                 } else null
-                val totalSessions = obj.optInt("total_sessions", 1304)
+                val totalSessions = obj.optInt("total_sessions", TimetableMetadata.DEFAULT_TOTAL_SESSIONS)
                 val serverTimestamp = when {
                     obj.has("last_updated") -> obj.optLong("last_updated", 0L)
                     obj.has("updated_at") -> obj.optLong("updated_at", 0L)

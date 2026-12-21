@@ -27,27 +27,31 @@ class DataLoader(
             val assignmentDao = db.assignmentDao()
 
             val entryCount = dao.getEntryCount()
+            var effectiveEntryCount = entryCount
 
-            if (entryCount < 1000) {
+            if (entryCount == 0) {
                 val entries = loadFromAssets()
                 if (entries.isNotEmpty()) {
                     db.withTransaction {
-                        if (dao.getEntryCount() > 0) {
-                            dao.deleteAllEntries()
+                        if (dao.getEntryCount() == 0) {
+                            dao.insertAll(entries)
                         }
-                        dao.insertAll(entries)
                     }
+                    effectiveEntryCount = entries.size
                 }
             }
 
             // Ensure dynamic timetable metadata exists in DB
             val existingMeta = dao.getTimetableMetadataSync()
             if (existingMeta == null) {
-                val meta = loadMetadataFromAssets() ?: com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
-                    rawVersion = "Final Timetable",
-                    isExplicitFinal = true,
-                    totalEntries = 1304
-                )
+                val fallbackCount = effectiveEntryCount.takeIf { it > 0 }
+                    ?: com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS
+                val meta = loadMetadataFromAssets(fallbackTotalEntries = fallbackCount)
+                    ?: com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
+                        rawVersion = "Final Timetable",
+                        isExplicitFinal = true,
+                        totalEntries = fallbackCount
+                    )
                 dao.upsertTimetableMetadata(meta)
             }
 
@@ -223,7 +227,9 @@ class DataLoader(
         return list
     }
 
-    fun loadMetadataFromAssets(): com.lectures.features.timetable.domain.TimetableMetadata? {
+    fun loadMetadataFromAssets(
+        fallbackTotalEntries: Int = com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS
+    ): com.lectures.features.timetable.domain.TimetableMetadata? {
         return try {
             context.assets.open("timetable_metadata.json").use { inputStream ->
                 val jsonString = inputStream.bufferedReader().use { it.readText() }
@@ -235,7 +241,7 @@ class DataLoader(
                 val releaseNotes = if (obj.has("release_notes") && !obj.isNull("release_notes")) {
                     obj.optString("release_notes").ifBlank { null }
                 } else null
-                val totalSessions = obj.optInt("total_sessions", 1304)
+                val totalSessions = obj.optInt("total_sessions", fallbackTotalEntries)
                 val lastUpdated = obj.optLong("last_updated", 0L)
                 val explicitDraftNumber = if (obj.has("draft_number") && !obj.isNull("draft_number")) {
                     obj.optInt("draft_number").takeIf { it > 0 }
@@ -261,7 +267,7 @@ class DataLoader(
             com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
                 rawVersion = "Final Timetable",
                 isExplicitFinal = true,
-                totalEntries = 1304
+                totalEntries = fallbackTotalEntries
             )
         }
     }

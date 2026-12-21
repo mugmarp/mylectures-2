@@ -2,6 +2,7 @@ package com.lectures.core.analytics
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -27,6 +28,10 @@ import java.util.UUID
  * - Transparent disclosure in Terms & Regulations
  */
 class AnalyticsManager(private val context: Context) {
+    companion object {
+        private const val TAG = "AnalyticsManager"
+    }
+
     private val prefs = context.applicationContext.getSharedPreferences("mustime_analytics", Context.MODE_PRIVATE)
 
     private val KEY_INSTALL_ID = "telemetry_install_id"
@@ -138,7 +143,9 @@ class AnalyticsManager(private val context: Context) {
                 val json = JSONObject()
                 snapshot.forEach { (k, v) -> json.put(k, v) }
                 prefs.edit().putString(KEY_FEATURE_COUNTS, json.toString()).apply()
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to persist feature usage stats for '$featureName'", e)
+            }
         }
     }
 
@@ -158,7 +165,9 @@ class AnalyticsManager(private val context: Context) {
                     featureCountsCache[k] = json.getInt(k)
                 }
                 _featureStats.value = featureCountsCache.toMap()
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to load persisted feature usage stats", e)
+            }
         }
     }
 

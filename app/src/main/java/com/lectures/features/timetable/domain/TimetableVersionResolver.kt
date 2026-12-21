@@ -13,7 +13,7 @@ object TimetableVersionResolver {
         academicYear: String = com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR,
         semester: String = com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER,
         releaseNotes: String? = null,
-        totalEntries: Int = 1304,
+        totalEntries: Int = TimetableMetadata.DEFAULT_TOTAL_SESSIONS,
         lastUpdatedMillis: Long = System.currentTimeMillis()
     ): TimetableMetadata {
         val clean = rawVersion?.trim() ?: ""
@@ -39,7 +39,7 @@ object TimetableVersionResolver {
                 releaseNotes = releaseNotes ?: "Authoritative MUST Teaching Timetable approved by Academic Registrar",
                 lastUpdated = lastUpdatedMillis,
                 source = "MUST Academic Registrar",
-                totalSessions = if (totalEntries > 0) totalEntries else 1304
+                totalSessions = if (totalEntries > 0) totalEntries else TimetableMetadata.DEFAULT_TOTAL_SESSIONS
             )
         }
 
@@ -73,7 +73,7 @@ object TimetableVersionResolver {
             releaseNotes = releaseNotes ?: "MUST $semester Timetable Draft $draftNumber (Pending Final Ratification)",
             lastUpdated = lastUpdatedMillis,
             source = "MUST Academic Registrar",
-            totalSessions = if (totalEntries > 0) totalEntries else 1304
+            totalSessions = if (totalEntries > 0) totalEntries else TimetableMetadata.DEFAULT_TOTAL_SESSIONS
         )
     }
 }

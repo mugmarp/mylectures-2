@@ -21,8 +21,11 @@ data class TimetableMetadata(
     val releaseNotes: String? = null,
     val lastUpdated: Long = System.currentTimeMillis(),
     val source: String = "MUST Academic Registrar",
-    val totalSessions: Int = 1304
+    val totalSessions: Int = DEFAULT_TOTAL_SESSIONS
 ) {
+    companion object {
+        const val DEFAULT_TOTAL_SESSIONS = 1304
+    }
     val stage: TimetableStage
         get() = if (isFinal) TimetableStage.FINAL else TimetableStage.DRAFT
 

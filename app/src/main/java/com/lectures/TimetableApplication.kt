@@ -3,6 +3,7 @@ package com.lectures
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.util.Log
 import androidx.room.Room
 import com.lectures.core.database.AppDatabase
 import com.lectures.core.network.FirebaseFactory
@@ -23,6 +24,10 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 class TimetableApplication : Application() {
+    companion object {
+        private const val TAG = "TimetableApplication"
+    }
+
     lateinit var database: AppDatabase
     lateinit var etagStore: ETagStore
     lateinit var onboardingDataStore: OnboardingDataStore
@@ -45,7 +50,9 @@ class TimetableApplication : Application() {
 
         try {
             com.google.firebase.FirebaseApp.initializeApp(this)
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            Log.w(TAG, "Firebase initialization skipped or failed", e)
+        }
 
         // Install App Check: Debug provider in debug builds (via reflection so release builds
         // compile cleanly without debug-only artifact on classpath), Play Integrity in release.
@@ -61,7 +68,9 @@ class TimetableApplication : Application() {
                 .installAppCheckProviderFactory(
                     factory ?: com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
                 )
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            Log.w(TAG, "Firebase App Check installation skipped or failed", e)
+        }
 
         // Load authoritative academic calendar dates (bundled asset first, then newer cached remote override)
         com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this)
