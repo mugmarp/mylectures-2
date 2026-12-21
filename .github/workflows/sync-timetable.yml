@@ -1,0 +1,102 @@
+name: Sync MUST Portal — Calendar & Timetable
+
+on:
+  schedule:
+    # Daily at 04:00 UTC (07:00 EAT)
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run scraper without committing changes'
+        type: boolean
+        default: false
+      skip_teaching_export:
+        description: 'Only check exam/calendar dates (skip teaching HTML)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: sync-must-portal
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    name: Scrape & Update Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run scraper unit tests
+        run: python3 -m unittest discover -s tools/tests -v
+
+      - name: Run MUST portal sync
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          SKIP_TEACHING: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_teaching_export || false }}
+        run: |
+          set -euo pipefail
+          ARGS=(
+            --assets-dir app/src/main/assets
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+          if [ "$DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          if [ "$SKIP_TEACHING" = "true" ]; then
+            ARGS+=(--skip-teaching-export)
+          fi
+          python3 tools/sync_must_portal.py "${ARGS[@]}"
+
+      - name: Rebuild prepackaged DB if timetable assets changed
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- app/src/main/assets/timetable_export.json app/src/main/assets/timetable_metadata.json; then
+            echo "Timetable assets changed; regenerating mustime_prepopulated.db..."
+            python3 tools/generate_prepopulated_db.py --schemas app/schemas
+            python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
+          else
+            echo "Timetable assets unchanged; skipping DB regeneration."
+          fi
+
+      - name: Validate academic_calendar.json JSON syntax
+        run: python3 -m json.tool app/src/main/assets/academic_calendar.json > /dev/null
+
+      - name: Commit and push updated assets
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- app/src/main/assets/; then
+            echo "No asset changes detected."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add \
+            app/src/main/assets/academic_calendar.json \
+            app/src/main/assets/timetable_metadata.json \
+            app/src/main/assets/timetable_export.json \
+            app/src/main/assets/mustime_prepopulated.db
+
+          if git diff --cached --quiet; then
+            echo "Nothing staged to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(sync): update MUST academic calendar & timetable assets"
+          git push origin main

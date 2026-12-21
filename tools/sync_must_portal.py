@@ -1,0 +1,1408 @@
+#!/usr/bin/env python3
+"""
+Synchronize MUST timetable and academic calendar JSON assets from
+https://timetable.must.ac.ug/ using Python's standard library only.
+
+Handles known live portal quirks documented in
+docs/ACADEMIC_CALENDAR_AND_EXAM_PLAN.md:
+  - Strips HTML comments before link discovery (inactive links are commented out).
+  - Tolerates duplicate <body> tags, unclosed <a>/<strong> tags, and uneven
+    colspan/rowspan tables.
+  - Treats missing, empty, "#", "javascript:", or off-origin links, HTTP errors,
+    empty bodies, and zero-table pages as NOT_PUBLISHED without overwriting
+    valid committed assets.
+  - Detects FINAL vs DRAFT versions from page headings; never downgrades a FINAL
+    examination or teaching schedule to DRAFT/NOT_PUBLISHED.
+  - Repairs outlier header years (e.g. "Thursday ,10th December 2023" between
+    9 Dec 2026 and 11 Dec 2026) using the modal/academic year across the row.
+  - Cross-checks index_end_of_semseter.html against
+    index_examination_monitoring_team.html and warns on date mismatches.
+  - Keeps runs idempotent: only updates JSON files and bumps last_updated when
+    semantic data changes.
+
+Usage:
+    python3 tools/sync_must_portal.py --assets-dir app/src/main/assets [--dry-run]
+"""
+from __future__ import annotations
+
+import argparse
+import calendar as py_calendar
+import datetime as dt
+import html
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+PORTAL_BASE_URL = "https://timetable.must.ac.ug/"
+PORTAL_HOST = "timetable.must.ac.ug"
+DEFAULT_TEACHING_URL = urllib.parse.urljoin(PORTAL_BASE_URL, "index_teaching.html")
+DEFAULT_EXAM_URL = urllib.parse.urljoin(PORTAL_BASE_URL, "index_end_of_semseter.html")
+DEFAULT_MONITORING_URL = urllib.parse.urljoin(
+    PORTAL_BASE_URL, "index_examination_monitoring_team.html"
+)
+DEFAULT_ASSETS_DIR = Path(__file__).resolve().parent.parent / "app" / "src" / "main" / "assets"
+
+USER_AGENT = "Lectures-Android-PortalSync/1.0 (+https://github.com/mugmarp/mylectures-2)"
+MAX_HTML_BYTES = 10 * 1024 * 1024  # 10 MB per portal page
+HTTP_TIMEOUT_SECONDS = 30
+
+ALLOWED_EXAM_STATUSES = {"NOT_PUBLISHED", "DRAFT", "FINAL"}
+ALLOWED_PHASES = {"ORIENTATION", "TEACHING", "MID_SEM_TESTS", "REVISION", "EXAMINATIONS", "RECESS"}
+
+MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+DAY_LOOKUP = {name.lower(): name for name in DAY_NAMES}
+DAY_LOOKUP.update({
+    "mon": "Monday", "tue": "Tuesday", "tues": "Tuesday", "wed": "Wednesday",
+    "thu": "Thursday", "thur": "Thursday", "thurs": "Thursday",
+    "fri": "Friday", "sat": "Saturday", "sun": "Sunday",
+})
+
+ROMAN_SEM_MAP = {"I": 1, "1": 1, "FIRST": 1, "II": 2, "2": 2, "SECOND": 2}
+
+COURSE_CODE_RE = re.compile(r"\b([A-Z]{2,5}\s?\d{3,4}[A-Z]?)\b")
+TIME_RANGE_RE = re.compile(
+    r"(\d{1,2})\s*[:.]\s*(\d{2})\s*[-–—to]+\s*(\d{1,2})\s*[:.]\s*(\d{2})",
+    re.IGNORECASE,
+)
+ACAD_YEAR_RE = re.compile(r"(20\d{2})\s*/\s*(20\d{2})")
+SEMESTER_RE = re.compile(
+    r"\b(?:SEMESTER|SEM)\s*(II|I|1|2|FIRST|SECOND)\b",
+    re.IGNORECASE,
+)
+DRAFT_RE = re.compile(
+    r"\b(DRAFT|PROVISIONAL|TENTATIVE)(?:\s*(?:NO\.?|NUMBER|#)?\s*(\d+))?\b",
+    re.IGNORECASE,
+)
+DATE_TOKEN_RE = re.compile(
+    r"(?:(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s*,?\s*)?"
+    r"(\d{1,2})(?:st|nd|rd|th)?\s+"
+    r"(January|February|March|April|May|June|July|August|September|Sept|October|November|December|"
+    r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.?\s*,?\s*"
+    r"(20\d{2})",
+    re.IGNORECASE,
+)
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+WHITESPACE_RE = re.compile(r"\s+")
+
+
+def strip_html_comments(raw_html: str) -> str:
+    """Remove HTML comments so disabled links/headings are never parsed."""
+    return HTML_COMMENT_RE.sub(" ", raw_html)
+
+
+def clean_text(value: str) -> str:
+    return WHITESPACE_RE.sub(" ", html.unescape(value or "")).strip()
+
+
+def normalize_url(href: str | None, base_url: str = PORTAL_BASE_URL) -> str | None:
+    """Resolve href safely against base_url, rejecting #, empty, JS, and off-origin links."""
+    if not href:
+        return None
+    raw = href.strip()
+    if not raw or raw.startswith("#"):
+        return None
+    lowered = raw.lower()
+    if lowered.startswith(("javascript:", "mailto:", "tel:", "data:")):
+        return None
+    resolved = urllib.parse.urljoin(base_url, raw)
+    parsed = urllib.parse.urlparse(resolved)
+    if parsed.scheme not in ("https", "http"):
+        return None
+    if parsed.hostname and parsed.hostname.lower() != PORTAL_HOST:
+        return None
+    # Reject anchor-only redirects back to the exact portal root
+    if parsed.path in ("", "/") and parsed.fragment:
+        return None
+    if parsed.scheme == "http" and parsed.hostname and parsed.hostname.lower() == PORTAL_HOST:
+        resolved = urllib.parse.urlunparse(parsed._replace(scheme="https"))
+    return resolved
+
+
+# ---------------------------------------------------------------------------
+# Tolerant HTML parsing helpers
+# ---------------------------------------------------------------------------
+
+class LinkExtractor(HTMLParser):
+    """Extract (href, visible_text) pairs tolerating unclosed <a>/<strong> tags."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.links: list[tuple[str, str]] = []
+        self._current_href: str | None = None
+        self._text_parts: list[str] = []
+
+    def _flush(self) -> None:
+        if self._current_href is not None:
+            self.links.append((self._current_href, clean_text(" ".join(self._text_parts))))
+        self._current_href = None
+        self._text_parts = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "a":
+            # Flush an unclosed prior <a> tag before opening a new one.
+            self._flush()
+            attr_map = {k.lower(): (v or "") for k, v in attrs}
+            self._current_href = attr_map.get("href", "")
+            self._text_parts = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a":
+            self._flush()
+
+    def handle_data(self, data: str) -> None:
+        if self._current_href is not None:
+            self._text_parts.append(data)
+
+    def close(self) -> None:
+        self._flush()
+        super().close()
+
+
+@dataclass
+class HtmlCell:
+    text: str
+    is_header: bool = False
+    colspan: int = 1
+    rowspan: int = 1
+
+
+@dataclass
+class HtmlTable:
+    caption: str = ""
+    heading_before: str = ""
+    rows: list[list[HtmlCell]] = field(default_factory=list)
+
+
+class TolerantTableParser(HTMLParser):
+    """
+    Parse headings, title, and tables from messy FET/MUST timetable HTML.
+    Handles duplicate <body>, unclosed inline tags, captions, and colspan/rowspan.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title: str = ""
+        self.headings: list[str] = []
+        self.tables: list[HtmlTable] = []
+
+        self._in_ignored = 0
+        self._in_title = False
+        self._title_parts: list[str] = []
+        self._heading_tag: str | None = None
+        self._heading_parts: list[str] = []
+        self._last_heading: str = ""
+
+        self._table_depth = 0
+        self._current_table: HtmlTable | None = None
+        self._in_caption = False
+        self._caption_parts: list[str] = []
+        self._current_row: list[HtmlCell] | None = None
+        self._current_cell: HtmlCell | None = None
+        self._cell_parts: list[str] = []
+
+    def _safe_span(self, value: str | None) -> int:
+        if not value:
+            return 1
+        try:
+            n = int(value.strip())
+            return max(1, min(n, 32))
+        except ValueError:
+            return 1
+
+    def _close_cell(self) -> None:
+        if self._current_cell is not None and self._current_row is not None:
+            self._current_cell.text = clean_text(" ".join(self._cell_parts))
+            self._current_row.append(self._current_cell)
+        self._current_cell = None
+        self._cell_parts = []
+
+    def _close_row(self) -> None:
+        self._close_cell()
+        if self._current_row is not None and self._current_table is not None:
+            if any(c.text for c in self._current_row) or len(self._current_row) > 0:
+                self._current_table.rows.append(self._current_row)
+        self._current_row = None
+
+    def _close_table(self) -> None:
+        self._close_row()
+        if self._current_table is not None:
+            if self._current_table.rows:
+                self.tables.append(self._current_table)
+        self._current_table = None
+        self._in_caption = False
+        self._caption_parts = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+
+        if t in ("script", "style"):
+            self._in_ignored += 1
+            return
+        if self._in_ignored > 0:
+            return
+
+        if t == "title":
+            self._in_title = True
+            self._title_parts = []
+            return
+
+        if t in ("h1", "h2", "h3", "h4") and self._table_depth == 0:
+            self._heading_tag = t
+            self._heading_parts = []
+            return
+
+        if t == "table":
+            if self._table_depth == 0:
+                self._current_table = HtmlTable(heading_before=self._last_heading)
+            self._table_depth += 1
+            return
+
+        if self._table_depth == 1 and self._current_table is not None:
+            if t == "caption":
+                self._in_caption = True
+                self._caption_parts = []
+            elif t == "tr":
+                self._close_row()
+                self._current_row = []
+            elif t in ("th", "td"):
+                if self._current_row is None:
+                    self._current_row = []
+                self._close_cell()
+                self._current_cell = HtmlCell(
+                    text="",
+                    is_header=(t == "th"),
+                    colspan=self._safe_span(attr_map.get("colspan")),
+                    rowspan=self._safe_span(attr_map.get("rowspan")),
+                )
+                self._cell_parts = []
+            elif t in ("br", "p", "div", "hr") and self._current_cell is not None:
+                self._cell_parts.append("\n")
+        elif self._table_depth > 1 and self._current_cell is not None and t in ("br", "tr", "p", "div"):
+            self._cell_parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("script", "style"):
+            if self._in_ignored > 0:
+                self._in_ignored -= 1
+            return
+        if self._in_ignored > 0:
+            return
+
+        if t == "title" and self._in_title:
+            self._in_title = False
+            self.title = clean_text(" ".join(self._title_parts))
+            return
+
+        if t == self._heading_tag:
+            text = clean_text(" ".join(self._heading_parts))
+            if text:
+                self.headings.append(text)
+                self._last_heading = text
+            self._heading_tag = None
+            self._heading_parts = []
+            return
+
+        if t == "table" and self._table_depth > 0:
+            self._table_depth -= 1
+            if self._table_depth == 0:
+                self._close_table()
+            return
+
+        if self._table_depth == 1:
+            if t == "caption" and self._in_caption and self._current_table is not None:
+                self._in_caption = False
+                self._current_table.caption = clean_text(" ".join(self._caption_parts))
+            elif t in ("th", "td"):
+                self._close_cell()
+            elif t == "tr":
+                self._close_row()
+
+    def handle_data(self, data: str) -> None:
+        if self._in_ignored > 0:
+            return
+        if self._in_title:
+            self._title_parts.append(data)
+        elif self._heading_tag is not None:
+            self._heading_parts.append(data)
+        elif self._in_caption:
+            self._caption_parts.append(data)
+        elif self._current_cell is not None:
+            self._cell_parts.append(data)
+
+    def close(self) -> None:
+        self._close_table()
+        super().close()
+
+
+def expand_table_grid(rows: list[list[HtmlCell]]) -> list[list[HtmlCell]]:
+    """Expand colspan/rowspan into a rectangular-ish 2D grid tolerating jagged rows."""
+    grid: list[list[HtmlCell | None]] = []
+    for r_idx, row in enumerate(rows):
+        while len(grid) <= r_idx:
+            grid.append([])
+        c_idx = 0
+        for cell in row:
+            while c_idx < len(grid[r_idx]) and grid[r_idx][c_idx] is not None:
+                c_idx += 1
+            for dr in range(cell.rowspan):
+                target_r = r_idx + dr
+                while len(grid) <= target_r:
+                    grid.append([])
+                for dc in range(cell.colspan):
+                    target_c = c_idx + dc
+                    while len(grid[target_r]) <= target_c:
+                        grid[target_r].append(None)
+                    if grid[target_r][target_c] is None:
+                        grid[target_r][target_c] = cell
+            c_idx += cell.colspan
+    return [
+        [c if c is not None else HtmlCell(text="") for c in r]
+        for r in grid
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Metadata & date parsing
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PageMetadata:
+    academic_year: str | None = None
+    semester_number: int | None = None
+    version_status: str = "NOT_PUBLISHED"  # FINAL | DRAFT | NOT_PUBLISHED
+    draft_number: int | None = None
+    version_label: str = ""
+
+
+@dataclass
+class ExamParseResult:
+    status: str = "NOT_PUBLISHED"  # FINAL | DRAFT | NOT_PUBLISHED
+    academic_year: str | None = None
+    semester_number: int | None = None
+    exam_start: str | None = None
+    exam_end: str | None = None
+    version_label: str = ""
+    table_count: int = 0
+    date_count: int = 0
+    repairs: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass
+class TeachingParseResult:
+    status: str = "NOT_PUBLISHED"  # FINAL | DRAFT | NOT_PUBLISHED
+    draft_number: int | None = None
+    academic_year: str | None = None
+    semester_number: int | None = None
+    version_label: str = ""
+    table_count: int = 0
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DiscoveredLinks:
+    teaching_url: str = DEFAULT_TEACHING_URL
+    exam_url: str | None = DEFAULT_EXAM_URL
+    monitoring_url: str | None = DEFAULT_MONITORING_URL
+    teaching_explicit: bool = False
+    exam_explicit: bool = False
+    monitoring_explicit: bool = False
+    warnings: list[str] = field(default_factory=list)
+
+
+def discover_portal_links(raw_html: str | None) -> DiscoveredLinks:
+    """Discover teaching, exam, and monitoring URLs from portal root HTML."""
+    result = DiscoveredLinks()
+    if not raw_html or not raw_html.strip():
+        result.warnings.append("Portal root HTML empty; using known default portal URLs.")
+        return result
+
+    cleaned = strip_html_comments(raw_html)
+    parser = LinkExtractor()
+    parser.feed(cleaned)
+    parser.close()
+
+    found_teaching: str | None = None
+    found_exam: str | None = None
+    found_monitoring: str | None = None
+
+    for raw_href, text in parser.links:
+        url = normalize_url(raw_href)
+        if not url:
+            # Explicitly ignore missing/# links (common when exam drafts are unpublished)
+            continue
+        path_lower = urllib.parse.urlparse(url).path.lower()
+        label_lower = text.lower()
+
+        if "examination_monitoring" in path_lower or "monitoring team" in label_lower or "invigilator" in label_lower:
+            if not found_monitoring:
+                found_monitoring = url
+        elif (
+            "index_end_of_semseter" in path_lower
+            or "index_end_of_semester" in path_lower
+            or ("end_of_sem" in path_lower and "room" not in path_lower)
+            or (
+                ("exam" in label_lower or "examination" in label_lower)
+                and "room" not in label_lower
+                and "room" not in path_lower
+                and "monitoring" not in label_lower
+                and "invigilat" not in label_lower
+            )
+        ):
+            if not found_exam:
+                found_exam = url
+        elif "index_teaching" in path_lower or (
+            "teaching" in label_lower and "mba" not in path_lower and "room" not in path_lower
+        ):
+            if not found_teaching:
+                found_teaching = url
+
+    if found_teaching:
+        result.teaching_url = found_teaching
+        result.teaching_explicit = True
+    if found_exam:
+        result.exam_url = found_exam
+        result.exam_explicit = True
+    else:
+        # Root page exists without an active exam link (or only "#" / commented out)
+        result.exam_url = None
+        result.warnings.append("No active exam timetable link found on portal root (missing, '#', or commented out).")
+    if found_monitoring:
+        result.monitoring_url = found_monitoring
+        result.monitoring_explicit = True
+    else:
+        result.monitoring_url = None
+
+    return result
+
+
+def parse_page_metadata(title: str, headings: list[str], tables: list[HtmlTable]) -> PageMetadata:
+    """Detect academic year, semester number, and FINAL/DRAFT status from headings/title."""
+    candidates: list[str] = []
+    if title:
+        candidates.append(title)
+    candidates.extend(headings[:12])
+    if tables:
+        if tables[0].caption:
+            candidates.append(tables[0].caption)
+        if tables[0].heading_before:
+            candidates.append(tables[0].heading_before)
+
+    combined = " | ".join(candidates)
+    meta = PageMetadata()
+
+    year_match = ACAD_YEAR_RE.search(combined)
+    if year_match:
+        start_y, end_y = int(year_match.group(1)), int(year_match.group(2))
+        if end_y == start_y + 1:
+            meta.academic_year = f"{start_y}/{end_y}"
+
+    sem_match = SEMESTER_RE.search(combined)
+    if sem_match:
+        meta.semester_number = ROMAN_SEM_MAP.get(sem_match.group(1).upper())
+
+    # Prefer explicit version label from the first heading mentioning timetable/exam/teaching
+    for cand in candidates:
+        if re.search(r"timetable|examination|exam|teaching", cand, re.IGNORECASE):
+            meta.version_label = cand.strip()
+            break
+    if not meta.version_label and candidates:
+        meta.version_label = candidates[0].strip()
+
+    upper = combined.upper()
+    draft_match = DRAFT_RE.search(upper)
+    has_final = bool(re.search(r"\bFINAL\b", upper))
+    has_final_draft = bool(re.search(r"\bFINAL\s+DRAFT\b", upper))
+
+    if has_final_draft or (has_final and not draft_match):
+        meta.version_status = "FINAL"
+        meta.draft_number = None
+    elif draft_match:
+        meta.version_status = "DRAFT"
+        if draft_match.group(2):
+            meta.draft_number = int(draft_match.group(2))
+    elif has_final:
+        meta.version_status = "FINAL"
+    elif tables:
+        # Tables exist without an explicit FINAL/DRAFT label: treat cautiously as DRAFT
+        meta.version_status = "DRAFT"
+
+    return meta
+
+
+def parse_header_dates_with_outlier_repair(
+    raw_headers: list[str],
+    academic_year: str | None = None,
+) -> tuple[list[dt.date], list[str]]:
+    """
+    Extract dates from exam table headers and repair outlier years.
+
+    Example real MUST portal bug:
+      "Thursday ,10th December 2023" between 9th December 2026 and 11th December 2026
+      is repaired to 2026-12-10.
+    """
+    parsed_items: list[tuple[str, int, int, int]] = []
+    for text in raw_headers:
+        match = DATE_TOKEN_RE.search(text)
+        if not match:
+            continue
+        day = int(match.group(2))
+        month = MONTH_MAP.get(match.group(3).lower().rstrip("."))
+        year = int(match.group(4))
+        if month is None:
+            continue
+        parsed_items.append((text, year, month, day))
+
+    if not parsed_items:
+        return [], []
+
+    year_counts = Counter(item[1] for item in parsed_items)
+    max_freq = max(year_counts.values())
+    top_years = sorted(y for y, c in year_counts.items() if c == max_freq)
+
+    dominant_year = top_years[0]
+    if len(top_years) > 1 and academic_year:
+        m = ACAD_YEAR_RE.search(academic_year)
+        if m:
+            ay_start, ay_end = int(m.group(1)), int(m.group(2))
+            avg_month = sum(item[2] for item in parsed_items) / len(parsed_items)
+            preferred = ay_start if avg_month >= 7 else ay_end
+            if preferred in top_years:
+                dominant_year = preferred
+
+    repaired_dates: list[dt.date] = []
+    repairs: list[str] = []
+
+    for raw_text, year, month, day in parsed_items:
+        effective_year = year
+        if year != dominant_year and year_counts[year] <= max(1, len(parsed_items) // 4):
+            # Only repair clear minority outlier years (e.g. 2023 typo inside 2026 headers)
+            try:
+                dt.date(dominant_year, month, day)
+                repairs.append(
+                    f"Repaired outlier year in '{raw_text}': {year}-{month:02d}-{day:02d} -> "
+                    f"{dominant_year}-{month:02d}-{day:02d}"
+                )
+                effective_year = dominant_year
+            except ValueError:
+                pass
+        try:
+            repaired_dates.append(dt.date(effective_year, month, day))
+        except ValueError:
+            continue
+
+    unique_sorted = sorted(set(repaired_dates))
+    return unique_sorted, repairs
+
+
+def parse_exam_html(raw_html: str | None) -> ExamParseResult:
+    """Parse exam timetable HTML (primary or monitoring team) into date bounds & status."""
+    result = ExamParseResult()
+    if not raw_html or not raw_html.strip():
+        result.warnings.append("Exam HTML body is empty.")
+        return result
+
+    cleaned = strip_html_comments(raw_html)
+    parser = TolerantTableParser()
+    parser.feed(cleaned)
+    parser.close()
+
+    result.table_count = len(parser.tables)
+    if not parser.tables:
+        result.warnings.append("Exam HTML contained zero tables; treating as NOT_PUBLISHED.")
+        return result
+
+    meta = parse_page_metadata(parser.title, parser.headings, parser.tables)
+    result.academic_year = meta.academic_year
+    result.semester_number = meta.semester_number
+    result.status = meta.version_status
+    result.version_label = meta.version_label
+
+    # Scan header rows (and top 2 rows as fallback) of tables to collect date columns
+    candidate_headers: list[str] = []
+    for table in parser.tables:
+        for r_idx, row in enumerate(table.rows[:3]):
+            for cell in row:
+                if (cell.is_header or r_idx <= 1) and DATE_TOKEN_RE.search(cell.text):
+                    candidate_headers.append(cell.text)
+        if candidate_headers:
+            # All cohort/invigilator tables share the same exam date header row;
+            # keep scanning only if first table didn't have headers.
+            break
+
+    dates, repairs = parse_header_dates_with_outlier_repair(candidate_headers, meta.academic_year)
+    result.repairs.extend(repairs)
+    result.date_count = len(dates)
+
+    if not dates:
+        result.status = "NOT_PUBLISHED"
+        result.warnings.append("No valid examination date headers found.")
+        return result
+
+    result.exam_start = dates[0].isoformat()
+    result.exam_end = dates[-1].isoformat()
+
+    # Cross-check span sanity (MUST exam windows normally run 1–6 weeks)
+    span_days = (dates[-1] - dates[0]).days
+    if span_days < 0 or span_days > 60:
+        result.warnings.append(
+            f"Suspicious exam date span ({result.exam_start} to {result.exam_end}, {span_days} days)."
+        )
+        result.status = "NOT_PUBLISHED"
+        result.exam_start = None
+        result.exam_end = None
+
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Teaching timetable parsing
+# ---------------------------------------------------------------------------
+
+def _parse_time_24h(hour_str: str, minute_str: str) -> str | None:
+    h, m = int(hour_str), int(minute_str)
+    if 0 <= h <= 23 and 0 <= m <= 59:
+        return f"{h:02d}:{m:02d}"
+    return None
+
+
+def _extract_time_range(text: str) -> tuple[str, str, str] | None:
+    m = TIME_RANGE_RE.search(text)
+    if not m:
+        return None
+    start = _parse_time_24h(m.group(1), m.group(2))
+    end = _parse_time_24h(m.group(3), m.group(4))
+    if not start or not end:
+        return None
+    slot = f"{start}-{end}"
+    return slot, start, end
+
+
+def _detect_day_label(text: str) -> str | None:
+    token = re.sub(r"[^a-z]", "", text.strip().lower())
+    return DAY_LOOKUP.get(token)
+
+
+def _clean_program_label(text: str) -> str:
+    return clean_text(text).strip()
+
+
+def _parse_teaching_cell(cell_text: str) -> dict[str, Any] | None:
+    """Parse a FET-style teaching cell containing course code, title, type, lecturer, room."""
+    raw = html.unescape(cell_text or "").strip()
+    if not raw or raw in ("-", "---", "—", "BREAK", "LUNCH"):
+        return None
+    lines = [clean_text(line) for line in re.split(r"[\r\n]+", raw) if clean_text(line)]
+    if not lines:
+        return None
+
+    joined = " | ".join(lines)
+    code_match = COURSE_CODE_RE.search(joined)
+    if not code_match:
+        return None
+    course_code = code_match.group(1).replace(" ", "")
+
+    session_type: str | None = None
+    for st in ("PRACTICAL", "TUTORIAL", "CLINICAL", "THEORY", "SEMINAR", "LECTURE", "LAB"):
+        if re.search(rf"\b{st}\b", joined, re.IGNORECASE):
+            session_type = st
+            break
+
+    # Heuristic line extraction: code/title first, room/lecturer in remaining lines
+    course_title = lines[0]
+    if course_code in course_title.replace(" ", ""):
+        remainder = re.sub(COURSE_CODE_RE, "", course_title, count=1).strip(" -:|,")
+        course_title = remainder or (lines[1] if len(lines) > 1 else course_code)
+    course_title = re.sub(
+        r"\b(THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB)\b",
+        "",
+        course_title,
+        flags=re.IGNORECASE,
+    ).strip(" -:|,") or course_code
+
+    lecturer: str | None = None
+    room: str | None = None
+    for line in lines[1:]:
+        if not line:
+            continue
+        if session_type and line.upper() == session_type:
+            continue
+        if line.replace(" ", "") == course_code:
+            continue
+        if room is None and re.search(r"\b(LT|LAB|ROOM|RM|S\d{3}|E\d{3}|B\d{3}|HALL|AUD|CFL|OFL|GFL|FFL|SFL|TFL|K\d+|MB\d+)\b", line, re.IGNORECASE):
+            room = line
+        elif lecturer is None and not re.search(r"^\d+$", line) and len(line.split()) <= 6:
+            lecturer = line
+        elif room is None:
+            room = line
+
+    return {
+        "course_code": course_code,
+        "course_title": course_title,
+        "session_type": session_type,
+        "lecturer": lecturer,
+        "room": room,
+    }
+
+
+def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
+    """Parse teaching timetable HTML into schema-aligned TimetableEntry dicts."""
+    result = TeachingParseResult()
+    if not raw_html or not raw_html.strip():
+        result.warnings.append("Teaching HTML body is empty.")
+        return result
+
+    cleaned = strip_html_comments(raw_html)
+    parser = TolerantTableParser()
+    parser.feed(cleaned)
+    parser.close()
+
+    result.table_count = len(parser.tables)
+    if not parser.tables:
+        result.warnings.append("Teaching HTML contained zero tables.")
+        return result
+
+    meta = parse_page_metadata(parser.title, parser.headings, parser.tables)
+    result.academic_year = meta.academic_year
+    result.semester_number = meta.semester_number
+    result.status = meta.version_status
+    result.draft_number = meta.draft_number
+    result.version_label = meta.version_label
+
+    dedup: dict[str, dict[str, Any]] = {}
+
+    for table in parser.tables:
+        grid = expand_table_grid(table.rows)
+        if len(grid) < 2:
+            continue
+
+        program_group = _clean_program_label(table.caption or table.heading_before)
+        header_row_idx = 0
+
+        # Detect if row 0 is a single-cell cohort title banner
+        first_non_empty = [c.text for c in grid[0] if c.text]
+        if len(first_non_empty) == 1 and _detect_day_label(first_non_empty[0]) is None and _extract_time_range(first_non_empty[0]) is None:
+            if not program_group:
+                program_group = _clean_program_label(first_non_empty[0])
+            header_row_idx = 1
+        if not program_group or header_row_idx >= len(grid):
+            continue
+
+        headers = grid[header_row_idx]
+        day_cols: dict[int, str] = {}
+        time_cols: dict[int, tuple[str, str, str]] = {}
+        for c_idx, cell in enumerate(headers):
+            d = _detect_day_label(cell.text)
+            if d:
+                day_cols[c_idx] = d
+            t = _extract_time_range(cell.text)
+            if t:
+                time_cols[c_idx] = t
+
+        # Mode A: columns are days, column 0 holds time slots
+        if day_cols:
+            for r_idx in range(header_row_idx + 1, len(grid)):
+                row = grid[r_idx]
+                if not row:
+                    continue
+                time_info = _extract_time_range(row[0].text)
+                if not time_info:
+                    continue
+                slot, start_time, end_time = time_info
+                for c_idx, day in day_cols.items():
+                    if c_idx >= len(row):
+                        continue
+                    parsed_cell = _parse_teaching_cell(row[c_idx].text)
+                    if not parsed_cell:
+                        continue
+                    nk = f"{program_group}|{parsed_cell['course_code']}|{day}|{start_time}"
+                    dedup[nk] = {
+                        "natural_key": nk,
+                        "program_group": program_group,
+                        "day": day,
+                        "time_slot": slot,
+                        "start_time": start_time,
+                        "end_time": end_time,
+                        "course_code": parsed_cell["course_code"],
+                        "course_title": parsed_cell["course_title"],
+                        "session_type": parsed_cell["session_type"],
+                        "lecturer": parsed_cell["lecturer"],
+                        "room": parsed_cell["room"],
+                        "shared_with": [],
+                    }
+        # Mode B: columns are time slots, column 0 holds day names
+        elif time_cols:
+            for r_idx in range(header_row_idx + 1, len(grid)):
+                row = grid[r_idx]
+                if not row:
+                    continue
+                day = _detect_day_label(row[0].text)
+                if not day:
+                    continue
+                for c_idx, (slot, start_time, end_time) in time_cols.items():
+                    if c_idx >= len(row):
+                        continue
+                    parsed_cell = _parse_teaching_cell(row[c_idx].text)
+                    if not parsed_cell:
+                        continue
+                    nk = f"{program_group}|{parsed_cell['course_code']}|{day}|{start_time}"
+                    dedup[nk] = {
+                        "natural_key": nk,
+                        "program_group": program_group,
+                        "day": day,
+                        "time_slot": slot,
+                        "start_time": start_time,
+                        "end_time": end_time,
+                        "course_code": parsed_cell["course_code"],
+                        "course_title": parsed_cell["course_title"],
+                        "session_type": parsed_cell["session_type"],
+                        "lecturer": parsed_cell["lecturer"],
+                        "room": parsed_cell["room"],
+                        "shared_with": [],
+                    }
+
+    result.entries = sorted(
+        dedup.values(),
+        key=lambda e: (e["program_group"], e["course_code"], e["day"], e["start_time"]),
+    )
+    if not result.entries:
+        result.warnings.append("Teaching HTML parsed 0 valid lecture entries.")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Calendar & metadata merge + validation (anti-downgrade & idempotency)
+# ---------------------------------------------------------------------------
+
+def format_date_display(start_iso: str, end_iso: str) -> str:
+    s = dt.date.fromisoformat(start_iso)
+    e = dt.date.fromisoformat(end_iso)
+    s_month = py_calendar.month_abbr[s.month]
+    e_month = py_calendar.month_abbr[e.month]
+    if s == e:
+        return f"{s_month} {s.day}, {s.year}"
+    if s.year == e.year:
+        return f"{s_month} {s.day} – {e_month} {e.day}, {e.year}"
+    return f"{s_month} {s.day}, {s.year} – {e_month} {e.day}, {e.year}"
+
+
+def validate_calendar_schema(cal: dict[str, Any]) -> list[str]:
+    """Validate academic_calendar.json against AcademicCalendarEngine.parseConfigJson rules."""
+    errors: list[str] = []
+    if not isinstance(cal.get("academic_year"), str) or not cal["academic_year"].strip():
+        errors.append("Missing or empty academic_year")
+    semesters = cal.get("semesters")
+    if not isinstance(semesters, list) or not semesters:
+        errors.append("semesters must be a non-empty list")
+        return errors
+
+    for i, sem in enumerate(semesters):
+        try:
+            start = dt.date.fromisoformat(sem["start_date"])
+            end = dt.date.fromisoformat(sem["end_date"])
+            if end < start:
+                errors.append(f"semester[{i}] end_date precedes start_date")
+        except Exception as exc:
+            errors.append(f"semester[{i}] invalid start_date/end_date: {exc}")
+
+        status = str(sem.get("exam_status", "NOT_PUBLISHED")).upper()
+        if status not in ALLOWED_EXAM_STATUSES:
+            errors.append(f"semester[{i}] invalid exam_status '{status}'")
+
+        es = sem.get("exam_start_date")
+        ee = sem.get("exam_end_date")
+        if es or ee:
+            try:
+                es_d = dt.date.fromisoformat(str(es))
+                ee_d = dt.date.fromisoformat(str(ee))
+                if ee_d < es_d:
+                    errors.append(f"semester[{i}] exam_end_date precedes exam_start_date")
+            except Exception as exc:
+                errors.append(f"semester[{i}] invalid exam dates: {exc}")
+
+    for i, m in enumerate(cal.get("milestones", [])):
+        phase = str(m.get("phase", "")).upper()
+        if phase not in ALLOWED_PHASES:
+            errors.append(f"milestone[{i}] invalid phase '{phase}'")
+        try:
+            s = dt.date.fromisoformat(m["start_date"])
+            e = dt.date.fromisoformat(m.get("end_date") or m["start_date"])
+            if e < s:
+                errors.append(f"milestone[{i}] end_date precedes start_date")
+        except Exception as exc:
+            errors.append(f"milestone[{i}] invalid dates: {exc}")
+
+    return errors
+
+
+def merge_exam_into_calendar(
+    existing_calendar: dict[str, Any],
+    exam_result: ExamParseResult,
+    monitoring_result: ExamParseResult | None = None,
+    now_ms: int | None = None,
+) -> tuple[dict[str, Any], bool, list[str]]:
+    """
+    Merge parsed exam status/bounds into academic_calendar.json safely.
+    Returns (merged_calendar, changed, notes).
+    """
+    notes: list[str] = []
+    updated = json.loads(json.dumps(existing_calendar))
+
+    if monitoring_result and monitoring_result.exam_start and exam_result.exam_start:
+        if (
+            monitoring_result.exam_start != exam_result.exam_start
+            or monitoring_result.exam_end != exam_result.exam_end
+        ):
+            notes.append(
+                "Cross-check warning: monitoring team exam bounds "
+                f"({monitoring_result.exam_start}..{monitoring_result.exam_end}) differ from "
+                f"primary exam timetable ({exam_result.exam_start}..{exam_result.exam_end})."
+            )
+
+    if exam_result.status == "NOT_PUBLISHED" or not exam_result.exam_start or not exam_result.exam_end:
+        notes.append("Exam timetable is NOT_PUBLISHED or unavailable; existing calendar preserved.")
+        return updated, False, notes
+
+    if exam_result.academic_year and exam_result.academic_year != updated.get("academic_year"):
+        notes.append(
+            f"Portal exam academic year ({exam_result.academic_year}) differs from active calendar "
+            f"({updated.get('academic_year')}); skipping automatic merge."
+        )
+        return updated, False, notes
+
+    if exam_result.semester_number not in (1, 2):
+        notes.append("Could not determine semester number from exam page heading; skipping merge.")
+        return updated, False, notes
+
+    target_sem = next(
+        (s for s in updated.get("semesters", []) if s.get("number") == exam_result.semester_number),
+        None,
+    )
+    if target_sem is None:
+        notes.append(f"Semester {exam_result.semester_number} not found in academic_calendar.json; skipping merge.")
+        return updated, False, notes
+
+    current_status = str(target_sem.get("exam_status", "NOT_PUBLISHED")).upper()
+    incoming_status = exam_result.status.upper()
+
+    # Anti-downgrade rule: FINAL is never overwritten by DRAFT or NOT_PUBLISHED.
+    if current_status == "FINAL" and incoming_status != "FINAL":
+        notes.append(
+            f"Preserved FINAL exams for Semester {exam_result.semester_number}; "
+            f"blocked incoming {incoming_status} payload."
+        )
+        return updated, False, notes
+
+    clean_label = exam_result.version_label.title() if exam_result.version_label.isupper() else exam_result.version_label
+    changed = False
+
+    if incoming_status == "FINAL":
+        desired_fields = {
+            "exam_start_date": exam_result.exam_start,
+            "exam_end_date": exam_result.exam_end,
+            "exam_status": "FINAL",
+            "exam_version_label": clean_label or target_sem.get("exam_version_label", ""),
+        }
+        for key, value in desired_fields.items():
+            if value and target_sem.get(key) != value:
+                target_sem[key] = value
+                changed = True
+
+        # Update matching sem{N}_exams milestone only on FINAL exam schedule
+        milestone_id = f"sem{exam_result.semester_number}_exams"
+        desired_display = format_date_display(exam_result.exam_start, exam_result.exam_end)
+        for ms in updated.get("milestones", []):
+            if ms.get("id") == milestone_id:
+                if (
+                    ms.get("start_date") != exam_result.exam_start
+                    or ms.get("end_date") != exam_result.exam_end
+                    or ms.get("date_display") != desired_display
+                ):
+                    ms["start_date"] = exam_result.exam_start
+                    ms["end_date"] = exam_result.exam_end
+                    ms["date_display"] = desired_display
+                    changed = True
+                break
+        if changed:
+            notes.append(
+                f"Updated Semester {exam_result.semester_number} FINAL exams to "
+                f"{exam_result.exam_start} – {exam_result.exam_end}."
+            )
+    elif incoming_status == "DRAFT" and current_status != "FINAL":
+        # Record DRAFT status cleanly without touching official exam milestone bounds
+        if target_sem.get("exam_status") != "DRAFT":
+            target_sem["exam_status"] = "DRAFT"
+            changed = True
+        if clean_label and target_sem.get("exam_version_label") != clean_label:
+            target_sem["exam_version_label"] = clean_label
+            changed = True
+        if changed:
+            notes.append(
+                f"Recorded Semester {exam_result.semester_number} DRAFT exam schedule "
+                f"({exam_result.exam_start} – {exam_result.exam_end}); awaiting FINAL before updating milestone."
+            )
+
+    if changed:
+        updated["last_updated"] = int(now_ms if now_ms is not None else time.time() * 1000)
+
+    return updated, changed, notes
+
+
+def evaluate_teaching_update(
+    existing_metadata: dict[str, Any],
+    existing_entries: list[dict[str, Any]],
+    teaching_result: TeachingParseResult,
+    allow_shrink: bool = False,
+    now_ms: int | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], bool, list[str]]:
+    """
+    Decide whether to promote a newly scraped teaching timetable.
+    Returns (metadata, entries, changed, notes).
+    """
+    notes: list[str] = []
+    if teaching_result.status == "NOT_PUBLISHED" or not teaching_result.entries:
+        notes.append("Teaching timetable unavailable or parsed 0 entries; existing files preserved.")
+        return existing_metadata, existing_entries, False, notes
+
+    existing_is_final = bool(existing_metadata.get("is_final", False))
+    existing_year = existing_metadata.get("academic_year")
+    existing_sem = existing_metadata.get("semester")
+    incoming_sem_label = (
+        f"Semester {teaching_result.semester_number}"
+        if teaching_result.semester_number in (1, 2)
+        else existing_sem or "Semester 1"
+    )
+    same_term = (
+        (not teaching_result.academic_year or teaching_result.academic_year == existing_year)
+        and incoming_sem_label == existing_sem
+    )
+
+    if same_term and existing_is_final and teaching_result.status != "FINAL":
+        notes.append(
+            f"Preserved FINAL teaching timetable for {existing_year} {existing_sem}; "
+            f"blocked incoming {teaching_result.status} scrape."
+        )
+        return existing_metadata, existing_entries, False, notes
+
+    min_expected = max(100, int(len(existing_entries) * 0.5)) if existing_entries else 1
+    if not allow_shrink and len(teaching_result.entries) < min_expected:
+        notes.append(
+            f"Rejected collapsed teaching scrape ({len(teaching_result.entries)} entries < "
+            f"minimum {min_expected}); existing timetable preserved."
+        )
+        return existing_metadata, existing_entries, False, notes
+
+    is_final = teaching_result.status == "FINAL"
+    if is_final:
+        version_label = "Final Timetable"
+        status_label = "Official Final"
+        draft_number = None
+    else:
+        draft_number = teaching_result.draft_number or 1
+        version_label = f"Draft {draft_number}"
+        status_label = "Draft"
+
+    new_meta = {
+        "version_label": version_label,
+        "status": status_label,
+        "is_final": is_final,
+        "draft_number": draft_number,
+        "academic_year": teaching_result.academic_year or existing_year or "2026/2027",
+        "semester": incoming_sem_label,
+        "release_notes": teaching_result.version_label or existing_metadata.get("release_notes"),
+        "source": "MUST Academic Registrar (timetable.must.ac.ug)",
+        "total_sessions": len(teaching_result.entries),
+        "last_updated": int(now_ms if now_ms is not None else time.time() * 1000),
+    }
+
+    # Compare semantically (ignore last_updated/source) so identical daily scrapes are no-ops
+    def semantic_meta(m: dict[str, Any]) -> tuple[Any, ...]:
+        return (
+            m.get("version_label"),
+            m.get("status"),
+            bool(m.get("is_final")),
+            m.get("draft_number"),
+            m.get("academic_year"),
+            m.get("semester"),
+            m.get("total_sessions"),
+        )
+
+    entries_same = json.dumps(existing_entries, sort_keys=True) == json.dumps(
+        teaching_result.entries, sort_keys=True
+    )
+    meta_same = semantic_meta(existing_metadata) == semantic_meta(new_meta)
+
+    if entries_same and meta_same:
+        notes.append("Teaching timetable is unchanged from committed assets.")
+        return existing_metadata, existing_entries, False, notes
+
+    notes.append(
+        f"Updated teaching timetable to {new_meta['academic_year']} {new_meta['semester']} "
+        f"{new_meta['version_label']} ({len(teaching_result.entries)} sessions)."
+    )
+    return new_meta, teaching_result.entries, True, notes
+
+
+# ---------------------------------------------------------------------------
+# HTTP & atomic file I/O
+# ---------------------------------------------------------------------------
+
+def fetch_portal_html(url: str | None) -> tuple[str | None, str | None]:
+    """Fetch HTML over HTTPS with size/timeout caps. Returns (html, error)."""
+    if not url:
+        return None, "URL not available"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() != PORTAL_HOST:
+        return None, f"Refusing non-portal URL: {url}"
+
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECONDS) as resp:
+            status = getattr(resp, "status", 200)
+            if status >= 400:
+                return None, f"HTTP {status} for {url}"
+            content_length = resp.headers.get("Content-Length")
+            if content_length and content_length.isdigit() and int(content_length) > MAX_HTML_BYTES:
+                return None, f"Response too large ({content_length} bytes) for {url}"
+            raw = resp.read(MAX_HTML_BYTES + 1)
+            if len(raw) > MAX_HTML_BYTES:
+                return None, f"Response stream exceeded {MAX_HTML_BYTES} bytes for {url}"
+            charset = resp.headers.get_content_charset() or "utf-8"
+            return raw.decode(charset, errors="replace"), None
+    except urllib.error.HTTPError as exc:
+        return None, f"HTTP {exc.code} for {url}"
+    except Exception as exc:
+        return None, f"Fetch failed for {url}: {exc}"
+
+
+def read_local_html(path: Path) -> tuple[str | None, str | None]:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace"), None
+    except Exception as exc:
+        return None, f"Failed reading {path}: {exc}"
+
+
+def atomic_write_json(path: Path, data: Any) -> None:
+    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        os.replace(tmp_name, path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def build_markdown_summary(report: dict[str, Any]) -> str:
+    lines = [
+        "### MUST Portal Sync Summary",
+        "",
+        "| Check | Status | Details |",
+        "|---|---|---|",
+        f"| Exam timetable | `{report['exam_status']}` | {report['exam_detail']} |",
+        f"| Monitoring team cross-check | `{report['monitoring_status']}` | {report['monitoring_detail']} |",
+        f"| Teaching timetable | `{report['teaching_status']}` | {report['teaching_detail']} |",
+        f"| Calendar asset changed | `{'yes' if report['calendar_changed'] else 'no'}` | `academic_calendar.json` |",
+        f"| Timetable assets changed | `{'yes' if report['teaching_changed'] else 'no'}` | `timetable_metadata.json`, `timetable_export.json` |",
+    ]
+    if report["repairs"]:
+        lines.extend(["", "#### Outlier Date Repairs", ""])
+        for item in report["repairs"]:
+            lines.append(f"- {item}")
+    if report["notes"]:
+        lines.extend(["", "#### Notes & Warnings", ""])
+        for note in report["notes"]:
+            lines.append(f"- {note}")
+    return "\n".join(lines) + "\n"
+
+
+def run_sync(args: argparse.Namespace) -> int:
+    assets_dir: Path = args.assets_dir
+    calendar_path = assets_dir / "academic_calendar.json"
+    metadata_path = assets_dir / "timetable_metadata.json"
+    export_path = assets_dir / "timetable_export.json"
+
+    if not calendar_path.exists():
+        print(f"ERROR: Missing {calendar_path}", file=sys.stderr)
+        return 1
+
+    existing_calendar = json.loads(calendar_path.read_text(encoding="utf-8"))
+    existing_metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else {}
+    existing_entries = json.loads(export_path.read_text(encoding="utf-8")) if export_path.exists() else []
+
+    notes: list[str] = []
+    repairs: list[str] = []
+
+    # 1. Portal root discovery
+    if args.root_file:
+        root_html, root_err = read_local_html(args.root_file)
+    else:
+        root_html, root_err = fetch_portal_html(PORTAL_BASE_URL)
+    if root_err:
+        notes.append(f"Portal root: {root_err}")
+    discovered = discover_portal_links(root_html)
+    notes.extend(discovered.warnings)
+
+    # 2. Primary exam timetable
+    exam_html: str | None = None
+    exam_err: str | None = None
+    if args.exam_file:
+        exam_html, exam_err = read_local_html(args.exam_file)
+    elif discovered.exam_url:
+        exam_html, exam_err = fetch_portal_html(discovered.exam_url)
+    else:
+        exam_err = "No active exam link on portal root"
+    if exam_err:
+        notes.append(f"Exam page: {exam_err}")
+    exam_result = parse_exam_html(exam_html)
+    repairs.extend(exam_result.repairs)
+    notes.extend(exam_result.warnings)
+
+    # 3. Monitoring team cross-check
+    monitoring_html: str | None = None
+    monitoring_err: str | None = None
+    if args.monitoring_file:
+        monitoring_html, monitoring_err = read_local_html(args.monitoring_file)
+    elif discovered.monitoring_url:
+        monitoring_html, monitoring_err = fetch_portal_html(discovered.monitoring_url)
+    else:
+        monitoring_err = "No active monitoring team link on portal root"
+    if monitoring_err:
+        notes.append(f"Monitoring page: {monitoring_err}")
+    monitoring_result = parse_exam_html(monitoring_html) if monitoring_html else None
+    if monitoring_result:
+        repairs.extend(f"[monitoring] {r}" for r in monitoring_result.repairs)
+        notes.extend(f"[monitoring] {w}" for w in monitoring_result.warnings)
+
+    merged_calendar, calendar_changed, merge_notes = merge_exam_into_calendar(
+        existing_calendar=existing_calendar,
+        exam_result=exam_result,
+        monitoring_result=monitoring_result,
+    )
+    notes.extend(merge_notes)
+
+    if calendar_changed:
+        schema_errors = validate_calendar_schema(merged_calendar)
+        if schema_errors:
+            notes.append(f"Aborted calendar write due to schema errors: {'; '.join(schema_errors)}")
+            calendar_changed = False
+        elif not args.dry_run:
+            atomic_write_json(calendar_path, merged_calendar)
+
+    # 4. Teaching timetable
+    teaching_changed = False
+    teaching_result = TeachingParseResult()
+    if not args.skip_teaching_export:
+        if args.teaching_file:
+            teaching_html, teaching_err = read_local_html(args.teaching_file)
+        else:
+            teaching_html, teaching_err = fetch_portal_html(discovered.teaching_url)
+        if teaching_err:
+            notes.append(f"Teaching page: {teaching_err}")
+        teaching_result = parse_teaching_html(teaching_html)
+        notes.extend(teaching_result.warnings)
+        new_meta, new_entries, teaching_changed, teach_notes = evaluate_teaching_update(
+            existing_metadata=existing_metadata,
+            existing_entries=existing_entries,
+            teaching_result=teaching_result,
+            allow_shrink=args.allow_shrink,
+        )
+        notes.extend(teach_notes)
+        if teaching_changed and not args.dry_run:
+            atomic_write_json(export_path, new_entries)
+            atomic_write_json(metadata_path, new_meta)
+
+    report = {
+        "exam_status": exam_result.status,
+        "exam_detail": (
+            f"{exam_result.exam_start} – {exam_result.exam_end} ({exam_result.table_count} tables)"
+            if exam_result.exam_start
+            else "No published exam dates"
+        ),
+        "monitoring_status": monitoring_result.status if monitoring_result else "UNAVAILABLE",
+        "monitoring_detail": (
+            f"{monitoring_result.exam_start} – {monitoring_result.exam_end} ({monitoring_result.table_count} tables)"
+            if monitoring_result and monitoring_result.exam_start
+            else "Unavailable / not published"
+        ),
+        "teaching_status": teaching_result.status if not args.skip_teaching_export else "SKIPPED",
+        "teaching_detail": (
+            f"{len(teaching_result.entries)} entries ({teaching_result.table_count} tables)"
+            if not args.skip_teaching_export
+            else "Skipped by flag"
+        ),
+        "calendar_changed": calendar_changed,
+        "teaching_changed": teaching_changed,
+        "repairs": repairs,
+        "notes": notes,
+    }
+
+    summary_md = build_markdown_summary(report)
+    print(summary_md)
+
+    if args.summary_file:
+        args.summary_file.parent.mkdir(parents=True, exist_ok=True)
+        with args.summary_file.open("a", encoding="utf-8") as fh:
+            fh.write(summary_md)
+
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Sync MUST academic calendar & timetable JSON assets.")
+    ap.add_argument("--assets-dir", type=Path, default=DEFAULT_ASSETS_DIR)
+    ap.add_argument("--dry-run", action="store_true", help="Parse and report without modifying files.")
+    ap.add_argument("--summary-file", type=Path, default=None, help="Append Markdown summary to file.")
+    ap.add_argument("--root-file", type=Path, default=None, help="Local HTML fixture for portal root.")
+    ap.add_argument("--exam-file", type=Path, default=None, help="Local HTML fixture for exam timetable.")
+    ap.add_argument(
+        "--monitoring-file", type=Path, default=None, help="Local HTML fixture for monitoring team page."
+    )
+    ap.add_argument("--teaching-file", type=Path, default=None, help="Local HTML fixture for teaching page.")
+    ap.add_argument("--skip-teaching-export", action="store_true", help="Skip teaching HTML parsing.")
+    ap.add_argument("--allow-shrink", action="store_true", help="Allow fewer than 50% of existing entries.")
+    args = ap.parse_args(argv)
+    return run_sync(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

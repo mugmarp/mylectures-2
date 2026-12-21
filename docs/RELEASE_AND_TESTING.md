@@ -42,6 +42,12 @@ Triggered on pushes to `main` and `test`, pull requests to `main`, and manual `w
    * Runs `python3 tools/generate_prepopulated_db.py --schemas app/schemas` and `--check`, surfacing SHA-256 drift warnings if `app/src/main/assets/mustime_prepopulated.db` differs from `app/schemas/com.lectures.core.database.AppDatabase/12.json`.
 5. **Uploaded Artifacts**: `lectures-debug-apk`, `lectures-release-apk`, `test-report`, `prepopulated-db`, and `room-schemas`.
 
+### 2B. Scheduled Portal Sync Workflow (`.github/workflows/sync-timetable.yml`)
+Runs daily at `04:00 UTC` (and manually via `workflow_dispatch` with optional `dry_run` and `skip_teaching_export` inputs):
+1. Runs `python3 -m unittest discover -s tools/tests -v` to verify scraper safeguards before touching assets.
+2. Runs `python3 tools/sync_must_portal.py --assets-dir app/src/main/assets` (stdlib-only Python) to inspect `timetable.must.ac.ug` (`index_teaching.html`, `index_end_of_semseter.html`, and `index_examination_monitoring_team.html`), strip HTML comments, ignore `#`/missing links, repair outlier header years, cross-check exam bounds, and enforce anti-downgrade (`FINAL` never replaced by `DRAFT`/empty).
+3. Regenerates and validates `app/src/main/assets/mustime_prepopulated.db` whenever `timetable_export.json` or `timetable_metadata.json` changes, then commits updated assets only when semantic diffs exist.
+
 ---
 
 ## 3. Remote HTTP Endpoints & JSON Contracts
