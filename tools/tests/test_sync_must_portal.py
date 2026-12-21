@@ -674,6 +674,48 @@ class SyncMustPortalTests(unittest.TestCase):
         self.assertEqual(len(tue_entries), 1)
         self.assertEqual(tue_entries[0]["room"], "TFL02")
 
+    def test_live_portal_unclosed_links_colspan_banner_and_line0_cohorts(self) -> None:
+        root_html = """
+        <html><body>
+          <a href="index_teaching.html">2026/2027 SEMESTER I TEACHING TIMETABLE</a>
+          <a href="index_end_of_semseter.html">2026/2027 END OF SEMESTER I EXAMINATIONS TIMETABLE
+          === EXAMINATION MONITORING TEAM ===
+          <a href="index_examination_monitoring_team.html">MONITORING TEAM<script>var x = 'teaching';</script></a>
+        </body></html>
+        """
+        links = sync.discover_portal_links(root_html)
+        self.assertEqual(links.teaching_url, "https://timetable.must.ac.ug/index_teaching.html")
+        self.assertEqual(links.exam_url, "https://timetable.must.ac.ug/index_end_of_semseter.html")
+        self.assertEqual(
+            links.monitoring_url,
+            "https://timetable.must.ac.ug/index_examination_monitoring_team.html",
+        )
+
+        teach_html = """
+        <html><head><title>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</h1>
+        <table><caption>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</caption>
+          <tr><td></td><th colspan="2">MBR I</th></tr>
+          <tr><th></th><th>Monday</th><th>Tuesday</th></tr>
+          <tr>
+            <td>08:00-09:00</td>
+            <td rowspan="2">MBR I, PHA I, BSP I<br>PHS1121 Physiology I THEORY<br>Dr. Kato<br>IMS102</td>
+            <td>MBR I<br>MTH7102 Model Theory<br>Feresiano Mwesigye<br>S204</td>
+          </tr>
+          <tr><td>09:00-10:00</td><td></td></tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(teach_html)
+        self.assertEqual(len(parsed.entries), 2)
+        by_code = {e["course_code"]: e for e in parsed.entries}
+        self.assertEqual(by_code["PHS1121"]["program_group"], "MBR I")
+        self.assertEqual(by_code["PHS1121"]["course_title"], "Physiology I")
+        self.assertEqual(by_code["PHS1121"]["session_type"], "THEORY")
+        self.assertEqual(by_code["PHS1121"]["room"], "IMS102")
+        self.assertEqual(by_code["PHS1121"]["end_time"], "10:00")
+        self.assertEqual(by_code["PHS1121"]["shared_with"], ["BSP I", "PHA I"])
+        self.assertEqual(by_code["MTH7102"]["course_title"], "Model Theory")
+
 
 if __name__ == "__main__":
     unittest.main()

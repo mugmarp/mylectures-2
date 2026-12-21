@@ -219,6 +219,7 @@ class LinkExtractor(HTMLParser):
         self.links: list[tuple[str, str]] = []
         self._current_href: str | None = None
         self._text_parts: list[str] = []
+        self._in_ignored = 0
 
     def _flush(self) -> None:
         if self._current_href is not None:
@@ -228,6 +229,11 @@ class LinkExtractor(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
+        if t in ("script", "style"):
+            self._in_ignored += 1
+            return
+        if self._in_ignored > 0:
+            return
         if t == "a":
             # Flush an unclosed prior <a> tag before opening a new one.
             self._flush()
@@ -236,10 +242,19 @@ class LinkExtractor(HTMLParser):
             self._text_parts = []
 
     def handle_endtag(self, tag: str) -> None:
-        if tag.lower() == "a":
+        t = tag.lower()
+        if t in ("script", "style"):
+            if self._in_ignored > 0:
+                self._in_ignored -= 1
+            return
+        if self._in_ignored > 0:
+            return
+        if t == "a":
             self._flush()
 
     def handle_data(self, data: str) -> None:
+        if self._in_ignored > 0:
+            return
         if self._current_href is not None:
             self._text_parts.append(data)
 
@@ -527,6 +542,8 @@ def discover_portal_links(raw_html: str | None) -> DiscoveredLinks:
     found_exam: str | None = None
     found_monitoring: str | None = None
 
+    # Pass 1: explicit URL paths first (immune to unclosed <a> tags bleeding adjacent label text)
+    unmatched: list[tuple[str, str, str]] = []
     for raw_href, text in parser.links:
         url = normalize_url(raw_href)
         if not url:
@@ -535,26 +552,37 @@ def discover_portal_links(raw_html: str | None) -> DiscoveredLinks:
         path_lower = urllib.parse.urlparse(url).path.lower()
         label_lower = text.lower()
 
-        if "examination_monitoring" in path_lower or "monitoring team" in label_lower or "invigilator" in label_lower:
+        if "examination_monitoring" in path_lower:
             if not found_monitoring:
                 found_monitoring = url
         elif (
             "index_end_of_semseter" in path_lower
             or "index_end_of_semester" in path_lower
             or ("end_of_sem" in path_lower and "room" not in path_lower)
-            or (
-                ("exam" in label_lower or "examination" in label_lower)
-                and "room" not in label_lower
-                and "room" not in path_lower
-                and "monitoring" not in label_lower
-                and "invigilat" not in label_lower
-            )
         ):
             if not found_exam:
                 found_exam = url
-        elif "index_teaching" in path_lower or (
-            "teaching" in label_lower and "mba" not in path_lower and "room" not in path_lower
+        elif "index_teaching" in path_lower:
+            if not found_teaching:
+                found_teaching = url
+        else:
+            unmatched.append((url, path_lower, label_lower))
+
+    # Pass 2: fuzzy anchor text fallback for renamed portal filenames
+    for url, path_lower, label_lower in unmatched:
+        if "monitoring team" in label_lower or "invigilator" in label_lower:
+            if not found_monitoring:
+                found_monitoring = url
+        elif (
+            ("exam" in label_lower or "examination" in label_lower)
+            and "room" not in label_lower
+            and "room" not in path_lower
+            and "monitoring" not in label_lower
+            and "invigilat" not in label_lower
         ):
+            if not found_exam:
+                found_exam = url
+        elif "teaching" in label_lower and "mba" not in path_lower and "room" not in path_lower:
             if not found_teaching:
                 found_teaching = url
 
@@ -927,8 +955,12 @@ def _split_teaching_cell_blocks(cell_text: str) -> list[list[str]]:
                 current_code = None
             continue
 
-        line_code_match = COURSE_CODE_RE.match(line)
-        line_code = re.sub(r"\s+", "", line_code_match.group(1)) if line_code_match else None
+        # Ignore standalone venue codes like IMS102/IMS103/IMSG01/S403 that happen to match COURSE_CODE_RE
+        if ROOM_HINT_RE.fullmatch(line.strip()):
+            line_code = None
+        else:
+            line_code_match = COURSE_CODE_RE.match(line)
+            line_code = re.sub(r"\s+", "", line_code_match.group(1)) if line_code_match else None
         if (
             current
             and line_code is not None
@@ -952,13 +984,53 @@ def _split_teaching_cell_blocks(cell_text: str) -> list[list[str]]:
     return blocks
 
 
+def _extract_header_cohorts(line: str) -> list[str] | None:
+    """Detect FET Line-0 attending cohort headers such as 'MBR I, PHA I, BSP I'."""
+    raw = clean_text(line)
+    if not raw or len(raw) > 160:
+        return None
+    if COURSE_CODE_RE.search(raw) or ROOM_HINT_RE.fullmatch(raw):
+        return None
+    if any(pattern.search(raw) for pattern, _ in SPECIAL_SESSION_CODES):
+        return None
+    if PERSON_TITLE_PREFIX_RE.match(raw):
+        return None
+    tokens = [clean_text(tok) for tok in raw.split(",") if clean_text(tok)]
+    if not tokens:
+        return None
+    for tok in tokens:
+        if len(tok) > 36 or len(tok.split()) > 4:
+            return None
+        if PERSON_TITLE_PREFIX_RE.match(tok):
+            return None
+        if not re.search(r"[A-Z]", tok):
+            return None
+    return tokens
+
+
 def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
     """Parse a single logical teaching session block into entry fields."""
     if not lines:
         return None
 
-    joined = " | ".join(lines)
-    code_match = COURSE_CODE_RE.search(joined)
+    inline_cohorts: list[str] = []
+    header_idx = 0
+    if len(lines) >= 2:
+        line0_has_code = bool(COURSE_CODE_RE.search(lines[0])) or any(
+            p.search(lines[0]) for p, _ in SPECIAL_SESSION_CODES
+        )
+        line1_has_code = bool(COURSE_CODE_RE.search(lines[1])) or any(
+            p.search(lines[1]) for p, _ in SPECIAL_SESSION_CODES
+        )
+        if not line0_has_code and line1_has_code:
+            header_cohorts = _extract_header_cohorts(lines[0])
+            if header_cohorts:
+                inline_cohorts.extend(header_cohorts)
+                header_idx = 1
+
+    work_lines = lines[header_idx:]
+    joined = " | ".join(work_lines)
+    code_match = COURSE_CODE_RE.search(work_lines[0]) or COURSE_CODE_RE.search(joined)
     active_code_re: re.Pattern[str] = COURSE_CODE_RE
     is_special_block = False
     if code_match:
@@ -983,32 +1055,36 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
 
     # Heuristic line extraction: code/title first, room/lecturer/inline cohorts in remaining lines
     consumed_second_line = False
-    course_title = lines[0]
+    course_title = work_lines[0]
     if active_code_re.search(course_title) or course_code in course_title.replace(" ", ""):
         remainder = active_code_re.sub("", course_title, count=1).strip(" -:|,")
         if remainder:
             course_title = remainder
         elif (
-            len(lines) > 1
-            and _extract_inline_cohorts(lines[1]) is None
-            and not ROOM_HINT_RE.search(lines[1])
+            len(work_lines) > 1
+            and _extract_inline_cohorts(work_lines[1]) is None
+            and not ROOM_HINT_RE.search(work_lines[1])
         ):
-            course_title = lines[1]
+            course_title = work_lines[1]
             consumed_second_line = True
         else:
-            course_title = lines[0] if is_special_block else course_code
+            course_title = work_lines[0] if is_special_block else course_code
     course_title = re.sub(
         r"\s*(?:\(\s*(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB)\s*\)|[-–:]\s*(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB))\s*$",
         "",
         course_title,
         flags=re.IGNORECASE,
+    )
+    course_title = re.sub(
+        r"\s+(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB)\s*$",
+        "",
+        course_title,
     ).strip(" -:|,") or course_code
 
     lecturer: str | None = None
     room: str | None = None
-    inline_cohorts: list[str] = []
     detail_start_idx = 2 if consumed_second_line else 1
-    for line in lines[detail_start_idx:]:
+    for line in work_lines[detail_start_idx:]:
         if not line:
             continue
         parsed_inline = _extract_inline_cohorts(line)
@@ -1215,11 +1291,21 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
         program_group = _clean_program_label(table.caption or table.heading_before)
         header_row_idx = 0
 
-        # Detect if row 0 is a single-cell cohort title banner
-        first_non_empty = [c.text for c in grid[0] if c.text]
-        if len(first_non_empty) == 1 and _detect_day_label(first_non_empty[0]) is None and _extract_time_range(first_non_empty[0]) is None:
-            if not program_group:
-                program_group = _clean_program_label(first_non_empty[0])
+        # Detect if row 0 is a cohort title banner (single unique value across colspan)
+        unique_row0 = sorted({clean_text(c.text) for c in grid[0] if clean_text(c.text)})
+        if (
+            len(unique_row0) == 1
+            and _detect_day_label(unique_row0[0]) is None
+            and _extract_time_range(unique_row0[0]) is None
+        ):
+            caption_is_generic = (
+                not program_group
+                or "TIMETABLE" in program_group.upper()
+                or "SEMESTER" in program_group.upper()
+                or bool(ACAD_YEAR_RE.search(program_group))
+            )
+            if caption_is_generic:
+                program_group = _clean_program_label(unique_row0[0])
             header_row_idx = 1
         if not program_group or header_row_idx >= len(grid):
             continue
@@ -1857,7 +1943,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--teaching-file", type=Path, default=None, help="Local HTML fixture for teaching page.")
     ap.add_argument("--skip-teaching-export", action="store_true", help="Skip teaching HTML parsing.")
-    ap.add_argument("--allow-shrink", action="store_true", help="Allow fewer than 50% of existing entries.")
+    ap.add_argument("--allow-shrink", action="store_true", help="Allow fewer than 50%% of existing entries.")
     args = ap.parse_args(argv)
     return run_sync(args)
 
