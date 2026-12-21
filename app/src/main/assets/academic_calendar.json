@@ -3,7 +3,7 @@
   "academic_year": "2026/2027",
   "memo_ref": "MUST 5/13",
   "source": "MUST Academic Registrar & timetable.must.ac.ug",
-  "last_updated": 1796947200000,
+  "last_updated": 1797852243124,
   "semesters": [
     {
       "number": 1,
@@ -14,7 +14,7 @@
       "exam_start_date": "2026-11-27",
       "exam_end_date": "2026-12-12",
       "exam_status": "FINAL",
-      "exam_version_label": "2026/2027 End of Semester I Final Examinations Timetable"
+      "exam_version_label": "MUST-2026/2027 End of Semester I Examinations Timetable"
     },
     {
       "number": 2,
