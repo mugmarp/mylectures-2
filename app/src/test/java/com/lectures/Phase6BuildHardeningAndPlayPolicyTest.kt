@@ -156,10 +156,22 @@ class Phase6BuildHardeningAndPlayPolicyTest {
             "android.content.BroadcastReceiver",
             "com.google.firebase.firestore.PropertyName",
             "androidx.credentials.**",
-            "com.lectures.core.sync.**"
+            "com.lectures.core.sync.UserSettingsSyncPayload"
         )
         requiredKeepRules.forEach { rule ->
             assertTrue("proguard-rules.pro missing keep rule: $rule", proguard.contains(rule))
+        }
+
+        val forbiddenBlanketRules = listOf(
+            "-keepclassmembers class kotlinx.coroutines.** { *; }",
+            "-keep class androidx.compose.** { *; }",
+            "-keep class androidx.lifecycle.** { *; }",
+            "-keep class androidx.navigation.** { *; }",
+            "-keep class com.lectures.features.rooms.** { *; }",
+            "-keep class com.lectures.features.timetable.data.** { *; }"
+        )
+        forbiddenBlanketRules.forEach { rule ->
+            assertFalse("Over-broad R8 keep rule should remain removed: $rule", proguard.contains(rule))
         }
     }
 }

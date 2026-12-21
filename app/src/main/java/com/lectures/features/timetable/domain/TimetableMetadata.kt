@@ -2,6 +2,7 @@ package com.lectures.features.timetable.domain
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.lectures.features.calendar.AcademicCalendarEngine
 
 enum class TimetableStage {
     DRAFT,
@@ -15,8 +16,8 @@ data class TimetableMetadata(
     val status: String,               // e.g. "Active Draft", "Official Final", "Approved Final"
     val isFinal: Boolean = false,     // true when Draft phase completes and Final Timetable is released
     val draftNumber: Int? = null,     // null when isFinal = true; 1, 2, 3... when isFinal = false
-    val academicYear: String = "2026/2027",
-    val semester: String = "Semester 1",
+    val academicYear: String = AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR,
+    val semester: String = AcademicCalendarEngine.DEFAULT_SEMESTER,
     val releaseNotes: String? = null,
     val lastUpdated: Long = System.currentTimeMillis(),
     val source: String = "MUST Academic Registrar",

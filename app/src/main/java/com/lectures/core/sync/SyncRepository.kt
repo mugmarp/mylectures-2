@@ -94,8 +94,8 @@ class SyncRepository(
                 if (doc != null && doc.exists()) {
                     val versionLabel = doc.getString("version_label") ?: doc.getString("version") ?: "Final Timetable"
                     val isFinal = doc.getBoolean("is_final") ?: (doc.getString("status")?.equals("FINAL", ignoreCase = true) == true)
-                    val acadYear = doc.getString("academic_year") ?: "2026/2027"
-                    val semester = doc.getString("semester") ?: "Semester 1"
+                    val acadYear = doc.getString("academic_year") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
+                    val semester = doc.getString("semester") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
                     val releaseNotes = doc.getString("release_notes")
                     val totalSessions = doc.getLong("total_sessions")?.toInt() ?: 1304
                     val remoteUpdated = doc.getLong("last_updated")
@@ -171,8 +171,8 @@ class SyncRepository(
             if (doc != null && doc.exists()) {
                 val versionLabel = doc.getString("version_label") ?: doc.getString("version") ?: "Final Timetable"
                 val isFinal = doc.getBoolean("is_final") ?: (doc.getString("status")?.equals("FINAL", ignoreCase = true) == true)
-                val acadYear = doc.getString("academic_year") ?: "2026/2027"
-                val semester = doc.getString("semester") ?: "Semester 1"
+                val acadYear = doc.getString("academic_year") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
+                val semester = doc.getString("semester") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
                 val releaseNotes = doc.getString("release_notes")
                 val totalSessions = doc.getLong("total_sessions")?.toInt() ?: 1304
                 val remoteUpdated = doc.getLong("last_updated")

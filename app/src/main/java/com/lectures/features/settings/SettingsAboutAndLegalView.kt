@@ -152,7 +152,7 @@ internal fun AboutAndLegalSettingsView(
 
                 AboutActionRow(
                     title = "Timetable Version & Mode",
-                    subtitle = "${uiState.timetableVersion} · ${uiState.metadata?.semester ?: "Semester 1"}",
+                    subtitle = "${uiState.timetableVersion} · ${uiState.metadata?.semester ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER}",
                     titleFontSize = 15.sp,
                     titleFontWeight = FontWeight.SemiBold,
                     isTightFont = isTightFont,

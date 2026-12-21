@@ -49,8 +49,8 @@ data class UserSettingsSyncPayload(
     val taskReminderLeadHours: Int = 2,
     val alarmVibration: Boolean = true,
     val dailyDigestEnabled: Boolean = true,
-    val academicYear: String = "2026/2027",
-    val semester: String = "Semester 1",
+    val academicYear: String = com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR,
+    val semester: String = com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
@@ -78,8 +78,8 @@ data class UserSettingsSyncPayload(
                 taskReminderLeadHours = (map["task_reminder_lead_hours"] as? Number)?.toInt() ?: 2,
                 alarmVibration = (map["alarm_vibration"] as? Boolean) ?: true,
                 dailyDigestEnabled = (map["daily_digest_enabled"] as? Boolean) ?: true,
-                academicYear = (map["academic_year"] as? String) ?: "2026/2027",
-                semester = (map["semester"] as? String) ?: "Semester 1",
+                academicYear = (map["academic_year"] as? String) ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR,
+                semester = (map["semester"] as? String) ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER,
                 updatedAt = (map["updated_at"] as? Number)?.toLong() ?: System.currentTimeMillis()
             )
         }

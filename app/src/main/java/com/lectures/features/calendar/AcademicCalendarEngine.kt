@@ -90,7 +90,7 @@ data class DayAcademicContext(
     val phase: AcademicPhase,
     val primaryMilestone: AcademicMilestone? = null,
     val isInstructionalDay: Boolean,
-    val academicYear: String = "2026/2027",
+    val academicYear: String = AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR,
     val memoRef: String? = null,
     val examStatus: ExamScheduleStatus = ExamScheduleStatus.NOT_PUBLISHED,
     val countdown: AcademicCountdown? = null
@@ -132,6 +132,8 @@ object AcademicCalendarEngine {
 
     private const val TAG = "AcademicCalendarEngine"
     const val ASSET_FILE_NAME = "academic_calendar.json"
+    const val DEFAULT_ACADEMIC_YEAR = "2026/2027"
+    const val DEFAULT_SEMESTER = "Semester 1"
     private const val PREFS_CALENDAR = "mustime_academic_calendar"
     private const val KEY_CACHED_CALENDAR_JSON = "cached_calendar_json"
 
@@ -276,7 +278,7 @@ object AcademicCalendarEngine {
     )
 
     private val DEFAULT_CONFIG = AcademicCalendarConfig(
-        academicYear = "2026/2027",
+        academicYear = DEFAULT_ACADEMIC_YEAR,
         memoRef = "MUST 5/13",
         source = "MUST Academic Registrar & timetable.must.ac.ug",
         lastUpdated = 1796947200000L,

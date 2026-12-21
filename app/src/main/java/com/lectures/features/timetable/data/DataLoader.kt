@@ -3,8 +3,10 @@ package com.lectures.features.timetable.data
 import android.content.Context
 import android.util.JsonReader
 import android.util.JsonToken
+import android.util.Log
 import androidx.room.withTransaction
 import com.lectures.core.database.AppDatabase
+import com.lectures.features.calendar.AcademicCalendarEngine
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.TimetableEntry
@@ -114,7 +116,7 @@ class DataLoader(
                 parseEntriesFromStream(inputStream)
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "Failed to load timetable_export.json from assets", e)
             emptyList()
         }
     }
@@ -216,7 +218,7 @@ class DataLoader(
                 reader.endArray()
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "Failed to parse timetable entries stream", e)
         }
         return list
     }
@@ -228,8 +230,8 @@ class DataLoader(
                 val obj = org.json.JSONObject(jsonString)
                 val rawVersion = obj.optString("version_label", "Final Timetable")
                 val isExplicitFinal = if (obj.has("is_final")) obj.optBoolean("is_final") else null
-                val acadYear = obj.optString("academic_year", "2026/2027")
-                val semester = obj.optString("semester", "Semester 1")
+                val acadYear = obj.optString("academic_year", AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR)
+                val semester = obj.optString("semester", AcademicCalendarEngine.DEFAULT_SEMESTER)
                 val releaseNotes = if (obj.has("release_notes") && !obj.isNull("release_notes")) {
                     obj.optString("release_notes").ifBlank { null }
                 } else null
@@ -255,11 +257,16 @@ class DataLoader(
                 }
             }
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to load timetable_metadata.json from assets; using fallback metadata", e)
             com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
                 rawVersion = "Final Timetable",
                 isExplicitFinal = true,
                 totalEntries = 1304
             )
         }
+    }
+
+    companion object {
+        private const val TAG = "DataLoader"
     }
 }

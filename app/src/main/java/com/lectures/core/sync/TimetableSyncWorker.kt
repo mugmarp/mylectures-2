@@ -405,8 +405,8 @@ class TimetableSyncWorker(
                 val obj = JSONObject(bodyString)
                 val rawVersion = obj.optString("version_label", obj.optString("version", "Final Timetable"))
                 val isExplicitFinal = if (obj.has("is_final")) obj.optBoolean("is_final") else null
-                val acadYear = obj.optString("academic_year", "2026/2027")
-                val semester = obj.optString("semester", "Semester 1")
+                val acadYear = obj.optString("academic_year", com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR)
+                val semester = obj.optString("semester", com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER)
                 val releaseNotes = if (obj.has("release_notes") && !obj.isNull("release_notes")) {
                     obj.optString("release_notes").ifBlank { null }
                 } else null

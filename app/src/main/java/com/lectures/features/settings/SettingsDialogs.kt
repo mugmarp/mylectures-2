@@ -405,7 +405,7 @@ internal fun VersionDetailsDialog(
                     Text("Academic Session", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        "${meta?.academicYear ?: "2026/2027"} · ${meta?.semester ?: "Semester 1"}",
+                        "${meta?.academicYear ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR} · ${meta?.semester ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.End,

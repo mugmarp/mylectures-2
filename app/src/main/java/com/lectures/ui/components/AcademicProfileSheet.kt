@@ -60,10 +60,10 @@ fun AcademicProfileSheet(
     val effectiveEnrolled = enrolledProgramme.ifBlank { savedProg ?: repository?.getInitialProgramme() ?: "" }
     val effectiveProgramme = programme.ifBlank { effectiveEnrolled }
 
-    val savedYear by (repository?.academicYearPref ?: flowOf("2026/2027"))
-        .collectAsState(initial = repository?.getAcademicYear() ?: "2026/2027")
-    val savedSem by (repository?.semesterPref ?: flowOf("Semester 1"))
-        .collectAsState(initial = repository?.getSemester() ?: "Semester 1")
+    val savedYear by (repository?.academicYearPref ?: flowOf(com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR))
+        .collectAsState(initial = repository?.getAcademicYear() ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR)
+    val savedSem by (repository?.semesterPref ?: flowOf(com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER))
+        .collectAsState(initial = repository?.getSemester() ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER)
     val currentTimetableVersion by (repository?.timetableVersion ?: flowOf("Final Timetable"))
         .collectAsState(initial = "Final Timetable")
     val currentTimetableStatus by (repository?.timetableStatus ?: flowOf("Official Final"))
