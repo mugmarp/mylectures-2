@@ -272,7 +272,7 @@ gradle check
 
 ### CI
 
-Every push to `main` runs [`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml): Kotlin compile, debug and release APK assembly, unit tests, and artifact uploads. The release APK is ~18 MB (the debug APK is ~27 MB).
+Every push to `main` runs [`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml): Kotlin compile, debug and release APK assembly, unit tests, and artifact uploads. The minified release APK is ~4.4 MB (the debug APK is ~27 MB).
 
 The workflow generates a throwaway debug keystore, since `debug.keystore` is gitignored. The release signing config falls back to the debug keystore when no upload key is present, so CI produces a signed release APK.
 

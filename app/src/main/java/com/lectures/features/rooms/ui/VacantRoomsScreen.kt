@@ -1016,8 +1016,7 @@ private fun VacantRoomsProvenanceNotice(
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = "Room catalog and campus assignment sourced from the MUST Room Allocation " +
-                    "timetable (${com.lectures.features.calendar.AcademicCalendarEngine.getActiveConfig().academicYear} " +
-                    "${com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER}). ${UniversityDirectory.ALL_ROOMS.size} rooms " +
+                    "timetable (2026/2027 Semester I). ${UniversityDirectory.ALL_ROOMS.size} rooms " +
                     "across ${UniversityDirectory.BUILDINGS.size} buildings. Verify venue changes on " +
                     "the official MUST website (timetable.must.ac.ug).",
                 fontSize = 12.sp,

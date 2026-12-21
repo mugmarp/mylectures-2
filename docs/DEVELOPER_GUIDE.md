@@ -43,7 +43,7 @@ gradle check
 ### Firebase, Signing & CI Configuration
 * **Firebase (`app/google-services.json`, `firestore.rules`)**: Builds succeed even without `app/google-services.json` (`missingGoogleServicesStrategy = WARN`), though Firestore sync, Google Sign-In, and App Check require a valid project config. Debug builds attach `DebugAppCheckProviderFactory` via reflection; release builds enforce `PlayIntegrityAppCheckProviderFactory`.
 * **Local Release Signing**: Copy `signing.properties.example` to understand required variables (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`, alias `upload`). When absent, `signingConfigs.release` automatically falls back to `debug.keystore`.
-* **GitHub Actions CI Secrets**: Configure `GOOGLE_SERVICES_JSON`, `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in repository secrets so `.github/workflows/android-ci.yml` signs release APKs with the upload keystore.
+* **GitHub Actions CI Secrets**: Configure `GOOGLE_SERVICES_JSON_BASE64`, `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`, and `RELEASE_KEY_ALIAS` in repository secrets so `.github/workflows/android-ci.yml` signs release APKs with the upload keystore.
 
 ---
 
@@ -81,7 +81,7 @@ Timetable schedules are bundled inside the assets folder:
    python3 tools/generate_prepopulated_db.py --schemas app/schemas
    python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
    ```
-4. On first install, Room copies `mustime_prepopulated.db` via `createFromAsset`. `DataLoader.kt` only parses `timetable_export.json` if `entryCount < 1000`, and refreshes remote updates via `ETagStore`.
+4. On first install, Room copies `mustime_prepopulated.db` via `createFromAsset`. `DataLoader.kt` only parses `timetable_export.json` if `entryCount == 0`, and refreshes remote updates via `ETagStore`.
 
 ---
 

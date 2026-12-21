@@ -519,7 +519,7 @@ internal fun RoomScheduleInspectorContent(
                                 Text(
                                     text = when {
                                         isLibraryVenue -> "This is a dedicated academic library / study facility. No lectures are timetable-allocated here, so it is freely accessible for individual study, reading, and research throughout $dayOfWeek."
-                                        isPermanentlyVacant -> "This venue has zero scheduled teaching sessions in the ${com.lectures.features.calendar.AcademicCalendarEngine.getActiveConfig().academicYear} ${com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER} timetable. You can freely use it for quiet revision, coursework, or group discussions."
+                                        isPermanentlyVacant -> "This venue has zero scheduled teaching sessions in the 2026/2027 Semester I timetable. You can freely use it for quiet revision, coursework, or group discussions."
                                         else -> "No teaching sessions are allocated to this room on $dayOfWeek. It is open and available for student study, revision, or coursework."
                                     },
                                     fontSize = 12.sp,

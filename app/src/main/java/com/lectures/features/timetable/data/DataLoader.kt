@@ -11,6 +11,8 @@ import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.TimetableEntry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -21,10 +23,13 @@ class DataLoader(
     private val prefsName: String = "mustime_settings"
 ) {
 
+    private val loadMutex = Mutex()
+
     suspend fun loadInitialDataIfNeeded() {
         withContext(Dispatchers.IO) {
-            val dao = db.timetableDao()
-            val assignmentDao = db.assignmentDao()
+            loadMutex.withLock {
+                val dao = db.timetableDao()
+                val assignmentDao = db.assignmentDao()
 
             val entryCount = dao.getEntryCount()
             var effectiveEntryCount = entryCount
@@ -92,6 +97,7 @@ class DataLoader(
                     )
                 }
                 prefs.edit().putBoolean("has_seeded_sample_data", true).apply()
+            }
             }
         }
     }
@@ -242,6 +248,7 @@ class DataLoader(
                     obj.optString("release_notes").ifBlank { null }
                 } else null
                 val totalSessions = obj.optInt("total_sessions", fallbackTotalEntries)
+                    .takeIf { it > 0 } ?: fallbackTotalEntries
                 val lastUpdated = obj.optLong("last_updated", 0L)
                 val explicitDraftNumber = if (obj.has("draft_number") && !obj.isNull("draft_number")) {
                     obj.optInt("draft_number").takeIf { it > 0 }

@@ -75,7 +75,7 @@
   * Guarantees preservation of student notes, coursework deadlines, and custom activities across upgrades.
   * Uses `fallbackToDestructiveMigrationFrom(true, 1)` with explicit migrations `MIGRATION_2_3` through `MIGRATION_11_12`, adding `AttachmentStore` relative paths (`attachmentPath`), soft-delete tombstones (`isDeleted`), UUID deduplication (`clientUuid`), and multi-tenant isolation (`ownerId`).
 * **`DataLoader`**:
-  * Copies `app/src/main/assets/mustime_prepopulated.db` on first install via `Room.databaseBuilder(...).createFromAsset(...)`, falls back to parsing `timetable_export.json` if `entryCount < 1000`, and seeds `timetable_metadata` plus a first-launch sample note and assignment (`ETagStore` tracks HTTP sync headers separately).
+  * Copies `app/src/main/assets/mustime_prepopulated.db` on first install via `Room.databaseBuilder(...).createFromAsset(...)`, falls back to parsing `timetable_export.json` if `entryCount == 0`, and seeds `timetable_metadata` plus a first-launch sample note and assignment (`ETagStore` tracks HTTP sync headers separately).
 
 ### D. Timetable Matching & Specialization Architecture (`com.lectures.features.timetable.domain`)
 * **`TimetableMatcher`**:
