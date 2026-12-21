@@ -308,12 +308,36 @@ class NotesAndSettingsFixesTest {
             application = app
         )
 
-        vm.syncTimetable()
-        awaitCondition(testScheduler) {
-            vm.uiState.value.successMessage != null || vm.uiState.value.errorMessage != null
+        val syncPrefs = context.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
+        val previousCalendarUrl = syncPrefs.getString(
+            com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL,
+            null
+        )
+        syncPrefs.edit()
+            .putString(
+                com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL,
+                "http://127.0.0.1:1/academic_calendar.json"
+            )
+            .commit()
+        try {
+            vm.syncTimetable()
+            awaitCondition(testScheduler) {
+                vm.uiState.value.successMessage != null || vm.uiState.value.errorMessage != null
+            }
+            assertEquals("Existing DB entry must not be wiped when remote fetch returns null", 1, db.timetableDao().getEntryCount())
+            assertTrue(
+                "Expected offline mode message, got: ${vm.uiState.value.successMessage}",
+                vm.uiState.value.successMessage?.contains("Offline mode", ignoreCase = true) == true
+            )
+        } finally {
+            syncPrefs.edit().apply {
+                if (previousCalendarUrl == null) {
+                    remove(com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL)
+                } else {
+                    putString(com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_CALENDAR_URL, previousCalendarUrl)
+                }
+            }.commit()
         }
-        assertEquals("Existing DB entry must not be wiped when remote fetch returns null", 1, db.timetableDao().getEntryCount())
-        assertTrue(vm.uiState.value.successMessage?.contains("Offline mode", ignoreCase = true) == true)
 
         // Create a dummy attachment file and verify resetAllNotes clears files/attachments/
         val attachmentsDir = File(context.filesDir, "attachments").apply { mkdirs() }

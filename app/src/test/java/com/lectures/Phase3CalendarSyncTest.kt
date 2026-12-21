@@ -25,7 +25,11 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.util.Calendar
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -119,12 +123,14 @@ class Phase3CalendarSyncTest {
     @Test
     fun applyRemoteJsonValidatesFreshnessAndPreservesFinalExamAcrossRestart() {
         val baseTs = AcademicCalendarEngine.getActiveConfig().lastUpdated
+        val initialVersion = AcademicCalendarEngine.configVersion.value
 
         // Reject malformed, untimestamped, and stale payloads
         assertFalse(AcademicCalendarEngine.applyRemoteJsonIfNewer(app, "{ not valid json"))
         assertFalse(AcademicCalendarEngine.applyRemoteJsonIfNewer(app, calendarJson(lastUpdated = 0L, memoRef = "BAD")))
         assertFalse(AcademicCalendarEngine.applyRemoteJsonIfNewer(app, calendarJson(lastUpdated = baseTs - 1000L, memoRef = "OLD")))
         assertEquals("MUST 5/13", AcademicCalendarEngine.getActiveConfig().memoRef)
+        assertEquals(initialVersion, AcademicCalendarEngine.configVersion.value)
 
         // Newer payload trying to downgrade Sem 1 FINAL exam to DRAFT -> accepted for updates, FINAL preserved!
         val newerTs = baseTs + 86_400_000L
@@ -143,6 +149,7 @@ class Phase3CalendarSyncTest {
         )
         val sem1 = AcademicCalendarEngine.getActiveConfig().semesters.first { it.number == 1 }
         val sem2 = AcademicCalendarEngine.getActiveConfig().semesters.first { it.number == 2 }
+        assertEquals(initialVersion + 1, AcademicCalendarEngine.configVersion.value)
         assertEquals("MUST 6/01", AcademicCalendarEngine.getActiveConfig().memoRef)
         assertEquals(ExamScheduleStatus.FINAL, sem1.examStatus)
         assertEquals(20261127, sem1.examStartYmd)
@@ -253,5 +260,167 @@ class Phase3CalendarSyncTest {
             runCatching { server.close() }
             serverThread.join(500)
         }
+    }
+
+    private fun withMockCalendarServer(
+        responseBody: ByteArray,
+        contentType: String = "application/json",
+        block: (port: Int) -> Unit
+    ) {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        val running = AtomicBoolean(true)
+        val serverThread = Thread {
+            while (running.get()) {
+                try {
+                    val socket = server.accept()
+                    socket.use { s ->
+                        val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                        val requestLine = reader.readLine() ?: return@use
+                        while (reader.readLine().orEmpty().isNotEmpty()) { }
+                        val out = s.getOutputStream()
+                        if (requestLine.contains("/academic_calendar.json")) {
+                            out.write(
+                                "HTTP/1.1 200 OK\r\nContent-Type: $contentType\r\nContent-Length: ${responseBody.size}\r\n\r\n"
+                                    .toByteArray()
+                            )
+                            out.write(responseBody)
+                        } else {
+                            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                        }
+                        out.flush()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        serverThread.start()
+        try {
+            block(port)
+        } finally {
+            running.set(false)
+            runCatching { server.close() }
+            serverThread.join(500)
+        }
+    }
+
+    @Test
+    fun malformedHttp200CalendarReturnsUnavailableAndWorkerRetries() = runBlocking {
+        val initialMemo = AcademicCalendarEngine.getActiveConfig().memoRef
+        val initialVersion = AcademicCalendarEngine.configVersion.value
+
+        withMockCalendarServer(
+            responseBody = "<html><body>Captive Portal Login</body></html>".toByteArray(),
+            contentType = "text/html"
+        ) { port ->
+            app.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE).edit()
+                .putString(TimetableSyncWorker.PREF_REMOTE_METADATA_URL, "http://127.0.0.1:$port/timetable_metadata.json")
+                .commit()
+
+            val calendarResult = runBlocking {
+                TimetableSyncWorker.syncAcademicCalendar(app, syncRepository = null)
+            }
+            assertEquals(TimetableSyncWorker.Companion.CalendarSyncResult.UNAVAILABLE, calendarResult)
+
+            val workerResult = runBlocking {
+                TimetableSyncWorker.performSync(app, runAttemptCount = 0, checkAppUpdate = false)
+            }
+            assertEquals(ListenableWorker.Result.retry(), workerResult)
+            assertEquals(initialMemo, AcademicCalendarEngine.getActiveConfig().memoRef)
+            assertEquals(initialVersion, AcademicCalendarEngine.configVersion.value)
+        }
+    }
+
+    @Test
+    fun oversizedHttp200CalendarIsRejected() = runBlocking {
+        val initialMemo = AcademicCalendarEngine.getActiveConfig().memoRef
+        val padding = " ".repeat(600 * 1024)
+        val oversizedJson = calendarJson(
+            lastUpdated = AcademicCalendarEngine.getActiveConfig().lastUpdated + 10_000L,
+            memoRef = "TOO-BIG"
+        ) + padding
+
+        withMockCalendarServer(responseBody = oversizedJson.toByteArray()) { port ->
+            app.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE).edit()
+                .putString(TimetableSyncWorker.PREF_REMOTE_METADATA_URL, "http://127.0.0.1:$port/timetable_metadata.json")
+                .commit()
+
+            val result = runBlocking {
+                TimetableSyncWorker.syncAcademicCalendar(app, syncRepository = null)
+            }
+            assertEquals(TimetableSyncWorker.Companion.CalendarSyncResult.UNAVAILABLE, result)
+            assertEquals(initialMemo, AcademicCalendarEngine.getActiveConfig().memoRef)
+        }
+    }
+
+    @Test
+    fun finalSemesterPreservesDatesWhenRemoteKeepsFinalWithBlankDates() {
+        val baseTs = AcademicCalendarEngine.getActiveConfig().lastUpdated
+        val newerTs = baseTs + 60_000L
+        val remoteWithBlankDates = calendarJson(
+            lastUpdated = newerTs,
+            memoRef = "MUST BLANK-DATES",
+            sem1ExamStatus = "FINAL",
+            sem1ExamStart = "",
+            sem1ExamEnd = "not-a-date"
+        )
+
+        assertTrue(AcademicCalendarEngine.applyRemoteJsonIfNewer(app, remoteWithBlankDates))
+        val sem1 = AcademicCalendarEngine.getActiveConfig().semesters.first { it.number == 1 }
+        assertEquals("MUST BLANK-DATES", AcademicCalendarEngine.getActiveConfig().memoRef)
+        assertEquals(ExamScheduleStatus.FINAL, sem1.examStatus)
+        assertEquals(20261127, sem1.examStartYmd)
+        assertEquals(20261212, sem1.examEndYmd)
+
+        // Verify protected dates also survive cold start reload from cache
+        AcademicCalendarEngine.resetToDefaultsForTest()
+        assertTrue(AcademicCalendarEngine.loadCachedOverride(app))
+        val reloadedSem1 = AcademicCalendarEngine.getActiveConfig().semesters.first { it.number == 1 }
+        assertEquals(ExamScheduleStatus.FINAL, reloadedSem1.examStatus)
+        assertEquals(20261127, reloadedSem1.examStartYmd)
+        assertEquals(20261212, reloadedSem1.examEndYmd)
+    }
+
+    @Test
+    fun concurrentApplyRemoteJsonIsMonotonicAndIncrementsConfigVersion() {
+        val baseTs = AcademicCalendarEngine.getActiveConfig().lastUpdated
+        val startVersion = AcademicCalendarEngine.configVersion.value
+        val totalUpdates = 20
+        val executor = Executors.newFixedThreadPool(8)
+        val latch = CountDownLatch(totalUpdates)
+        val acceptedCount = AtomicInteger(0)
+
+        // Submit timestamps in shuffled order concurrently
+        val offsets = (1..totalUpdates).toList().reversed()
+        offsets.forEach { step ->
+            executor.submit {
+                try {
+                    val payload = calendarJson(
+                        lastUpdated = baseTs + step * 1_000L,
+                        memoRef = "STEP-$step"
+                    )
+                    if (AcademicCalendarEngine.applyRemoteJsonIfNewer(app, payload)) {
+                        acceptedCount.incrementAndGet()
+                    }
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+
+        assertTrue(latch.await(10, TimeUnit.SECONDS))
+        executor.shutdown()
+
+        val expectedMaxTs = baseTs + totalUpdates * 1_000L
+        assertEquals(expectedMaxTs, AcademicCalendarEngine.getActiveConfig().lastUpdated)
+        assertEquals("STEP-$totalUpdates", AcademicCalendarEngine.getActiveConfig().memoRef)
+        assertEquals(startVersion + acceptedCount.get(), AcademicCalendarEngine.configVersion.value)
+        assertTrue(acceptedCount.get() >= 1)
+
+        // Cached override must also reflect the newest timestamp (no out-of-order SharedPreferences overwrite)
+        AcademicCalendarEngine.resetToDefaultsForTest()
+        assertTrue(AcademicCalendarEngine.loadCachedOverride(app))
+        assertEquals(expectedMaxTs, AcademicCalendarEngine.getActiveConfig().lastUpdated)
+        assertEquals("STEP-$totalUpdates", AcademicCalendarEngine.getActiveConfig().memoRef)
     }
 }

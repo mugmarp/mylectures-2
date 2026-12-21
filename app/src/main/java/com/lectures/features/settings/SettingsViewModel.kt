@@ -731,8 +731,17 @@ class SettingsViewModel(
                 var remoteSynced = false
                 var entriesDownloaded = false
                 var assetFallbackLoaded = false
+                var calendarUpdated = false
+                var calendarReachable = false
                 var totalEntries = 0
                 withContext(ioDispatcher) {
+                    val calendarResult = com.lectures.core.sync.TimetableSyncWorker.syncAcademicCalendar(
+                        appContext = getApplication(),
+                        syncRepository = repository.syncRepository
+                    )
+                    calendarUpdated = calendarResult == com.lectures.core.sync.TimetableSyncWorker.Companion.CalendarSyncResult.UPDATED
+                    calendarReachable = calendarResult != com.lectures.core.sync.TimetableSyncWorker.Companion.CalendarSyncResult.UNAVAILABLE
+
                     val existingCount = repository.dao.getEntryCount()
                     val localMeta = repository.getTimetableMetadata()
                     val remoteMeta = repository.syncRepository?.fetchRemoteTimetableMetadata()
@@ -781,16 +790,30 @@ class SettingsViewModel(
                         }
                         assetFallbackLoaded = true
                     }
+
+                    if (calendarUpdated && !entriesDownloaded) {
+                        AlarmSyncCoordinator.resyncAll(
+                            context = getApplication(),
+                            repository = repository,
+                            force = true,
+                            preserveImminentExisting = true,
+                            dispatcher = ioDispatcher,
+                            reason = "manual_settings_calendar_sync"
+                        )
+                    }
                     totalEntries = repository.dao.getEntryCount()
                 }
-                if (remoteSynced || assetFallbackLoaded) {
+                if (remoteSynced || assetFallbackLoaded || calendarReachable) {
                     val format = SimpleDateFormat("h:mm a, MMM d", Locale.getDefault())
                     val timeString = "Synced at ${format.format(Date())}"
                     repository.setLastSyncTime(timeString)
+                    val calendarSuffix = if (calendarUpdated) " · Academic calendar updated" else ""
                     val successMsg = when {
-                        remoteSynced && entriesDownloaded -> "Timetable synchronized (Updated from cloud · $totalEntries lectures)"
-                        remoteSynced -> "Timetable up to date (Cloud release verified · $totalEntries lectures)"
-                        else -> "Timetable synchronized ($totalEntries lectures loaded)"
+                        remoteSynced && entriesDownloaded -> "Timetable synchronized (Updated from cloud · $totalEntries lectures)$calendarSuffix"
+                        remoteSynced -> "Timetable up to date (Cloud release verified · $totalEntries lectures)$calendarSuffix"
+                        assetFallbackLoaded -> "Timetable synchronized ($totalEntries lectures loaded)$calendarSuffix"
+                        calendarUpdated -> "Academic calendar updated · $totalEntries cached lectures preserved"
+                        else -> "Academic calendar verified · $totalEntries cached lectures preserved"
                     }
                     _uiState.value = _uiState.value.copy(
                         isSyncing = false,

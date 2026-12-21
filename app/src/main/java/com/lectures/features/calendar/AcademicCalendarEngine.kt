@@ -284,6 +284,8 @@ object AcademicCalendarEngine {
         milestones = DEFAULT_MILESTONES
     )
 
+    private val configLock = Any()
+
     @Volatile
     private var activeConfig: AcademicCalendarConfig = DEFAULT_CONFIG
 
@@ -315,14 +317,16 @@ object AcademicCalendarEngine {
             val cachedJson = prefs.getString(KEY_CACHED_CALENDAR_JSON, null)?.takeIf { it.isNotBlank() }
                 ?: return false
             val parsed = parseConfigJson(cachedJson) ?: return false
-            if (parsed.lastUpdated > 0L && parsed.lastUpdated >= activeConfig.lastUpdated) {
-                activeConfig = parsed
-                _configVersion.value += 1
-                Log.d(TAG, "Applied cached academic calendar (${parsed.academicYear}, updated=${parsed.lastUpdated})")
-                true
-            } else {
-                Log.d(TAG, "Ignoring older cached academic calendar (cached=${parsed.lastUpdated} < active=${activeConfig.lastUpdated})")
-                false
+            synchronized(configLock) {
+                if (parsed.lastUpdated > 0L && parsed.lastUpdated >= activeConfig.lastUpdated) {
+                    activeConfig = parsed
+                    _configVersion.value += 1
+                    Log.d(TAG, "Applied cached academic calendar (${parsed.academicYear}, updated=${parsed.lastUpdated})")
+                    true
+                } else {
+                    Log.d(TAG, "Ignoring older cached academic calendar (cached=${parsed.lastUpdated} < active=${activeConfig.lastUpdated})")
+                    false
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load cached academic calendar: ${e.message}")
@@ -343,64 +347,71 @@ object AcademicCalendarEngine {
             return false
         } ?: return false
 
-        val current = activeConfig
-        val isNewer = parsed.lastUpdated > 0L && parsed.lastUpdated > current.lastUpdated
-        if (!isNewer) {
-            Log.d(TAG, "Remote academic calendar is not newer (remote=${parsed.lastUpdated}, active=${current.lastUpdated})")
-            return false
-        }
-
-        // Preserve a previously published FINAL exam schedule if remote omits/downgrades it within the same semester
-        val currentByNum = current.semesters.associateBy { it.number }
-        var preservedAnyFinal = false
-        val guardedSemesters = parsed.semesters.map { remoteSem ->
-            val localSem = currentByNum[remoteSem.number]
-            if (localSem != null &&
-                parsed.academicYear == current.academicYear &&
-                localSem.examStatus == ExamScheduleStatus.FINAL &&
-                remoteSem.examStatus != ExamScheduleStatus.FINAL
-            ) {
-                preservedAnyFinal = true
-                remoteSem.copy(
-                    examStartYmd = localSem.examStartYmd ?: remoteSem.examStartYmd,
-                    examEndYmd = localSem.examEndYmd ?: remoteSem.examEndYmd,
-                    examStatus = ExamScheduleStatus.FINAL,
-                    examVersionLabel = localSem.examVersionLabel.ifBlank { remoteSem.examVersionLabel }
-                )
-            } else {
-                remoteSem
+        val (finalConfig, jsonToPersist) = synchronized(configLock) {
+            val current = activeConfig
+            val isNewer = parsed.lastUpdated > 0L && parsed.lastUpdated > current.lastUpdated
+            if (!isNewer) {
+                Log.d(TAG, "Remote academic calendar is not newer (remote=${parsed.lastUpdated}, active=${current.lastUpdated})")
+                return false
             }
-        }
 
-        val jsonToPersist = if (preservedAnyFinal) {
-            runCatching {
-                val root = JSONObject(json)
-                val arr = root.optJSONArray("semesters")
-                val guardedByNum = guardedSemesters.associateBy { it.number }
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val num = obj.optInt("number", i + 1)
-                        val g = guardedByNum[num] ?: continue
-                        obj.put("exam_status", g.examStatus.name)
-                        if (g.examStartYmd != null) obj.put("exam_start_date", ymdToIso(g.examStartYmd))
-                        if (g.examEndYmd != null) obj.put("exam_end_date", ymdToIso(g.examEndYmd))
-                        if (g.examVersionLabel.isNotBlank()) obj.put("exam_version_label", g.examVersionLabel)
-                    }
+            // Preserve a previously published FINAL exam schedule if remote downgrades it or drops its dates
+            val currentByNum = current.semesters.associateBy { it.number }
+            var preservedAnyFinal = false
+            val guardedSemesters = parsed.semesters.map { remoteSem ->
+                val localSem = currentByNum[remoteSem.number]
+                val needsFinalProtection = localSem != null &&
+                    parsed.academicYear == current.academicYear &&
+                    localSem.examStatus == ExamScheduleStatus.FINAL &&
+                    (remoteSem.examStatus != ExamScheduleStatus.FINAL ||
+                        remoteSem.examStartYmd == null ||
+                        remoteSem.examEndYmd == null)
+                if (needsFinalProtection && localSem != null) {
+                    preservedAnyFinal = true
+                    val keepLocalDates = localSem.examStartYmd != null && localSem.examEndYmd != null
+                    remoteSem.copy(
+                        examStartYmd = if (keepLocalDates) localSem.examStartYmd else remoteSem.examStartYmd,
+                        examEndYmd = if (keepLocalDates) localSem.examEndYmd else remoteSem.examEndYmd,
+                        examStatus = ExamScheduleStatus.FINAL,
+                        examVersionLabel = localSem.examVersionLabel.ifBlank { remoteSem.examVersionLabel }
+                    )
+                } else {
+                    remoteSem
                 }
-                root.toString()
-            }.getOrDefault(json)
-        } else {
-            json
+            }
+
+            val persistJson = if (preservedAnyFinal) {
+                runCatching {
+                    val root = JSONObject(json)
+                    val arr = root.optJSONArray("semesters")
+                    val guardedByNum = guardedSemesters.associateBy { it.number }
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val num = obj.optInt("number", i + 1)
+                            val g = guardedByNum[num] ?: continue
+                            obj.put("exam_status", g.examStatus.name)
+                            if (g.examStartYmd != null) obj.put("exam_start_date", ymdToIso(g.examStartYmd))
+                            if (g.examEndYmd != null) obj.put("exam_end_date", ymdToIso(g.examEndYmd))
+                            if (g.examVersionLabel.isNotBlank()) obj.put("exam_version_label", g.examVersionLabel)
+                        }
+                    }
+                    root.toString()
+                }.getOrDefault(json)
+            } else {
+                json
+            }
+
+            val updatedConfig = parsed.copy(semesters = guardedSemesters)
+            activeConfig = updatedConfig
+            context.applicationContext.getSharedPreferences(PREFS_CALENDAR, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_CACHED_CALENDAR_JSON, persistJson)
+                .apply()
+            _configVersion.value += 1
+            updatedConfig to persistJson
         }
 
-        val finalConfig = parsed.copy(semesters = guardedSemesters)
-        activeConfig = finalConfig
-        _configVersion.value += 1
-        context.applicationContext.getSharedPreferences(PREFS_CALENDAR, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_CACHED_CALENDAR_JSON, jsonToPersist)
-            .apply()
         Log.i(TAG, "Updated academic calendar to ${finalConfig.academicYear} (updated=${finalConfig.lastUpdated}, memo=${finalConfig.memoRef})")
         return true
     }
@@ -422,8 +433,10 @@ object AcademicCalendarEngine {
     fun loadFromJson(json: String): Boolean {
         return try {
             val parsed = parseConfigJson(json) ?: return false
-            activeConfig = parsed
-            _configVersion.value += 1
+            synchronized(configLock) {
+                activeConfig = parsed
+                _configVersion.value += 1
+            }
             true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to parse academic_calendar.json: ${e.message}")
@@ -432,8 +445,10 @@ object AcademicCalendarEngine {
     }
 
     internal fun resetToDefaultsForTest() {
-        activeConfig = DEFAULT_CONFIG
-        _configVersion.value += 1
+        synchronized(configLock) {
+            activeConfig = DEFAULT_CONFIG
+            _configVersion.value += 1
+        }
     }
 
     fun parseConfigJson(json: String): AcademicCalendarConfig? {

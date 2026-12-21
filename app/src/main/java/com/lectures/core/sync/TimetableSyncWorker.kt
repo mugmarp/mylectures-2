@@ -62,7 +62,7 @@ class TimetableSyncWorker(
                 Log.d(TAG, "Current local timetable metadata: ${localMeta?.versionLabel} (updated: ${localMeta?.lastUpdated})")
 
                 // 0. Sync academic calendar independently (HTTP asset first, then Firestore /timetable/calendar)
-                val calendarSyncResult = syncAcademicCalendar(appContext, app)
+                val calendarSyncResult = syncAcademicCalendar(appContext, app.syncRepository)
                 val calendarUpdated = calendarSyncResult == CalendarSyncResult.UPDATED
                 val calendarReachable = calendarSyncResult != CalendarSyncResult.UNAVAILABLE
                 var didForceResync = false
@@ -276,23 +276,32 @@ class TimetableSyncWorker(
             }
         }
 
-        private enum class CalendarSyncResult {
+        internal enum class CalendarSyncResult {
             UNAVAILABLE,
             UP_TO_DATE,
             UPDATED
         }
 
-        private suspend fun syncAcademicCalendar(appContext: Context, app: TimetableApplication): CalendarSyncResult {
-            var rawJson = fetchCalendarFromHttp(appContext)
-            if (rawJson == null) {
-                rawJson = app.syncRepository.fetchRemoteAcademicCalendarJson()
-            }
-            if (rawJson.isNullOrBlank()) {
+        private const val MAX_CALENDAR_BYTES = 512L * 1024L // 512 KB
+
+        internal suspend fun syncAcademicCalendar(
+            appContext: Context,
+            syncRepository: SyncRepository?
+        ): CalendarSyncResult {
+            val httpJson = fetchCalendarFromHttp(appContext)
+            val validHttpJson = httpJson?.takeIf { isValidCalendarJson(it) }
+            val validJson = validHttpJson ?: syncRepository?.fetchRemoteAcademicCalendarJson()
+                ?.takeIf { isValidCalendarJson(it) }
+            if (validJson.isNullOrBlank()) {
                 return CalendarSyncResult.UNAVAILABLE
             }
-            val updated = com.lectures.features.calendar.AcademicCalendarEngine.applyRemoteJsonIfNewer(appContext, rawJson)
+            val updated = com.lectures.features.calendar.AcademicCalendarEngine.applyRemoteJsonIfNewer(appContext, validJson)
             return if (updated) CalendarSyncResult.UPDATED else CalendarSyncResult.UP_TO_DATE
         }
+
+        private fun isValidCalendarJson(json: String): Boolean = runCatching {
+            com.lectures.features.calendar.AcademicCalendarEngine.parseConfigJson(json) != null
+        }.getOrDefault(false)
 
         private fun fetchCalendarFromHttp(appContext: Context): String? {
             val prefs = appContext.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
@@ -316,7 +325,17 @@ class TimetableSyncWorker(
                         Log.d(TAG, "Remote academic calendar fetch returned code ${response.code}")
                         return null
                     }
-                    response.body?.string()?.takeIf { it.isNotBlank() }
+                    val body = response.body ?: return null
+                    if (body.contentLength() > MAX_CALENDAR_BYTES) {
+                        Log.w(TAG, "Rejected oversized academic calendar response (${body.contentLength()} bytes)")
+                        return null
+                    }
+                    val source = body.source()
+                    if (source.request(MAX_CALENDAR_BYTES + 1L)) {
+                        Log.w(TAG, "Rejected oversized academic calendar stream (exceeded $MAX_CALENDAR_BYTES bytes)")
+                        return null
+                    }
+                    source.readUtf8().takeIf { it.isNotBlank() }
                 }
             } catch (e: Exception) {
                 Log.d(TAG, "fetchCalendarFromHttp skipped or network unavailable: ${e.message}")

@@ -118,7 +118,8 @@ fun VacantRoomsScreen(
         }
     }
 
-    val roomAcademicContext = remember(queryDay) {
+    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsState()
+    val roomAcademicContext = remember(queryDay, calendarVersion) {
         com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
     }
 

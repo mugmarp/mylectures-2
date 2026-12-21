@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -145,6 +146,13 @@ class CalendarViewModel(
                 )
             }
         }
+
+        // Refresh academic contexts and milestones whenever remote calendar updates apply
+        viewModelScope.launch {
+            AcademicCalendarEngine.configVersion.drop(1).collect {
+                recalculateMonth(selectedDay = _uiState.value.selectedDay)
+            }
+        }
     }
 
     fun setTabMode(mode: CalendarTabMode) {
@@ -248,7 +256,8 @@ class CalendarViewModel(
             selectedDayOfWeek = selectedDayOfWeek,
             todayDay = todayDay,
             academicContext = academicContext,
-            monthAcademicContexts = monthContexts
+            monthAcademicContexts = monthContexts,
+            milestones = AcademicCalendarEngine.getMilestonesForAcademicYear()
         )
     }
 

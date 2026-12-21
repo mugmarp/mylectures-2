@@ -231,7 +231,8 @@ fun TimetableScreen(
         }
     }
 
-    val academicContext = remember(todayName, clockPulse) {
+    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsState()
+    val academicContext = remember(todayName, clockPulse, calendarVersion) {
         com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
     }
     val lecturesPaused = academicContext.isLecturesPaused
