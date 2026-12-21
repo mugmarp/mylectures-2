@@ -7,6 +7,7 @@ import android.util.Log
 import com.lectures.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -56,16 +57,23 @@ object InAppUpdateManager {
     }
 
     /**
-     * Validates that a remote update or metadata URL strictly uses HTTPS with a non-blank host.
+     * Validates that a remote update or metadata URL strictly uses HTTPS with a non-blank host
+     * and no embedded userinfo (username/password) to prevent URL spoofing or parser mismatches.
      */
     fun isSecureHttpsUrl(rawUrl: String?): Boolean {
         if (rawUrl.isNullOrBlank()) return false
-        return try {
-            val parsed = Uri.parse(rawUrl.trim())
-            parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
-        } catch (_: Exception) {
-            false
-        }
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        if (trimmed.length <= 8 || trimmed[8] == '/' || trimmed.contains('\\')) return false
+        val parsed = trimmed.toHttpUrlOrNull() ?: return false
+        return parsed.scheme.equals("https", ignoreCase = true) &&
+            parsed.host.isNotBlank() &&
+            parsed.username.isEmpty() &&
+            parsed.password.isEmpty()
+    }
+
+    internal fun clearCacheForTest() {
+        cachedUpdateInfo = null
     }
 
     /**
@@ -97,7 +105,11 @@ object InAppUpdateManager {
             val versionJsonResult = fetchFromVersionJson(urlToFetch)
             var updateInfo = versionJsonResult.getOrNull()
 
-            // Fallback to GitHub Releases API if version.json returned nothing or failed
+            // Fallback to GitHub Releases API if version.json returned nothing or failed,
+            // or on manual refresh when version.json is not newer than the installed build.
+            val primaryIsNewer = updateInfo?.let {
+                isNewerRelease(it.versionName, it.versionCode, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            } ?: false
             if (updateInfo == null) {
                 val ghResult = fetchFromGitHubReleases()
                 if (ghResult.isSuccess) {
@@ -108,9 +120,17 @@ object InAppUpdateManager {
                         primaryException ?: IllegalStateException("Unable to connect to update servers")
                     )
                 }
+            } else if (customUrl == null && forceRefresh && !primaryIsNewer) {
+                val ghResult = fetchFromGitHubReleases()
+                val ghInfo = ghResult.getOrNull()
+                if (ghInfo != null && isNewerRelease(ghInfo.versionName, ghInfo.versionCode, updateInfo.versionName, updateInfo.versionCode)) {
+                    updateInfo = ghInfo
+                }
             }
 
-            cachedUpdateInfo = now to updateInfo
+            if (customUrl == null) {
+                cachedUpdateInfo = now to updateInfo
+            }
 
             if (updateInfo == null) {
                 return@withContext Result.success(null)
@@ -185,7 +205,7 @@ object InAppUpdateManager {
         }
         return try {
             var redirects = 0
-            while (true) {
+            while (redirects <= MAX_REDIRECTS) {
                 val request = Request.Builder()
                     .url(currentUrl)
                     .header("Accept", acceptHeader)
@@ -221,8 +241,7 @@ object InAppUpdateManager {
                     return Result.success(body)
                 }
             }
-            @Suppress("UNREACHABLE_CODE")
-            Result.failure(IOException("Unexpected redirect termination"))
+            Result.failure(IOException("Too many redirects while fetching update metadata"))
         } catch (e: Exception) {
             Result.failure(e)
         }

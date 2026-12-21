@@ -48,10 +48,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-
-      - name: Install Python dependencies
-        run: python3 -m pip install --disable-pip-version-check beautifulsoup4
+          python-version: '3.11'
 
       - name: Run scraper & tooling unit tests
         run: python3 -m unittest discover -s tools/tests -v

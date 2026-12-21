@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -31,6 +33,7 @@ class SyncRepository(
     }
 ) {
     private val listenerLock = Any()
+    private val liveTimetableMutex = Mutex()
     private val timetableListeners = mutableListOf<ListenerRegistration>()
     private val userListeners = mutableListOf<ListenerRegistration>()
     private var activeUserId: String? = null
@@ -64,11 +67,13 @@ class SyncRepository(
 
                 changes.forEach { change ->
                     if (change.document.id == "metadata" || change.document.id == "calendar") return@forEach
-                    val entry = change.document.toTimetableEntry() ?: return@forEach
                     when (change.type) {
                         DocumentChange.Type.ADDED,
-                        DocumentChange.Type.MODIFIED -> toUpsert.add(entry)
-                        DocumentChange.Type.REMOVED -> toRemove.add(entry.naturalKey)
+                        DocumentChange.Type.MODIFIED -> {
+                            val entry = change.document.toTimetableEntry() ?: return@forEach
+                            toUpsert.add(entry)
+                        }
+                        DocumentChange.Type.REMOVED -> toRemove.add(change.document.id)
                     }
                 }
 
@@ -1008,25 +1013,37 @@ class SyncRepository(
         toUpsert: List<TimetableEntry>,
         toRemove: List<String>
     ): Boolean = withContext(Dispatchers.IO) {
-        if (toUpsert.isNotEmpty()) {
-            db.timetableDao().upsertEntries(toUpsert)
-        }
-        if (toRemove.isEmpty()) return@withContext true
+        liveTimetableMutex.withLock {
+            db.withTransaction {
+                val upsertedKeys = toUpsert.map { it.naturalKey }.toSet()
+                if (toUpsert.isNotEmpty()) {
+                    db.timetableDao().upsertEntries(toUpsert)
+                }
+                val removalCandidates = toRemove.distinct().filterNot { it in upsertedKeys }
+                if (removalCandidates.isEmpty()) return@withTransaction true
 
-        val existingCount = db.timetableDao().getEntryCount()
-        val uniqueRemovals = toRemove.distinct()
-        val projectedCount = (existingCount - uniqueRemovals.size).coerceAtLeast(0)
-        if (!TimetableSyncWorker.isValidEntryCountForReplacement(existingCount, projectedCount)) {
-            Log.w(
-                TAG,
-                "Blocking suspicious live timetable removal batch (${uniqueRemovals.size} of $existingCount entries; $projectedCount would remain)."
-            )
-            return@withContext false
+                val existingRemovals = removalCandidates.filter { key ->
+                    db.timetableDao().getEntryByNaturalKey(key) != null
+                }
+                if (existingRemovals.isEmpty()) return@withTransaction true
+
+                val existingCount = db.timetableDao().getEntryCount()
+                val localMetaCount = db.timetableDao().getTimetableMetadataSync()?.totalSessions ?: 0
+                val baselineCount = maxOf(existingCount, localMetaCount)
+                val projectedCount = (existingCount - existingRemovals.size).coerceAtLeast(0)
+                if (!TimetableSyncWorker.isValidEntryCountForReplacement(baselineCount, projectedCount)) {
+                    Log.w(
+                        TAG,
+                        "Blocking suspicious live timetable removal batch (${existingRemovals.size} of $existingCount entries; baseline=$baselineCount, projected=$projectedCount)."
+                    )
+                    return@withTransaction false
+                }
+                existingRemovals.forEach { key ->
+                    db.timetableDao().deleteByNaturalKey(key)
+                }
+                true
+            }
         }
-        uniqueRemovals.forEach { key ->
-            db.timetableDao().deleteByNaturalKey(key)
-        }
-        true
     }
 
     companion object {
