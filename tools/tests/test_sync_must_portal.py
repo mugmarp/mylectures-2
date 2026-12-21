@@ -589,6 +589,90 @@ class SyncMustPortalTests(unittest.TestCase):
         self.assertIsNone(parsed["room"])
         self.assertNotIn("_inline_cohorts", parsed)
 
+    def test_five_digit_codes_special_blocks_and_must_rooms(self) -> None:
+        html_doc = """
+        <html><head><title>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</h1>
+        <table><caption>Chemistry- Maths</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th><th>Wednesday</th></tr>
+          <tr>
+            <td>08:00-10:00</td>
+            <td>MTH41101<br>Calculus<br>MCH 1<br>Nabakoza Peace</td>
+            <td>GRAND ROUND<br>PLT</td>
+            <td>BM-REP<br>BME Research<br>William Wasswa<br>IMSG02</td>
+          </tr>
+          <tr>
+            <td>10:00-12:00</td>
+            <td>GEN41102<br>Ecology<br>Pharmacy L1</td>
+            <td>CLINICAL / WARD TIME<br>Wards</td>
+            <td>MLS LAB Placement<br>Resource Center</td>
+          </tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(html_doc)
+        by_code = {e["course_code"]: e for e in parsed.entries}
+        self.assertEqual(len(by_code), 6)
+        self.assertEqual(by_code["MTH41101"]["room"], "MCH 1")
+        self.assertEqual(by_code["MTH41101"]["lecturer"], "Nabakoza Peace")
+        self.assertEqual(by_code["GRAND"]["room"], "PLT")
+        self.assertIsNone(by_code["GRAND"]["lecturer"])
+        self.assertEqual(by_code["BM-REP"]["room"], "IMSG02")
+        self.assertEqual(by_code["BM-REP"]["lecturer"], "William Wasswa")
+        self.assertEqual(by_code["GEN41102"]["room"], "Pharmacy L1")
+        self.assertEqual(by_code["CLINICAL"]["room"], "Wards")
+        self.assertEqual(by_code["MLS"]["room"], "Resource Center")
+
+    def test_inline_cohort_false_positives_and_balanced_parens(self) -> None:
+        self.assertEqual(sync._extract_inline_cohorts("With: BNS III, MBR III"), ["BNS III", "MBR III"])
+        self.assertEqual(sync._extract_inline_cohorts("(With: BNS III & MBR III)"), ["BNS III", "MBR III"])
+        self.assertEqual(
+            sync._extract_inline_cohorts("Shared with: BNS III (Group A)"),
+            ["BNS III (Group A)"],
+        )
+        # Reject prose, person names, missing colon, and unbalanced parens
+        self.assertIsNone(sync._extract_inline_cohorts("With Dr. Kato"))
+        self.assertIsNone(sync._extract_inline_cohorts("With: Dr. Kato"))
+        self.assertIsNone(sync._extract_inline_cohorts("With emphasis on lab safety"))
+        self.assertIsNone(sync._extract_inline_cohorts("With: emphasis on lab safety"))
+        self.assertIsNone(sync._extract_inline_cohorts("With: BNS III) trailing"))
+
+        # Ensure 'With Dr. Kato' is kept as lecturer, not dropped into shared_with
+        parsed = sync._parse_teaching_cell("CSC1101\nAlgorithms\nWith Dr. Kato\nGFL01")
+        assert parsed is not None
+        self.assertEqual(parsed["lecturer"], "With Dr. Kato")
+        self.assertEqual(parsed["room"], "GFL01")
+
+    def test_same_code_split_collision_disambiguation_and_key_sanitization(self) -> None:
+        self.assertEqual(sync.sanitize_natural_key_part(r"A/B|C\D"), "A_B_C_D")
+
+        html_doc = """
+        <html><head><title>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I FINAL TEACHING TIMETABLE</h1>
+        <table><caption>BIT I</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th></tr>
+          <tr>
+            <td>08:00-09:00</td>
+            <td rowspan="2">CSC1101<br>Lecture<br>Dr. A<br>LT1<br>CSC1101<br>Lab<br>Dr. B<br>LT2</td>
+            <td>MTH1102<br>Calculus<br>Dr. C<br>TFL02<hr>MTH1102<br>Calculus<br>Dr. C<br>TFL02</td>
+          </tr>
+          <tr><td>09:00-10:00</td><td></td></tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(html_doc)
+        # Distinct rooms for same code are both preserved with unique natural_keys and extended end_time
+        mon_entries = [e for e in parsed.entries if e["day"] == "Monday"]
+        self.assertEqual(len(mon_entries), 2)
+        self.assertEqual({e["room"] for e in mon_entries}, {"LT1", "LT2"})
+        self.assertEqual({e["end_time"] for e in mon_entries}, {"10:00"})
+        keys = [e["natural_key"] for e in mon_entries]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertIn("BIT I|CSC1101|Monday|08:00", keys)
+        self.assertIn("BIT I|CSC1101|Monday|08:00__LT2", keys)
+
+        # Identical duplicate blocks inside one cell collapse cleanly to a single entry
+        tue_entries = [e for e in parsed.entries if e["day"] == "Tuesday"]
+        self.assertEqual(len(tue_entries), 1)
+        self.assertEqual(tue_entries[0]["room"], "TFL02")
 
 
 if __name__ == "__main__":

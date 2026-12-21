@@ -70,7 +70,7 @@ object TimetableVersionResolver {
             draftNumber = draftNumber,
             academicYear = academicYear,
             semester = semester,
-            releaseNotes = releaseNotes ?: "MUST Semester 1 Timetable Draft $draftNumber (Pending Final Ratification)",
+            releaseNotes = releaseNotes ?: "MUST $semester Timetable Draft $draftNumber (Pending Final Ratification)",
             lastUpdated = lastUpdatedMillis,
             source = "MUST Academic Registrar",
             totalSessions = if (totalEntries > 0) totalEntries else 1304

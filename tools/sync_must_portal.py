@@ -88,7 +88,15 @@ DAY_LOOKUP.update({
 ROMAN_SEM_MAP = {"I": 1, "1": 1, "FIRST": 1, "II": 2, "2": 2, "SECOND": 2}
 
 COURSE_CODE_RE = re.compile(
-    r"\b([A-Z]{2,5}\s?\d{3,4}[A-Z]?(?:\s*/\s*[A-Z]{2,5}\s?\d{3,4}[A-Z]?)*)\b"
+    r"\b([A-Z]{2,5}\s?\d{3,5}[A-Z]?(?:\s*/\s*[A-Z]{2,5}\s?\d{3,5}[A-Z]?)*)\b"
+)
+SPECIAL_SESSION_CODES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bBM-REP\b", re.IGNORECASE), "BM-REP"),
+    (re.compile(r"\bGRAND\s+ROUND\b", re.IGNORECASE), "GRAND"),
+    (re.compile(r"\bCLINICAL\s*/\s*WARD\s+TIME\b", re.IGNORECASE), "CLINICAL"),
+    (re.compile(r"\bMLS\s+LAB\s+PLACEMENT\b", re.IGNORECASE), "MLS"),
+    (re.compile(r"\bSIMULATION\b", re.IGNORECASE), "SIMULATION"),
+    (re.compile(r"\bMUCOSA\b", re.IGNORECASE), "MUCOSA"),
 )
 TIME_RANGE_RE = re.compile(
     r"(\d{1,2})\s*[:.]\s*(\d{2})\s*[-–—to]+\s*(\d{1,2})\s*[:.]\s*(\d{2})",
@@ -135,8 +143,8 @@ def clean_cell_text(value: str) -> str:
 
 
 def sanitize_natural_key_part(value: str) -> str:
-    """Replace Firestore-forbidden path separators in natural_key segments."""
-    return clean_text(value).replace("/", "_")
+    """Replace Firestore-forbidden path separators and key delimiters in natural_key segments."""
+    return re.sub(r"[/\\|]", "_", clean_text(value))
 
 
 PRESERVED_ACRONYMS = {
@@ -824,22 +832,70 @@ def _clean_program_label(text: str) -> str:
 
 CELL_DIVIDER_RE = re.compile(r"^[-–—=]{3,}$")
 INLINE_SHARED_LINE_RE = re.compile(
-    r"^\s*\(?\s*(?:shared\s+with|with)\s*:?\s*([^)]+?)\s*\)?\s*$",
+    r"^(shared\s+with\s*:?|with\s*:)\s*(.+?)\s*$",
     re.IGNORECASE,
 )
 SHARED_TOKEN_SPLIT_RE = re.compile(r"\s*(?:,|;|&|\band\b)\s*", re.IGNORECASE)
+PERSON_TITLE_PREFIX_RE = re.compile(r"^(?:dr|prof|mr|mrs|ms|rev|eng)\.?\s+", re.IGNORECASE)
+ROOM_HINT_RE = re.compile(
+    r"\b("
+    r"LT\d*|PLT|MLT|LAB|ROOM|RM|WARDS?(?:-\d+)?|"
+    r"MCH\s*\d+|IMS(?:G\d{2}|\d{3})|FCI\s*(?:L\d+|LAB\s*\d+)|"
+    r"PHARMACY\s+L\d+|IITR\s+PGR|MRRH|MLS\s+OFFICES|RESOURCE\s+CENTER|"
+    r"(?:GFL|FFL|SFL|TFL|CFL|OFL|GFS|FFS|SFS|TFS|SG)\d*|"
+    r"S\d{3}|E\d{3}|B\d{3}|K\d+|MB\d+|HALL|AUD"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_balanced_outer_parens(text: str) -> str | None:
+    """Strip one pair of outer parentheses only if they wrap the entire string cleanly."""
+    stripped = text.strip()
+    if not (stripped.startswith("(") and stripped.endswith(")")):
+        return stripped
+    depth = 0
+    for idx, ch in enumerate(stripped):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return None
+            if depth == 0 and idx != len(stripped) - 1:
+                return stripped
+    if depth != 0:
+        return None
+    return stripped[1:-1].strip()
 
 
 def _extract_inline_cohorts(line: str) -> list[str] | None:
     """Extract explicit inline cohort references such as 'With: BNS III, MBR III'."""
-    match = INLINE_SHARED_LINE_RE.match(line)
+    unwrapped = _strip_balanced_outer_parens(line or "")
+    if not unwrapped:
+        return None
+    # Reject lines with unmatched parentheses (e.g. 'With: BNS III) trailing')
+    if unwrapped.count("(") != unwrapped.count(")"):
+        return None
+    match = INLINE_SHARED_LINE_RE.match(unwrapped)
     if not match:
         return None
-    raw_list = match.group(1).strip()
+    prefix = match.group(1).lower()
+    is_explicit_shared = prefix.startswith("shared")
+    raw_list = match.group(2).strip()
     if not raw_list:
         return None
     tokens = [clean_text(tok) for tok in SHARED_TOKEN_SPLIT_RE.split(raw_list)]
-    cohorts = [tok for tok in tokens if tok and len(tok) <= 32]
+    cohorts: list[str] = []
+    for tok in tokens:
+        if not tok or len(tok) > 32 or len(tok.split()) > 4:
+            return None
+        if PERSON_TITLE_PREFIX_RE.match(tok):
+            return None
+        # For 'With:', require cohort-like token (at least one uppercase char or digit)
+        if not is_explicit_shared and not re.search(r"[A-Z0-9]", tok):
+            return None
+        cohorts.append(tok)
     return cohorts if cohorts else None
 
 
@@ -877,8 +933,10 @@ def _split_teaching_cell_blocks(cell_text: str) -> list[list[str]]:
             current
             and line_code is not None
             and current_code is not None
-            and line_code != current_code
-            and len(current) >= 2
+            and (
+                (line_code != current_code and len(current) >= 2)
+                or (line_code == current_code and len(current) >= 3)
+            )
         ):
             blocks.append(current)
             current = [line]
@@ -901,9 +959,21 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
 
     joined = " | ".join(lines)
     code_match = COURSE_CODE_RE.search(joined)
-    if not code_match:
-        return None
-    course_code = re.sub(r"\s+", "", code_match.group(1))
+    active_code_re: re.Pattern[str] = COURSE_CODE_RE
+    is_special_block = False
+    if code_match:
+        course_code = re.sub(r"\s+", "", code_match.group(1))
+    else:
+        special_code: str | None = None
+        for pattern, canonical in SPECIAL_SESSION_CODES:
+            if pattern.search(joined):
+                special_code = canonical
+                active_code_re = pattern
+                is_special_block = True
+                break
+        if special_code is None:
+            return None
+        course_code = special_code
 
     session_type: str | None = None
     for st in ("PRACTICAL", "TUTORIAL", "CLINICAL", "THEORY", "SEMINAR", "LECTURE", "LAB"):
@@ -914,15 +984,19 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
     # Heuristic line extraction: code/title first, room/lecturer/inline cohorts in remaining lines
     consumed_second_line = False
     course_title = lines[0]
-    if course_code in course_title.replace(" ", ""):
-        remainder = re.sub(COURSE_CODE_RE, "", course_title, count=1).strip(" -:|,")
+    if active_code_re.search(course_title) or course_code in course_title.replace(" ", ""):
+        remainder = active_code_re.sub("", course_title, count=1).strip(" -:|,")
         if remainder:
             course_title = remainder
-        elif len(lines) > 1 and _extract_inline_cohorts(lines[1]) is None:
+        elif (
+            len(lines) > 1
+            and _extract_inline_cohorts(lines[1]) is None
+            and not ROOM_HINT_RE.search(lines[1])
+        ):
             course_title = lines[1]
             consumed_second_line = True
         else:
-            course_title = course_code
+            course_title = lines[0] if is_special_block else course_code
     course_title = re.sub(
         r"\s*(?:\(\s*(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB)\s*\)|[-–:]\s*(?:THEORY|PRACTICAL|TUTORIAL|CLINICAL|SEMINAR|LECTURE|LAB))\s*$",
         "",
@@ -945,7 +1019,7 @@ def _parse_teaching_block(lines: list[str]) -> dict[str, Any] | None:
             continue
         if line.replace(" ", "") == course_code:
             continue
-        if room is None and re.search(r"\b(LT\d*|LAB|ROOM|RM|WARD|S\d{3}|E\d{3}|B\d{3}|HALL|AUD|CFL|OFL|GFL|FFL|SFL|TFL|K\d+|MB\d+)\b", line, re.IGNORECASE):
+        if room is None and ROOM_HINT_RE.search(line):
             room = line
         elif lecturer is None and not re.search(r"^\d+$", line) and len(line.split()) <= 6:
             lecturer = line
@@ -1053,9 +1127,9 @@ def _ingest_teaching_cell(
 
     registered: list[dict[str, Any]] = []
     for parsed_cell in parsed_entries:
-        nk = f"{nk_group}|{sanitize_natural_key_part(parsed_cell['course_code'])}|{day}|{start_time}"
+        base_nk = f"{nk_group}|{sanitize_natural_key_part(parsed_cell['course_code'])}|{day}|{start_time}"
         entry = {
-            "natural_key": nk,
+            "natural_key": base_nk,
             "program_group": program_group,
             "day": day,
             "time_slot": slot,
@@ -1069,6 +1143,34 @@ def _ingest_teaching_cell(
             "shared_with": [],
             "_inline_cohorts": parsed_cell.get("_inline_cohorts", []),
         }
+        nk = base_nk
+        if nk in dedup:
+            existing = dedup[nk]
+            same_payload = (
+                existing["course_title"] == entry["course_title"]
+                and existing["session_type"] == entry["session_type"]
+                and existing["lecturer"] == entry["lecturer"]
+                and existing["room"] == entry["room"]
+            )
+            if same_payload:
+                existing_inline = existing.get("_inline_cohorts", []) or []
+                for hint in entry["_inline_cohorts"]:
+                    if hint not in existing_inline:
+                        existing_inline.append(hint)
+                existing["_inline_cohorts"] = existing_inline
+                if existing not in registered:
+                    registered.append(existing)
+                continue
+            room_suffix = sanitize_natural_key_part(entry["room"] or "")
+            candidate = f"{base_nk}__{room_suffix}" if room_suffix else ""
+            if candidate and candidate not in dedup:
+                nk = candidate
+            else:
+                seq = 2
+                while f"{base_nk}__{seq}" in dedup:
+                    seq += 1
+                nk = f"{base_nk}__{seq}"
+            entry["natural_key"] = nk
         dedup[nk] = entry
         registered.append(entry)
     seen_cells[cell_id] = registered
