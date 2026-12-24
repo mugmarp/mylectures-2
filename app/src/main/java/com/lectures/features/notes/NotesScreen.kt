@@ -210,6 +210,7 @@ fun NotesScreen(
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 },
                 onWikiLinkExists = { linkTitle -> viewModel.findNoteByTitle(linkTitle) != null },
+                onWikiLinkExists = { linkTitle -> viewModel.findNoteByTitle(linkTitle) != null },
                 onWikiLinkClick = { linkTitle ->
                     val target = viewModel.findNoteByTitle(linkTitle)
                     if (target != null) {
