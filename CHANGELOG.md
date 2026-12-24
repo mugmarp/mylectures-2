@@ -17,13 +17,13 @@ All notable documented milestones and releases for **Lectures** (`com.lectures.m
 - Replaced in-app APK downloading and `PackageInstaller` flows with a Play-compliant HTTPS release checker (`InAppUpdateManager`, `Intent.ACTION_VIEW`) using `version.json` + GitHub Releases API fallback, 15-minute response caching, and 36-hour worker notification throttling.
 - Removed `REQUEST_INSTALL_PACKAGES` and broad storage permissions; copied user-picked attachments into private `files/attachments/` storage via `AttachmentStore` with canonical CWE-22 path traversal protection and orphan cleanup.
 - Added the `Share Anonymous Diagnostics` opt-out toggle in **Settings → About, Updates & Legal**, separated anonymous feedback queuing (`FeedbackManager`), and configured Firebase App Check (debug reflection provider + Play Integrity release provider).
-- Added backup/extraction exclusions (`backup_rules.xml`, `data_extraction_rules.xml`), R8/ProGuard keep rules (`app/proguard-rules.pro`), and CI release signing certificate verification (`.github/workflows/android-ci.yml`).
+- Added backup/extraction exclusions (`backup_rules.xml`, `data_extraction_rules.xml`), R8/ProGuard keep rules (`app/proguard-rules.pro`), hardened CI release signing from GitHub Secrets into `$RUNNER_TEMP/release.keystore` (`.github/workflows/android-ci.yml`), and automated semantic-version GitHub Releases (`.github/workflows/release.yml`).
 
 ### Adaptive Workspaces, Notes & Curriculum
 - Extended `Chrome.kt` and `AdaptiveNavigationShell.kt` across phone floating pill dock (`< 600dp`), `80dp` `NavigationRail` (`600–1199dp`), and collapsible `228dp` `ExpandedSidebar` (`>= 1200dp`) with global shortcuts (`Ctrl+1..6`, `Ctrl+,`, `Ctrl+N`, `Ctrl+F`, `←`/`→`, `Esc`) and desktop hover ergonomics (`DesktopErgonomics.kt`).
 - Added desktop multi-pane layouts across **Timetable**, **Calendar**, **Notes** (master-detail preview + 3-mode `Split`/`Write`/`Preview` editor + docked Inspector + `Ctrl+B/I/K/S`, `Ctrl+/`, `Esc`), **Tasks** (supporting analytics pane + `High`/`Medium`/`Low` priorities), **Settings** rail, and the 3-pane **Vacant Room Finder** (`93` rooms across `7` buildings and `2` campuses).
 - Aligned bundled MUST schedules (`1,304` sessions) in `mustime_prepopulated.db` / `timetable_export.json` via `tools/generate_prepopulated_db.py`, specialization matching (`TimetableMatcher`), `TimetableSyncWorker` (12-hour cadence), and `TaskDateTimeParser` thread-safe locale parsing.
-- Expanded automated verification to **36 test suites (`269` `@Test` cases)** and **5 Roborazzi multi-form-factor visual snapshots**.
+- Expanded automated verification to **41 test suites (`310` `@Test` cases)** and **6 Roborazzi multi-form-factor visual snapshots**.
 
 ---
 

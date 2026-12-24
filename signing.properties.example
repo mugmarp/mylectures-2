@@ -1,22 +1,23 @@
 # ==============================================================================
 # Local Release Signing Configuration Template
 # ==============================================================================
+# Note: GitHub Actions CI does NOT require any committed keystore file — it
+# decodes RELEASE_KEYSTORE_BASE64 strictly from GitHub Secrets into $RUNNER_TEMP.
+#
 # To sign release APKs / AABs locally:
-# 1. Generate your production release keystore (e.g. using keytool):
-#    keytool -genkey -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+# 1. Point KEYSTORE_PATH to your local release keystore file (or generate one):
+#    keytool -genkey -v -keystore release.keystore -alias upload -keyalg RSA -keysize 2048 -validity 10000
 #
-# 2. Place `my-upload-key.jks` in the project root directory OR export KEYSTORE_PATH
-#
-# 3. Export the following environment variables (e.g. in your shell or .env):
-#    export KEYSTORE_PATH="/path/to/my-upload-key.jks"
+# 2. Export the following environment variables (matching app/build.gradle.kts):
+#    export KEYSTORE_PATH="/path/to/release.keystore"
+#    export RELEASE_KEY_ALIAS="upload"
 #    export STORE_PASSWORD="your-keystore-password"
 #    export KEY_PASSWORD="your-key-password"
 #
-# Note: If no release keystore is provided, the build system automatically falls back
-# to debug.keystore so local developer release builds compile without errors.
+# If KEYSTORE_PATH is unset or missing, local builds fall back to debug.keystore.
 # ==============================================================================
 
-KEYSTORE_PATH=my-upload-key.jks
-KEY_ALIAS=upload
+KEYSTORE_PATH=/path/to/release.keystore
+RELEASE_KEY_ALIAS=upload
 STORE_PASSWORD=your_keystore_password_here
 KEY_PASSWORD=your_key_password_here

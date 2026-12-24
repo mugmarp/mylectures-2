@@ -278,6 +278,10 @@ The workflow generates a throwaway debug keystore for `assembleDebug`, since `de
 
 `google-services.json` is injected from a GitHub Secret (`GOOGLE_SERVICES_JSON_BASE64`) at build time. It is gitignored and never committed.
 
+### Official Releases (`vX.Y.Z`)
+
+Push a semantic version tag (e.g. `v1.0.0`, `v1.2.9`) or manually run [`.github/workflows/release.yml`](.github/workflows/release.yml) after updating `versionCode` / `versionName` in `app/build.gradle.kts` and `version.json`. The workflow validates version alignment, enforces all 5 GitHub Secrets (no debug fallback), runs unit tests, builds and verifies the signed APK, cleans up the temporary keystore, and publishes `lectures-vX.Y.Z.apk` plus `lectures-vX.Y.Z.apk.sha256` to GitHub Releases.
+
 ---
 
 ## Data sources
@@ -312,7 +316,7 @@ Students can optionally link their Google Account (via Jetpack Credential Manage
 | [Database Schema](docs/DATABASE_SCHEMA.md) | Room entities, indexes, DAOs |
 | [User Guide](docs/USER_GUIDE.md) | Walkthrough for students |
 | [Developer Guide](docs/DEVELOPER_GUIDE.md) | Setup, adding faculties/programmes, code standards |
-| [Release & Testing](docs/RELEASE_AND_TESTING.md) | CI/CD, signing, HTTP schemas, Play Data Safety, 36 test suites |
+| [Release & Testing](docs/RELEASE_AND_TESTING.md) | CI/CD, releases, signing, HTTP schemas, Play Data Safety, 41 test suites |
 | [Firestore Handover](docs/FIRESTORE_HANDOVER.md) | Cloud collections, security rules, sync & prepopulated DB |
 | [Audit History](docs/ROOMS_AND_CURRICULUM_AUDIT.md) | Curriculum, rooms, responsiveness & security audits |
 | [Screenshots](docs/SCREENSHOTS.md) | Mobile screenshots & Roborazzi desktop/tablet snapshots |

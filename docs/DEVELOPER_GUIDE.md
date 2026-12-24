@@ -42,8 +42,9 @@ gradle check
 
 ### Firebase, Signing & CI Configuration
 * **Firebase (`app/google-services.json`, `firestore.rules`)**: Builds succeed even without `app/google-services.json` (`missingGoogleServicesStrategy = WARN`), though Firestore sync, Google Sign-In, and App Check require a valid project config. Debug builds attach `DebugAppCheckProviderFactory` via reflection; release builds enforce `PlayIntegrityAppCheckProviderFactory`.
-* **Local Release Signing**: Copy `signing.properties.example` to understand required variables (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`, alias `upload`). When absent, `signingConfigs.release` automatically falls back to `debug.keystore`.
-* **GitHub Actions CI Secrets**: Configure `GOOGLE_SERVICES_JSON_BASE64`, `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`, and `RELEASE_KEY_ALIAS` in repository secrets so `.github/workflows/android-ci.yml` signs release APKs with the upload keystore.
+* **Local Release Signing**: Copy `signing.properties.example` to understand required variables (`KEYSTORE_PATH`, `RELEASE_KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`). When absent, local builds automatically fall back to `debug.keystore`.
+* **GitHub Actions CI Secrets**: Configure `GOOGLE_SERVICES_JSON_BASE64`, `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`, and `RELEASE_KEY_ALIAS` in repository secrets so `.github/workflows/android-ci.yml` and `.github/workflows/release.yml` decode the keystore ephemerally into `$RUNNER_TEMP/release.keystore` (no committed `.jks` file).
+* **Official Releases (`vX.Y.Z`)**: Bump `versionCode`/`versionName` in `app/build.gradle.kts` and `version.json`, push to `main`, then push a tag like `v1.2.0` (or dispatch `.github/workflows/release.yml`) to publish `lectures-v1.2.0.apk` and its `.sha256` checksum to GitHub Releases.
 
 ---
 

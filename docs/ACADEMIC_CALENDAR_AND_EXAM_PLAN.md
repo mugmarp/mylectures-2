@@ -83,7 +83,7 @@ All calendar/phase decisions flow from **`app/src/main/assets/academic_calendar.
 ### A. Secret Mapping Fixes (`.github/workflows/android-ci.yml` + `app/build.gradle.kts`)
 The repository has 5 GitHub Actions secrets configured:
 - `GOOGLE_SERVICES_JSON_BASE64` → Base64-decoded into `app/google-services.json` (previously YAML read plain-text `secrets.GOOGLE_SERVICES_JSON`, causing it to be skipped).
-- `RELEASE_KEYSTORE_BASE64` → Base64-decoded into `$GITHUB_WORKSPACE/my-upload-key.jks` (previously `KEYSTORE_BASE64`).
+- `RELEASE_KEYSTORE_BASE64` → Base64-decoded into `$RUNNER_TEMP/release.keystore` (`chmod 600`, cleaned up via `if: always()`; previously `KEYSTORE_BASE64` / `$GITHUB_WORKSPACE/my-upload-key.jks`).
 - `RELEASE_KEYSTORE_PASSWORD` → Passed to Gradle as `STORE_PASSWORD` (and exported as `RELEASE_KEYSTORE_PASSWORD`).
 - `RELEASE_KEY_PASSWORD` → Passed to Gradle as `KEY_PASSWORD` (and exported as `RELEASE_KEY_PASSWORD`).
 - `RELEASE_KEY_ALIAS` → Passed dynamically to both `android-ci.yml` (`keytool` validation & `apksigner` verification) and `app/build.gradle.kts` (`System.getenv("RELEASE_KEY_ALIAS")`, replacing hardcoded `"upload"`).

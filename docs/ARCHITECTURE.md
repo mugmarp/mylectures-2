@@ -148,8 +148,8 @@
 
 ## 7. Automated Verification & Visual Regression Architecture
 
-The test suite under `app/src/test/java/com/lectures/` (36 test files, 269 `@Test` cases) covers six integrated verification layers:
+The test suite under `app/src/test/java/com/lectures/` (41 test files, 310 `@Test` cases) covers six integrated verification layers:
 * **Phase 1–2**: Firestore rules parity, multi-user sync & conflict resolution (`Phase1SecurityAndSyncAuditTest`, `SyncConflictResolverTest`), Room schema migrations v2–v12, and DataStore/prefs consistency (`Phase2PersistenceAndMigrationTest`, `DatabaseMigrationTest`).
 * **Phase 3–4**: Deterministic alarm/boot recovery, permission non-nagging, Calendar/Room/Markdown/Attachment/`InAppUpdateManager` boundary suites (`Phase3AlarmAndNotificationTest`, `Phase4DomainAndUpdaterTest`).
-* **Phase 5 & Roborazzi**: Compose CUJs across phone (`360x800`), foldable (`674x841`), and desktop (`1280x800` + `fontScale = 1.5f`) qualifiers (`Phase5UiAndAdaptiveTabletTest`, `RoborazziVisualSnapshotTest` with 5 snapshot targets).
+* **Phase 5 & Roborazzi**: Compose CUJs across phone (`360x800`), foldable (`674x841`), and desktop (`1280x800` + `fontScale = 1.5f`) qualifiers (`Phase5UiAndAdaptiveTabletTest`, `RoborazziVisualSnapshotTest` with 6 snapshot targets).
 * **Phase 6**: R8/ProGuard keep rules, manifest/export/Play Policy compliance, and release APK assembly (`Phase6BuildHardeningAndPlayPolicyTest`).

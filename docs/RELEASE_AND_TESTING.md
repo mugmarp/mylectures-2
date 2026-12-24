@@ -20,8 +20,9 @@ Defined in [`app/build.gradle.kts`](../app/build.gradle.kts):
 | Release ProGuard File | `app/proguard-rules.pro` |
 
 ### Signing Configuration (`signingConfigs.release`)
-1. Reads `KEYSTORE_PATH` (default `${rootDir}/my-upload-key.jks`), `STORE_PASSWORD`, `KEY_PASSWORD`, and `RELEASE_KEY_ALIAS` (documented in [`signing.properties.example`](../signing.properties.example) and [`.env.example`](../.env.example)).
-2. When no upload keystore exists on disk, `signingConfigs.release` automatically falls back to `${rootDir}/debug.keystore` (`androiddebugkey` / `android`) so local and unconfigured CI builds still assemble a signed APK.
+1. Reads `KEYSTORE_PATH` (default `${rootDir}/my-upload-key.jks` only if `KEYSTORE_PATH` is unset locally), `STORE_PASSWORD`, `KEY_PASSWORD`, and `RELEASE_KEY_ALIAS` (documented in [`signing.properties.example`](../signing.properties.example) and [`.env.example`](../.env.example)).
+2. GitHub Actions CI does **not** use any committed keystore file: it decodes `RELEASE_KEYSTORE_BASE64` into `$RUNNER_TEMP/release.keystore` (`chmod 600`), exports `KEYSTORE_PATH`, verifies with `apksigner`, and deletes the temp file in an `if: always()` step.
+3. Locally (or on fork PRs without secrets), if no keystore exists at `KEYSTORE_PATH`, `signingConfigs.release` falls back to `${rootDir}/debug.keystore` (`androiddebugkey` / `android`).
 
 ---
 
@@ -47,6 +48,21 @@ Runs daily at `04:00 UTC` (and manually via `workflow_dispatch` with optional `d
 1. Runs `python3 -m unittest discover -s tools/tests -v` to verify scraper safeguards before touching assets.
 2. Runs `python3 tools/sync_must_portal.py --assets-dir app/src/main/assets` (stdlib-only Python) to inspect `timetable.must.ac.ug` (`index_end_of_semseter.html`, `index_examination_monitoring_team.html`, and opt-in `index_teaching.html`), pin HTTPS redirects to the portal origin, strip HTML comments, ignore `#`/missing links, repair outlier header years safely, cross-check exam bounds, and enforce anti-downgrade (`FINAL` never replaced by `DRAFT`/empty).
 3. Regenerates `app/src/main/assets/mustime_prepopulated.db` when timetable assets change, validates `academic_calendar.json` via `validate_calendar_schema()` plus metadata/export integrity (`natural_key` uniqueness and `total_sessions` match), then commits updated assets only when semantic diffs exist.
+
+### 2C. Official App Release Workflow (`.github/workflows/release.yml`)
+Triggered by pushing a semantic version tag matching `vX.Y.Z` (e.g., `v1.0.0`, `v1.2.9`) or manually via `workflow_dispatch` (with `tag`, optional `draft`, and `prerelease` inputs):
+1. Validates the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+$` and matches `versionName` in `app/build.gradle.kts` (and `version.json` for non-draft, non-prerelease builds).
+2. Requires `GOOGLE_SERVICES_JSON_BASE64` and all 4 release signing secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`, `RELEASE_KEY_ALIAS`) — **never** falls back to a debug key.
+3. Runs `testDebugUnitTest`, builds the minified signed release APK, verifies its SHA-1 via `apksigner`, deletes `$RUNNER_TEMP/release.keystore` (`if: always()`), and creates/updates the GitHub Release via `gh release` attaching `lectures-vX.Y.Z.apk` and `lectures-vX.Y.Z.apk.sha256` with auto-generated notes plus a verification table.
+
+To cut a release:
+```bash
+# 1. Bump versionCode + versionName in app/build.gradle.kts and version.json
+# 2. Update CHANGELOG.md, commit, and push to main
+# 3. Tag and push:
+git tag v1.2.0
+git push origin v1.2.0
+```
 
 ---
 
@@ -77,7 +93,7 @@ Supported `version.json` fields (top-level or nested under `"app_update"`):
 * **Schedule Export URL (`PREF_REMOTE_TIMETABLE_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_export.json`
 * **Academic Calendar URL (`PREF_REMOTE_CALENDAR_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/academic_calendar.json`
 * **Worker Behavior**: Runs every **12 hours** (`TimetableApplication.schedulePeriodicTimetableSync()`), accepts `https://` URLs (plus `http://127.0.0.1|localhost|::1` for local tests), syncs `academic_calendar.json` independently (with Firestore `/timetable/calendar` fallback and `FINAL` exam downgrade protection), falls back to Firestore `/timetable/metadata` and `/timetable`, validates downloaded entries before overwriting Room, re-arms alarms, and throttles non-mandatory app update notifications to 36 hours.
-* **Repository Note**: The remote defaults read directly from `app/src/main/assets/` on `main`, so publishing updates to `timetable_metadata.json`, `timetable_export.json`, or `academic_calendar.json` immediately serves both new APK builds and live HTTP sync. Publishing app update notices still requires hosting `version.json` at the repo root on `main`.
+* **Repository Note**: The remote defaults read directly from `app/src/main/assets/` and `version.json` on `main`, so updating `timetable_metadata.json`, `timetable_export.json`, `academic_calendar.json`, or `version.json` immediately serves both new APK builds and live HTTP sync. Keep `version.json` aligned with `app/build.gradle.kts` before tagging a `vX.Y.Z` release.
 
 ---
 
@@ -103,11 +119,11 @@ Excludes SQLite write-ahead journals (`mustime_db-wal`, `mustime_db-shm`, `musti
 
 ## 5. Automated Testing & Visual Regression Matrix
 
-The test source set under `app/src/test/java/com/lectures/` comprises **40 Kotlin test files (`298` `@Test` cases)** plus **5 Roborazzi visual snapshot tests** under `app/src/test/screenshots/`.
+The test source set under `app/src/test/java/com/lectures/` comprises **41 Kotlin test files (`310` `@Test` cases)** plus **6 Roborazzi visual snapshot tests** under `app/src/test/screenshots/`.
 
 ### Verification Commands
 ```bash
-# Run all 40 Robolectric, Room, security, UI & policy suites
+# Run all 41 Robolectric, Room, security, UI & policy suites
 gradle :app:testDebugUnitTest
 
 # Verify Roborazzi screenshots against committed PNGs (or update with recordRoborazziDebug)
