@@ -6,12 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -347,7 +347,7 @@ private fun phaseColorsAndIcon(phase: AcademicPhase): Pair<Color, ImageVector> {
     val cs = MaterialTheme.colorScheme
     return when (phase) {
         AcademicPhase.EXAMINATIONS -> cs.error to Icons.Outlined.EditNote
-        AcademicPhase.REVISION -> cs.tertiary to Icons.Outlined.MenuBook
+        AcademicPhase.REVISION -> cs.tertiary to Icons.AutoMirrored.Outlined.MenuBook
         AcademicPhase.RECESS -> cs.secondary to Icons.Outlined.BeachAccess
         AcademicPhase.ORIENTATION -> ext.successIcon to Icons.Outlined.EventAvailable
         AcademicPhase.TEACHING, AcademicPhase.MID_SEM_TESTS -> cs.primary to Icons.Outlined.CalendarMonth

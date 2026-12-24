@@ -881,7 +881,11 @@ internal fun NotesDesktopPreviewPane(
                             onUrlClick = { rawUrl ->
                                 val safe = MarkdownUtils.sanitizeWebUrl(rawUrl)
                                 if (safe != null) {
-                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safe))) } catch (_: Exception) {}
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safe)))
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("NotesDashboard", "Failed to open note link: $safe", e)
+                                    }
                                 }
                             }
                         )

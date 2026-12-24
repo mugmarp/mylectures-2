@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.util.Log
 import androidx.room.Room
 import com.lectures.core.database.AppDatabase
-import com.lectures.core.network.FirebaseFactory
 import com.lectures.core.sync.SyncRepository
 import com.lectures.features.onboarding.OnboardingDataStore
 import com.lectures.features.timetable.data.DataLoader

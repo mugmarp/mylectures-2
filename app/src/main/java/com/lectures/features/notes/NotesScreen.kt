@@ -264,7 +264,9 @@ fun NotesScreen(
                         true
                     }
                     !hasOverlayOpen && cmd && event.key == Key.F -> {
-                        try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
+                        try { searchFocusRequester.requestFocus() } catch (e: Exception) {
+                            android.util.Log.d("NotesScreen", "Search focus request ignored: ${e.message}")
+                        }
                         true
                     }
                     !hasOverlayOpen && cmd && event.key == Key.E && activePreviewNote != null -> {

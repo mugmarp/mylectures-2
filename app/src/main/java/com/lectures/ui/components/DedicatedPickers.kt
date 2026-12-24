@@ -246,7 +246,9 @@ fun DedicatedCalendarDatePickerDialog(
                                     parsed = candidate
                                     break@outer
                                 }
-                            } catch (_: Exception) {}
+                            } catch (e: Exception) {
+                                android.util.Log.d("DedicatedPickers", "Date pattern '$pattern' did not match '$trimmed': ${e.message}")
+                            }
                         }
                     }
                     if (parsed != null) {
@@ -255,7 +257,9 @@ fun DedicatedCalendarDatePickerDialog(
                             cal.set(Calendar.YEAR, todayCal.get(Calendar.YEAR))
                         }
                     }
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    android.util.Log.d("DedicatedPickers", "Initial date parse failed for '$trimmed': ${e.message}")
+                }
                 cal
             }
         }

@@ -362,13 +362,13 @@ object AcademicCalendarEngine {
             var preservedAnyFinal = false
             val guardedSemesters = parsed.semesters.map { remoteSem ->
                 val localSem = currentByNum[remoteSem.number]
-                val needsFinalProtection = localSem != null &&
+                if (localSem != null &&
                     parsed.academicYear == current.academicYear &&
                     localSem.examStatus == ExamScheduleStatus.FINAL &&
                     (remoteSem.examStatus != ExamScheduleStatus.FINAL ||
                         remoteSem.examStartYmd == null ||
                         remoteSem.examEndYmd == null)
-                if (needsFinalProtection && localSem != null) {
+                ) {
                     preservedAnyFinal = true
                     val keepLocalDates = localSem.examStartYmd != null && localSem.examEndYmd != null
                     remoteSem.copy(

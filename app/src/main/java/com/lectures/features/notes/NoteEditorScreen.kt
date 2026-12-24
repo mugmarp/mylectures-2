@@ -1129,7 +1129,9 @@ fun NoteEditorScreen(
                                                     interactionSource = remember { MutableInteractionSource() },
                                                     indication = null
                                                 ) {
-                                                    try { editorFocusRequester.requestFocus() } catch (_: Exception) {}
+                                                    try { editorFocusRequester.requestFocus() } catch (e: Exception) {
+                                                        android.util.Log.d("NoteEditorScreen", "Editor focus request ignored: ${e.message}")
+                                                    }
                                                 }
                                         ) {
                                             BasicTextField(
@@ -1494,7 +1496,9 @@ fun NoteEditorScreen(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
                                     ) {
-                                        try { editorFocusRequester.requestFocus() } catch (_: Exception) {}
+                                        try { editorFocusRequester.requestFocus() } catch (e: Exception) {
+                                            android.util.Log.d("NoteEditorScreen", "Editor focus request ignored: ${e.message}")
+                                        }
                                     }
                                 } else mod
                             }
