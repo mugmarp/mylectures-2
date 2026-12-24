@@ -145,6 +145,7 @@ class Phase2PerformanceAndSyncTest {
             while (running.get()) {
                 try {
                     val socket = server.accept()
+                    socket.soTimeout = 2000
                     socket.use { s ->
                         val reader = s.getInputStream().bufferedReader()
                         val requestLine = reader.readLine() ?: return@use
@@ -331,6 +332,7 @@ class Phase2PerformanceAndSyncTest {
             while (running.get()) {
                 try {
                     val socket = server.accept()
+                    socket.soTimeout = 2000
                     socket.use { s ->
                         val reader = s.getInputStream().bufferedReader()
                         val requestLine = reader.readLine() ?: return@use

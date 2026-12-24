@@ -868,7 +868,7 @@ PERSON_TITLE_PREFIX_RE = re.compile(r"^(?:dr|prof|mr|mrs|ms|rev|eng)\.?\s+", re.
 ROOM_HINT_RE = re.compile(
     r"\b("
     r"LT\d*|PLT|MLT|LAB|ROOM|RM|WARDS?(?:-\d+)?|"
-    r"MCH\s*\d+|IMS(?:G\d{2}|\d{3})|FCI\s*(?:L\d+|LAB\s*\d+)|"
+    r"MCH(?:\s*\d+|\s*-\s*LR)|IMS(?:G\d{2}|\d{3})|FCI\s*(?:L\d+|LAB\s*\d+)|"
     r"PHARMACY\s+L\d+|IITR\s+PGR|MRRH|MLS\s+OFFICES|RESOURCE\s+CENTER|"
     r"(?:GFL|FFL|SFL|TFL|CFL|OFL|GFS|FFS|SFS|TFS|SG)\d*|"
     r"S\d{3}|E\d{3}|B\d{3}|K\d+|MB\d+|HALL|AUD"

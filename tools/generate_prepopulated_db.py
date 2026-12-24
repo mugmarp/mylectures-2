@@ -387,12 +387,13 @@ def compare_databases_logically(path_a: Path, path_b: Path) -> list[str]:
             diffs.append(f"table set mismatch: {sorted(tables_a)} vs {sorted(tables_b)}")
             return diffs
 
+        from collections import Counter
         for table in sorted(tables_a):
-            rows_a = sorted(conn_a.execute(f"SELECT * FROM `{table}`").fetchall())
-            rows_b = sorted(conn_b.execute(f"SELECT * FROM `{table}`").fetchall())
+            rows_a = Counter(conn_a.execute(f"SELECT * FROM `{table}`").fetchall())
+            rows_b = Counter(conn_b.execute(f"SELECT * FROM `{table}`").fetchall())
             if rows_a != rows_b:
                 diffs.append(
-                    f"table `{table}` content mismatch ({len(rows_a)} vs {len(rows_b)} rows)"
+                    f"table `{table}` content mismatch ({sum(rows_a.values())} vs {sum(rows_b.values())} rows)"
                 )
     finally:
         conn_a.close()

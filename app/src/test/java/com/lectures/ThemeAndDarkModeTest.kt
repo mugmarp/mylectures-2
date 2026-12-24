@@ -110,6 +110,7 @@ class ThemeAndDarkModeTest {
 
     @Test
     fun settingsViewModel_switchingDarkToSystemAndLightUpdatesDarkModeFlagAccurately() = runTest(testDispatcher) {
+        val store = androidx.lifecycle.ViewModelStore()
         val vm = SettingsViewModel(
             repository = repository,
             dataLoader = DataLoader(context, db),
@@ -117,28 +118,32 @@ class ThemeAndDarkModeTest {
             ioDispatcher = testDispatcher,
             application = app as Application
         )
+        store.put("settings", vm)
+        try {
+            testScheduler.advanceUntilIdle()
+            assertEquals(ThemeMode.LIGHT, vm.uiState.value.themeMode)
+            assertFalse(vm.uiState.value.darkMode)
 
-        testScheduler.advanceUntilIdle()
-        assertEquals(ThemeMode.LIGHT, vm.uiState.value.themeMode)
-        assertFalse(vm.uiState.value.darkMode)
+            vm.setThemeMode(ThemeMode.DARK)
+            testScheduler.advanceUntilIdle()
+            assertEquals("DARK", repository.themeModePref.first())
+            assertEquals(ThemeMode.DARK, vm.uiState.value.themeMode)
+            assertTrue(vm.uiState.value.darkMode)
 
-        vm.setThemeMode(ThemeMode.DARK)
-        testScheduler.advanceUntilIdle()
-        assertEquals("DARK", repository.themeModePref.first())
-        assertEquals(ThemeMode.DARK, vm.uiState.value.themeMode)
-        assertTrue(vm.uiState.value.darkMode)
+            // Switching to SYSTEM must NOT leave darkMode latched to true on a light host configuration
+            vm.setThemeMode(ThemeMode.SYSTEM)
+            testScheduler.advanceUntilIdle()
+            assertEquals("SYSTEM", repository.themeModePref.first())
+            assertEquals(ThemeMode.SYSTEM, vm.uiState.value.themeMode)
+            assertFalse(vm.uiState.value.darkMode)
 
-        // Switching to SYSTEM must NOT leave darkMode latched to true on a light host configuration
-        vm.setThemeMode(ThemeMode.SYSTEM)
-        testScheduler.advanceUntilIdle()
-        assertEquals("SYSTEM", repository.themeModePref.first())
-        assertEquals(ThemeMode.SYSTEM, vm.uiState.value.themeMode)
-        assertFalse(vm.uiState.value.darkMode)
-
-        vm.setThemeMode(ThemeMode.LIGHT)
-        testScheduler.advanceUntilIdle()
-        assertEquals("LIGHT", repository.themeModePref.first())
-        assertFalse(vm.uiState.value.darkMode)
+            vm.setThemeMode(ThemeMode.LIGHT)
+            testScheduler.advanceUntilIdle()
+            assertEquals("LIGHT", repository.themeModePref.first())
+            assertFalse(vm.uiState.value.darkMode)
+        } finally {
+            store.clear()
+        }
     }
 
     @Test

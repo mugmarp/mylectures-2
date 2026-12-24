@@ -127,7 +127,9 @@ class TimetableApplication : Application() {
         feedbackManager = com.lectures.features.feedback.FeedbackManager(this, etagStore)
         analyticsManager = com.lectures.core.analytics.AnalyticsManager(this)
 
-        schedulePeriodicTimetableSync()
+        if (!isUnitTestEnvironment()) {
+            schedulePeriodicTimetableSync()
+        }
 
         // Ensure pre-packaged / asset database is hydrated locally without attaching network listeners
         if (!isUnitTestEnvironment()) {

@@ -45,13 +45,14 @@ class BatchASyncHardeningTest {
         noinline handler: (requestLine: String) -> Pair<Int, ByteArray>,
         block: (port: Int) -> Unit
     ) {
-        val server = ServerSocket(0)
+        val server = ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
         val port = server.localPort
         val running = AtomicBoolean(true)
         val thread = Thread {
             while (running.get()) {
                 try {
                     val socket = server.accept()
+                    socket.soTimeout = 2000
                     socket.use { s ->
                         val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                         val requestLine = reader.readLine() ?: return@use

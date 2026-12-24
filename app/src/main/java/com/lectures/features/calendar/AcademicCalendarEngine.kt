@@ -147,7 +147,7 @@ object AcademicCalendarEngine {
             examStartYmd = 20261127,
             examEndYmd = 20261212,
             examStatus = ExamScheduleStatus.FINAL,
-            examVersionLabel = "2026/2027 End of Semester I Final Examinations Timetable"
+            examVersionLabel = "MUST-2026/2027 End of Semester I Examinations Timetable"
         ),
         SemesterPeriod(
             number = 2,
@@ -281,7 +281,7 @@ object AcademicCalendarEngine {
         academicYear = DEFAULT_ACADEMIC_YEAR,
         memoRef = "MUST 5/13",
         source = "MUST Academic Registrar & timetable.must.ac.ug",
-        lastUpdated = 1796947200000L,
+        lastUpdated = 1797852243124L,
         semesters = DEFAULT_SEMESTERS,
         milestones = DEFAULT_MILESTONES
     )

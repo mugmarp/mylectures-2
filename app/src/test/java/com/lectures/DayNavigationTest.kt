@@ -214,8 +214,8 @@ class DayNavigationTest {
         val engine = com.lectures.features.calendar.AcademicCalendarEngine
         engine.resetToDefaultsForTest()
 
-        // Defaults must carry 2026-12-11T00:00:00Z epoch ms
-        val expectedTs = 1796947200000L
+        // Defaults must match academic_calendar.json (2026-12-21T11:24:03.124Z epoch ms)
+        val expectedTs = 1797852243124L
         assertEquals(expectedTs, engine.getActiveConfig().lastUpdated)
 
         // Asset JSON must parse and match default config fields
