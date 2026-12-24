@@ -46,27 +46,40 @@ data class AnonymousFeedback(
  * Submits directly to Firestore /feedback and maintains an offline retry queue.
  */
 class FeedbackManager(private val context: Context, private val etagStore: ETagStore) {
-    private val prefs = context.applicationContext.getSharedPreferences("mustime_feedback", Context.MODE_PRIVATE)
+    private val prefs: android.content.SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        context.applicationContext.getSharedPreferences("mustime_feedback", Context.MODE_PRIVATE)
+    }
     private val INSTANCE_ID_KEY = "feedback_instance_id"
     private val LOCAL_FEEDBACK_LOG_KEY = "cached_feedback_queue"
     private val PENDING_RETRY_QUEUE_KEY = "pending_feedback_retry_queue"
 
-    private val firestore: FirebaseFirestore? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
-        null
-    } else {
-        try {
-            FirebaseFirestore.getInstance()
-        } catch (_: Throwable) {
+    private val firestore: FirebaseFirestore? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
             null
+        } else {
+            try {
+                FirebaseFirestore.getInstance()
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
     private val queueMutex = Mutex()
 
+    @Volatile
+    private var cacheLoaded = false
+
     private val _recentSubmissions = MutableStateFlow<List<AnonymousFeedback>>(emptyList())
     val recentSubmissions: Flow<List<AnonymousFeedback>> = _recentSubmissions.asStateFlow()
 
     init {
+        if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
+            loadCachedFeedback()
+        }
+    }
+
+    fun warmUpCache() {
         loadCachedFeedback()
     }
 
@@ -89,6 +102,7 @@ class FeedbackManager(private val context: Context, private val etagStore: ETagS
         includeDiagnostics: Boolean = true
     ): Result<AnonymousFeedback> = withContext(Dispatchers.IO) {
         try {
+            loadCachedFeedback()
             val trimmed = message.trim().take(4000)
             if (trimmed.isEmpty()) {
                 return@withContext Result.failure(IllegalArgumentException("Feedback message cannot be empty."))
@@ -161,13 +175,15 @@ class FeedbackManager(private val context: Context, private val etagStore: ETagS
      * Retries flushing any offline pending feedback items when network/app becomes active.
      */
     suspend fun flushPendingSubmissions() = withContext(Dispatchers.IO) {
+        loadCachedFeedback()
         val pending = queueMutex.withLock { loadPendingQueue() }
-        if (pending.isEmpty() || firestore == null) return@withContext
+        val store = firestore
+        if (pending.isEmpty() || store == null) return@withContext
 
         val sentIds = mutableSetOf<String>()
         for (item in pending) {
             val sent = try {
-                firestore.collection("feedback")
+                store.collection("feedback")
                     .document(item.id)
                     .set(buildFeedbackPayload(item))
                     .await()
@@ -225,8 +241,15 @@ class FeedbackManager(private val context: Context, private val etagStore: ETagS
     }
 
     private fun loadCachedFeedback() {
-        val raw = prefs.getString(LOCAL_FEEDBACK_LOG_KEY, null) ?: return
-        _recentSubmissions.value = parseFeedbackJson(raw)
+        if (cacheLoaded) return
+        synchronized(this) {
+            if (cacheLoaded) return
+            val raw = prefs.getString(LOCAL_FEEDBACK_LOG_KEY, null)
+            if (raw != null) {
+                _recentSubmissions.value = parseFeedbackJson(raw)
+            }
+            cacheLoaded = true
+        }
     }
 
     private fun saveCachedFeedback(items: List<AnonymousFeedback>) {

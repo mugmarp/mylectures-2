@@ -26,16 +26,21 @@ import kotlinx.coroutines.withContext
 
 class SyncRepository(
     private val db: AppDatabase,
-    private val firestore: FirebaseFirestore? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
-        null
-    } else {
-        try {
-            FirebaseFirestore.getInstance()
-        } catch (e: Throwable) {
+    firestore: FirebaseFirestore? = null,
+    private val lazyDefaultFirestore: Boolean = false
+) {
+    private val resolvedFirestore: FirebaseFirestore? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        firestore ?: if (lazyDefaultFirestore && !com.lectures.TimetableApplication.isUnitTestEnvironment()) {
+            try {
+                FirebaseFirestore.getInstance()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Firestore initialization failed: ${e.message}")
+                null
+            }
+        } else {
             null
         }
     }
-) {
     private val listenerLock = Any()
     private val liveTimetableMutex = Mutex()
     private val timetableListeners = mutableListOf<ListenerRegistration>()
@@ -54,7 +59,7 @@ class SyncRepository(
      * Idempotent: clears prior timetable listeners before attaching new ones.
      */
     fun startTimetableSync(scope: CoroutineScope) {
-        val store = firestore ?: return
+        val store = resolvedFirestore ?: return
         stopTimetableSync()
 
         // 1. Sync global Timetable collection (Read-Only)
@@ -170,7 +175,7 @@ class SyncRepository(
      * Actively fetches the latest timetable release metadata from Firestore on demand.
      */
     suspend fun fetchRemoteTimetableMetadata(): com.lectures.features.timetable.domain.TimetableMetadata? {
-        val store = firestore ?: return null
+        val store = resolvedFirestore ?: return null
         return try {
             val doc = store.collection("timetable").document("metadata").get().await()
             if (doc != null && doc.exists()) {
@@ -214,7 +219,7 @@ class SyncRepository(
      * Supports either a raw JSON string field (`raw_json` / `calendar_json`) or structured fields.
      */
     suspend fun fetchRemoteAcademicCalendarJson(): String? {
-        val store = firestore ?: return null
+        val store = resolvedFirestore ?: return null
         return try {
             val doc = store.collection("timetable").document("calendar").get().await()
             if (doc != null && doc.exists()) extractCalendarJson(doc) else null
@@ -253,7 +258,7 @@ class SyncRepository(
      * the local Room cache when non-empty. Returns the synced entry count (0 if unavailable).
      */
     suspend fun syncRemoteTimetableEntries(): Int = withContext(Dispatchers.IO) {
-        val store = firestore ?: return@withContext 0
+        val store = resolvedFirestore ?: return@withContext 0
         try {
             val snap = store.collection("timetable").get().await()
             val entries = snap.documents
@@ -313,7 +318,7 @@ class SyncRepository(
         val localAssignments = db.assignmentDao().getAllRawSyncForUser(userId)
         val localSettings = settingsManager.exportCurrentSettings()
 
-        val store = firestore ?: return@withContext SyncMergeStats(
+        val store = resolvedFirestore ?: return@withContext SyncMergeStats(
             notesCount = localNotes.count { !it.isDeleted },
             eventsCount = localEvents.count { !it.isDeleted },
             assignmentsCount = localAssignments.count { !it.isDeleted },
@@ -447,7 +452,7 @@ class SyncRepository(
         scope: CoroutineScope,
         settingsManager: UserSettingsSyncManager? = null
     ) {
-        val store = firestore ?: return
+        val store = resolvedFirestore ?: return
         synchronized(listenerLock) {
             if (activeUserId == userId && userListeners.isNotEmpty()) return
         }
@@ -586,7 +591,7 @@ class SyncRepository(
             db.timetableDao().upsertNotes(toUpsert)
             onUserScheduleDataSynced?.invoke()
         }
-        if (toPush.isNotEmpty() && firestore != null) {
+        if (toPush.isNotEmpty() && resolvedFirestore != null) {
             toPush.distinctBy { it.naturalKey }.forEach { note ->
                 pushNoteToCloud(note, userId)
             }
@@ -635,7 +640,7 @@ class SyncRepository(
             db.customEventDao().upsertAll(toUpsert)
             onUserScheduleDataSynced?.invoke()
         }
-        if (toPush.isNotEmpty() && firestore != null) {
+        if (toPush.isNotEmpty() && resolvedFirestore != null) {
             toPush.distinctBy { it.clientUuid }.forEach { event ->
                 pushEventToCloud(event, userId)
             }
@@ -684,7 +689,7 @@ class SyncRepository(
             db.assignmentDao().upsertAll(toUpsert)
             onUserScheduleDataSynced?.invoke()
         }
-        if (toPush.isNotEmpty() && firestore != null) {
+        if (toPush.isNotEmpty() && resolvedFirestore != null) {
             toPush.distinctBy { it.clientUuid }.forEach { assignment ->
                 pushAssignmentToCloud(assignment, userId)
             }
@@ -734,7 +739,7 @@ class SyncRepository(
     }
 
     suspend fun pushNoteToCloud(note: LectureNote, userId: String): Result<Unit> {
-        val store = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         return try {
             store.collection("users").document(userId)
                 .collection("notes").document(note.naturalKey)
@@ -748,7 +753,7 @@ class SyncRepository(
     }
 
     suspend fun pushEventToCloud(event: CustomEvent, userId: String): Result<Unit> {
-        val store = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         return try {
             store.collection("users").document(userId)
                 .collection("events").document(event.clientUuid)
@@ -762,7 +767,7 @@ class SyncRepository(
     }
 
     suspend fun pushAssignmentToCloud(assignment: Assignment, userId: String): Result<Unit> {
-        val store = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         return try {
             store.collection("users").document(userId)
                 .collection("assignments").document(assignment.clientUuid)
@@ -776,7 +781,7 @@ class SyncRepository(
     }
 
     suspend fun pushSettingsToCloud(settings: UserSettingsSyncPayload, userId: String): Result<Unit> {
-        val store = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         return try {
             store.collection("users").document(userId)
                 .collection("settings").document("preferences")
@@ -798,7 +803,7 @@ class SyncRepository(
         timestamp: Long = System.currentTimeMillis()
     ): Result<Int> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Invalid user ID"))
-        val store = firestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+        val store = resolvedFirestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
         try {
             val notesRef = store.collection("users").document(userId).collection("notes")
             val remoteSnap = notesRef.get().await()
@@ -848,7 +853,7 @@ class SyncRepository(
         timestamp: Long = System.currentTimeMillis()
     ): Result<Int> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Invalid user ID"))
-        val store = firestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+        val store = resolvedFirestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
         try {
             val eventsRef = store.collection("users").document(userId).collection("events")
             val remoteSnap = eventsRef.get().await()
@@ -898,7 +903,7 @@ class SyncRepository(
         timestamp: Long = System.currentTimeMillis()
     ): Result<Int> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Invalid user ID"))
-        val store = firestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+        val store = resolvedFirestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
         try {
             val tasksRef = store.collection("users").document(userId).collection("assignments")
             val remoteSnap = tasksRef.get().await()
@@ -946,7 +951,7 @@ class SyncRepository(
      */
     suspend fun deleteAllCloudUserData(userId: String): Result<Int> = withContext(NonCancellable + Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Invalid user ID"))
-        val store = firestore ?: return@withContext Result.failure(IllegalStateException("Cloud sync service is unavailable."))
+        val store = resolvedFirestore ?: return@withContext Result.failure(IllegalStateException("Cloud sync service is unavailable."))
         try {
             val userDoc = store.collection("users").document(userId)
             val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()

@@ -26,6 +26,12 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
 
     fun getThemeMode(): String = prefs.getString(THEME_MODE_KEY, "LIGHT") ?: "LIGHT"
 
+    private val LAST_APPLIED_NIGHT_MODE_KEY = "last_applied_night_mode"
+    fun getLastAppliedNightMode(): Int = prefs.getInt(LAST_APPLIED_NIGHT_MODE_KEY, Int.MIN_VALUE)
+    fun setLastAppliedNightMode(mode: Int) {
+        prefs.edit().putInt(LAST_APPLIED_NIGHT_MODE_KEY, mode).apply()
+    }
+
     private val CLASS_ALARM_LEAD_KEY = "class_alarm_lead_minutes"
     private val TASK_REMINDER_LEAD_KEY = "task_reminder_lead_hours"
     private val ALARM_VIBRATION_KEY = "alarm_vibration"

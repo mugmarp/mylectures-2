@@ -54,18 +54,23 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        var initialAppliedNightMode: Int? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val etagStore = (application as? TimetableApplication)?.etagStore
             val savedMode = runCatching {
-                val repo = (application as? TimetableApplication)?.repository
-                ThemeMode.valueOf((repo?.getThemeMode() ?: "LIGHT").uppercase(java.util.Locale.ROOT))
+                ThemeMode.valueOf((etagStore?.getThemeMode() ?: "LIGHT").uppercase(java.util.Locale.ROOT))
             }.getOrDefault(ThemeMode.LIGHT)
             val targetNightMode = when (savedMode) {
                 ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
                 ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
                 ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
             }
-            runCatching {
-                getSystemService(UiModeManager::class.java)?.setApplicationNightMode(targetNightMode)
+            initialAppliedNightMode = targetNightMode
+            if (etagStore == null || etagStore.getLastAppliedNightMode() != targetNightMode) {
+                runCatching {
+                    getSystemService(UiModeManager::class.java)?.setApplicationNightMode(targetNightMode)
+                    etagStore?.setLastAppliedNightMode(targetNightMode)
+                }
             }
         }
         val splashScreen = installSplashScreen()
@@ -84,15 +89,15 @@ class MainActivity : ComponentActivity() {
             val iconView = splashScreenView.iconView
             splashScreenView.view.animate()
                 .alpha(0f)
-                .setDuration(220L)
+                .setDuration(140L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
                 .withEndAction { splashScreenView.remove() }
                 .start()
             iconView?.animate()
-                ?.scaleX(1.08f)
-                ?.scaleY(1.08f)
+                ?.scaleX(1.06f)
+                ?.scaleY(1.06f)
                 ?.alpha(0f)
-                ?.setDuration(200L)
+                ?.setDuration(120L)
                 ?.start()
         }
         super.onCreate(savedInstanceState)
@@ -138,15 +143,22 @@ class MainActivity : ComponentActivity() {
                 accentIndex = accentIndex
             ) {
                 val isDarkEffective = LocalAppTheme.current.isDark
+                val lastAppliedMode = remember { androidx.compose.runtime.mutableStateOf(initialAppliedNightMode) }
                 LaunchedEffect(themeMode) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val uiModeManager = getSystemService(UiModeManager::class.java)
                         val targetNightMode = when (themeMode) {
                             ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
                             ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
                             ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
                         }
-                        runCatching { uiModeManager?.setApplicationNightMode(targetNightMode) }
+                        if (lastAppliedMode.value != targetNightMode) {
+                            val uiModeManager = getSystemService(UiModeManager::class.java)
+                            runCatching {
+                                uiModeManager?.setApplicationNightMode(targetNightMode)
+                                app?.etagStore?.setLastAppliedNightMode(targetNightMode)
+                                lastAppliedMode.value = targetNightMode
+                            }
+                        }
                     }
                 }
                 DisposableEffect(isDarkEffective) {

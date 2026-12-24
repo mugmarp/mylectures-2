@@ -46,41 +46,18 @@ class TimetableApplication : Application() {
     @Volatile
     private var startedActivitiesCount = 0
 
+    private val firebaseReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val initialDataReady = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile
+    private var foregroundHousekeepingJob: kotlinx.coroutines.Job? = null
+    @Volatile
+    private var foregroundSyncJob: kotlinx.coroutines.Job? = null
+
     override fun onCreate() {
         super.onCreate()
 
-        if (!isUnitTestEnvironment()) {
-            try {
-                com.google.firebase.FirebaseApp.initializeApp(this)
-            } catch (e: Exception) {
-                Log.w(TAG, "Firebase initialization skipped or failed", e)
-            }
-
-            // Install App Check: Debug provider in debug builds (via reflection so release builds
-            // compile cleanly without debug-only artifact on classpath), Play Integrity in release.
-            try {
-                val factory = if (BuildConfig.DEBUG) {
-                    runCatching {
-                        val clazz = Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
-                        val getInstance = clazz.getMethod("getInstance")
-                        getInstance.invoke(null) as com.google.firebase.appcheck.AppCheckProviderFactory
-                    }.getOrNull()
-                } else null
-                com.google.firebase.appcheck.FirebaseAppCheck.getInstance()
-                    .installAppCheckProviderFactory(
-                        factory ?: com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
-                    )
-            } catch (e: Exception) {
-                Log.w(TAG, "Firebase App Check installation skipped or failed", e)
-            }
-        }
-
         // Load authoritative academic calendar dates (bundled asset first, then newer cached remote override)
-        com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this)
-        com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this)
-
-        // Initialize Android NotificationChannels for academic task reminders and class alarms
-        com.lectures.core.notification.NotificationHelper.createNotificationChannels(this)
+        // on IO thread — DEFAULT_CONFIG already mirrors the bundled asset for instant first-frame rendering.
 
         database = Room.databaseBuilder(
             this,
@@ -113,7 +90,8 @@ class TimetableApplication : Application() {
         onboardingDataStore = OnboardingDataStore(this)
         dataLoader = DataLoader(this, database)
 
-        syncRepository = SyncRepository(database)
+        // Defer FirebaseFirestore.getInstance() until first background sync call
+        syncRepository = SyncRepository(database, lazyDefaultFirestore = true)
         repository = TimetableRepository(
             dao = database.timetableDao(),
             eventDao = database.customEventDao(),
@@ -126,14 +104,49 @@ class TimetableApplication : Application() {
         feedbackManager = com.lectures.features.feedback.FeedbackManager(this, etagStore)
         analyticsManager = com.lectures.core.analytics.AnalyticsManager(this)
 
-        if (!isUnitTestEnvironment()) {
-            schedulePeriodicTimetableSync()
-        }
-
-        // Ensure pre-packaged / asset database is hydrated locally without attaching network listeners
-        if (!isUnitTestEnvironment()) {
+        if (isUnitTestEnvironment()) {
+            firebaseReady.complete(Unit)
+        } else {
+            // Move all non-frame-critical initialization off the main thread so Activity renders immediately.
             applicationScope.launch {
-                dataLoader.loadInitialDataIfNeeded()
+                try {
+                    if (com.google.firebase.FirebaseApp.getApps(this@TimetableApplication).isEmpty()) {
+                        com.google.firebase.FirebaseApp.initializeApp(this@TimetableApplication)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Firebase initialization skipped or failed", e)
+                }
+
+                // Install App Check: Debug provider in debug builds (via reflection so release builds
+                // compile cleanly without debug-only artifact on classpath), Play Integrity in release.
+                try {
+                    val factory = if (BuildConfig.DEBUG) {
+                        runCatching {
+                            val clazz = Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
+                            val getInstance = clazz.getMethod("getInstance")
+                            getInstance.invoke(null) as com.google.firebase.appcheck.AppCheckProviderFactory
+                        }.getOrNull()
+                    } else null
+                    com.google.firebase.appcheck.FirebaseAppCheck.getInstance()
+                        .installAppCheckProviderFactory(
+                            factory ?: com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
+                        )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Firebase App Check installation skipped or failed", e)
+                } finally {
+                    firebaseReady.complete(Unit)
+                }
+
+                com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this@TimetableApplication)
+                com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this@TimetableApplication)
+                com.lectures.core.notification.NotificationHelper.createNotificationChannels(this@TimetableApplication)
+                feedbackManager.warmUpCache()
+                analyticsManager.warmUpCache()
+                ensureInitialDataLoaded()
+
+                // Defer WorkManager DB init until after the first frame settles.
+                kotlinx.coroutines.delay(2000L)
+                schedulePeriodicTimetableSync()
             }
         }
 
@@ -168,8 +181,10 @@ class TimetableApplication : Application() {
             }
         }
 
-        // Bind live Firestore listeners strictly while a UI Activity is in the foreground
+        // Bind live Firestore listeners strictly while a UI Activity is in the foreground,
+        // waiting for App Check installation and initial UI render before streaming updates.
         applicationScope.launch {
+            firebaseReady.await()
             combine(
                 isAppInForeground,
                 com.lectures.core.auth.AuthRepository.getInstance().currentUser
@@ -178,16 +193,23 @@ class TimetableApplication : Application() {
             }
                 .distinctUntilChanged()
                 .collect { (inForeground, user) ->
+                    foregroundSyncJob?.cancel()
                     if (inForeground) {
-                        syncRepository.startTimetableSync(applicationScope)
-                        if (user != null) {
-                            syncRepository.startAllSync(
-                                userId = user.uid,
-                                scope = applicationScope,
-                                settingsManager = repository.userSettingsSyncManager
-                            )
-                        } else {
-                            syncRepository.stopUserSync()
+                        foregroundSyncJob = applicationScope.launch {
+                            if (!isUnitTestEnvironment()) {
+                                kotlinx.coroutines.delay(800L)
+                            }
+                            if (!_isAppInForeground.value) return@launch
+                            syncRepository.startTimetableSync(applicationScope)
+                            if (user != null) {
+                                syncRepository.startAllSync(
+                                    userId = user.uid,
+                                    scope = applicationScope,
+                                    settingsManager = repository.userSettingsSyncManager
+                                )
+                            } else {
+                                syncRepository.stopUserSync()
+                            }
                         }
                     } else {
                         syncRepository.stopAllSync()
@@ -223,10 +245,29 @@ class TimetableApplication : Application() {
         })
     }
 
+    private suspend fun ensureInitialDataLoaded() {
+        if (initialDataReady.compareAndSet(false, true)) {
+            try {
+                dataLoader.loadInitialDataIfNeeded()
+            } catch (e: Exception) {
+                initialDataReady.set(false)
+                Log.w(TAG, "Initial data load failed", e)
+            }
+        }
+    }
+
     private fun onForegroundEntered() {
-        applicationScope.launch {
-            dataLoader.loadInitialDataIfNeeded()
+        foregroundHousekeepingJob?.cancel()
+        foregroundHousekeepingJob = applicationScope.launch {
+            ensureInitialDataLoaded()
+            // Let the initial frame and Room timetable query finish without SQLite / IPC contention.
+            if (!isUnitTestEnvironment()) {
+                kotlinx.coroutines.delay(1200L)
+            }
+            if (!_isAppInForeground.value) return@launch
+            firebaseReady.await()
             feedbackManager.flushPendingSubmissions()
+            analyticsManager.warmUpCache()
             val prog = etagStore.getSavedProgramme() ?: ""
             analyticsManager.recordAppLaunch(prog, this)
             if (repository.checkIsOnboardingCompleted()) {
@@ -240,6 +281,8 @@ class TimetableApplication : Application() {
     }
 
     private fun onForegroundExited() {
+        foregroundHousekeepingJob?.cancel()
+        foregroundSyncJob?.cancel()
         syncRepository.stopAllSync()
     }
 

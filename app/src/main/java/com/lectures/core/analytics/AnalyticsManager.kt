@@ -32,7 +32,9 @@ class AnalyticsManager(private val context: Context) {
         private const val TAG = "AnalyticsManager"
     }
 
-    private val prefs = context.applicationContext.getSharedPreferences("mustime_analytics", Context.MODE_PRIVATE)
+    private val prefs: android.content.SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        context.applicationContext.getSharedPreferences("mustime_analytics", Context.MODE_PRIVATE)
+    }
 
     private val KEY_INSTALL_ID = "telemetry_install_id"
     private val KEY_FIRST_LAUNCH = "telemetry_first_launch"
@@ -42,29 +44,45 @@ class AnalyticsManager(private val context: Context) {
     private val KEY_ENROLLED_PROGRAMME = "telemetry_programme"
     private val KEY_TELEMETRY_ENABLED = "telemetry_enabled"
 
-    private val firestore: FirebaseFirestore? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
-        null
-    } else {
-        try {
-            FirebaseFirestore.getInstance()
-        } catch (_: Throwable) {
+    private val firestore: FirebaseFirestore? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
             null
+        } else {
+            try {
+                FirebaseFirestore.getInstance()
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
     private val featureLock = Any()
     private val featureCountsCache = mutableMapOf<String, Int>()
+    @Volatile
+    private var statsLoaded = false
 
     private val _featureStats = MutableStateFlow<Map<String, Int>>(emptyMap())
     val featureStats: StateFlow<Map<String, Int>> = _featureStats.asStateFlow()
 
-    private val _telemetryEnabled = MutableStateFlow(prefs.getBoolean(KEY_TELEMETRY_ENABLED, true))
+    private val _telemetryEnabled = MutableStateFlow(true)
     val telemetryEnabled: StateFlow<Boolean> = _telemetryEnabled.asStateFlow()
 
     init {
-        if (isTelemetryEnabled()) {
-            ensureInstallId()
-            loadFeatureStats()
+        if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
+            warmUpCache()
+        }
+    }
+
+    fun warmUpCache() {
+        synchronized(featureLock) {
+            if (statsLoaded) return
+            val enabled = prefs.getBoolean(KEY_TELEMETRY_ENABLED, true)
+            _telemetryEnabled.value = enabled
+            if (enabled) {
+                ensureInstallId()
+                loadFeatureStatsLocked()
+            }
+            statsLoaded = true
         }
     }
 
@@ -159,19 +177,23 @@ class AnalyticsManager(private val context: Context) {
 
     private fun loadFeatureStats() {
         synchronized(featureLock) {
-            try {
-                val jsonStr = prefs.getString(KEY_FEATURE_COUNTS, "{}") ?: "{}"
-                val json = JSONObject(jsonStr)
-                featureCountsCache.clear()
-                val keys = json.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    featureCountsCache[k] = json.getInt(k)
-                }
-                _featureStats.value = featureCountsCache.toMap()
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to load persisted feature usage stats", e)
+            loadFeatureStatsLocked()
+        }
+    }
+
+    private fun loadFeatureStatsLocked() {
+        try {
+            val jsonStr = prefs.getString(KEY_FEATURE_COUNTS, "{}") ?: "{}"
+            val json = JSONObject(jsonStr)
+            featureCountsCache.clear()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                featureCountsCache[k] = json.getInt(k)
             }
+            _featureStats.value = featureCountsCache.toMap()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load persisted feature usage stats", e)
         }
     }
 

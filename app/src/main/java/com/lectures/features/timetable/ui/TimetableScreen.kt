@@ -111,6 +111,9 @@ fun TimetableScreen(
     val context = LocalContext.current
     val isDark = LocalAppTheme.current.isDark
 
+    val hasPromptedNotifications = remember(context) {
+        NotificationPermissionHelper.hasPromptedNotificationPermission(context)
+    }
     var notificationPrimerDismissed by rememberSaveable {
         mutableStateOf(
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -118,7 +121,7 @@ fun TimetableScreen(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED ||
-                NotificationPermissionHelper.hasPromptedNotificationPermission(context)
+                hasPromptedNotifications
         )
     }
 
@@ -131,14 +134,17 @@ fun TimetableScreen(
     )
     LaunchedEffect(Unit) {
         val app = context.applicationContext as? TimetableApplication
-        app?.analyticsManager?.trackFeature("timetable_view")
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            app?.analyticsManager?.warmUpCache()
+            app?.analyticsManager?.trackFeature("timetable_view")
+        }
     }
 
     val shouldShowNotificationPrimer = !notificationPrimerDismissed &&
         programme.isNotBlank() &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         !NotificationPermissionHelper.hasPostNotificationsPermission(context) &&
-        !NotificationPermissionHelper.hasPromptedNotificationPermission(context)
+        !hasPromptedNotifications
 
     var todayName by rememberSaveable { mutableStateOf(TimeUtil.todayName()) }
     val daysList = remember { TimeUtil.DAYS }
@@ -772,11 +778,16 @@ fun TimetableScreen(
                                     onAddCustomActivityClick = { showQuickAddSheet = true }
                                 )
                             } else {
+                                val conflictKeys = remember(dayEntries) {
+                                    dayEntries.filter { TimetableConflictDetector.hasConflict(it, dayEntries) }
+                                        .map { it.naturalKey }
+                                        .toSet()
+                                }
                                 dayEntries.forEach { entry ->
                                     val entryKey = entry.naturalKey.ifBlank { "${entry.courseCode}_${entry.startTime}_${entry.dayOfWeek}" }
                                     key(entryKey) {
                                         val entryNote = notes[entry.naturalKey]
-                                        val hasConflict = TimetableConflictDetector.hasConflict(entry, dayEntries)
+                                        val hasConflict = entry.naturalKey in conflictKeys
                                         val startsIn = remember(isViewingToday, lecturesPaused, entry.startTime, entry.endTime, clockPulse) {
                                             if (isViewingToday && !lecturesPaused) {
                                                 val now = Calendar.getInstance()

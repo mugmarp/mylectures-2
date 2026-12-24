@@ -444,7 +444,6 @@ fun MainScaffold(
                 }
             }
 
-            val inAppStore = remember(context) { InAppNotificationStore.getInstance(context) }
             var activeForegroundAlert by remember { mutableStateOf<InAppNotificationItem?>(null) }
 
             LaunchedEffect(Unit) {
