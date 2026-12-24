@@ -774,14 +774,6 @@ fun NoteEditorScreen(
                         performRedo()
                         true
                     }
-                    cmd && canEditText && event.key == Key.Z -> {
-                        if (event.isShiftPressed) performRedo() else performUndo()
-                        true
-                    }
-                    cmd && canEditText && event.key == Key.Y -> {
-                        performRedo()
-                        true
-                    }
                     cmd && canEditText && event.key == Key.B -> {
                         applyMarkdown("**", "**", "Bold text")
                         true
