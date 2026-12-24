@@ -157,6 +157,20 @@ jobs:
             echo "::error::Decoded app/google-services.json is empty."
             exit 1
           fi
+          python3 -c '
+          import json, sys
+          data = json.load(open("app/google-services.json"))
+          types = sorted({
+              oc.get("client_type")
+              for c in data.get("client", [])
+              for oc in c.get("oauth_client", [])
+              if isinstance(oc.get("client_type"), int)
+          })
+          print(f"google-services.json oauth_client types found: {types}")
+          if 3 not in types:
+              print("::error::google-services.json is missing a Web OAuth client (client_type: 3). Enable Google Sign-In in Firebase Authentication, re-download google-services.json, and update GOOGLE_SERVICES_JSON_BASE64.")
+              sys.exit(1)
+          '
 
       # Strict official release signing: decode solely from GitHub Secrets into
       # $RUNNER_TEMP/release.keystore. Never fall back to a debug keystore.
@@ -241,6 +255,18 @@ jobs:
           if ! printf '%s' "$EXPECTED" | grep -qE '^[0-9A-F]{40}$' || [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::Release APK signature verification failed (expected=$EXPECTED, actual=$ACTUAL)."
             exit 1
+          fi
+
+          AAPT2=$(find "${ANDROID_SDK_ROOT}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)
+          if [ -n "${AAPT2:-}" ]; then
+            "$AAPT2" dump resources "$APK" > /tmp/apk_resources.txt
+            if ! grep -q 'string/default_web_client_id' /tmp/apk_resources.txt; then
+              rm -f /tmp/apk_resources.txt
+              echo "::error::Release APK is missing string/default_web_client_id after R8 resource shrinking."
+              exit 1
+            fi
+            rm -f /tmp/apk_resources.txt
+            echo "Verified: string/default_web_client_id is present in release APK."
           fi
 
           mkdir -p dist

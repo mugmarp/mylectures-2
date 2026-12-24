@@ -145,6 +145,20 @@ jobs:
                 exit 1
               fi
               ls -la app/google-services.json
+              python3 - <<'PY'
+          import json, sys
+          data = json.load(open("app/google-services.json"))
+          types = sorted({
+              oc.get("client_type")
+              for c in data.get("client", [])
+              for oc in c.get("oauth_client", [])
+              if isinstance(oc.get("client_type"), int)
+          })
+          print(f"google-services.json oauth_client types found: {types}")
+          if 3 not in types:
+              print("::error::google-services.json is missing a Web OAuth client (client_type: 3), so default_web_client_id will NOT be generated. Enable Google Sign-In in Firebase Authentication, re-download google-services.json, and update GOOGLE_SERVICES_JSON_BASE64.")
+              sys.exit(1)
+          PY
             else
               echo "::notice::GOOGLE_SERVICES_JSON_BASE64 secret is unset; skipping (using missingGoogleServicesStrategy=WARN)."
             fi
@@ -304,6 +318,20 @@ jobs:
           fi
 
           echo "Release APK is signed with the $SIGN_MODE."
+
+          if [ "${HAS_UPLOAD_KEYSTORE:-false}" = "true" ] && [ -f app/google-services.json ]; then
+            AAPT2=$(find "${ANDROID_SDK_ROOT}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)
+            if [ -n "${AAPT2:-}" ]; then
+              "$AAPT2" dump resources "$APK" > /tmp/apk_resources.txt
+              if ! grep -q 'string/default_web_client_id' /tmp/apk_resources.txt; then
+                rm -f /tmp/apk_resources.txt
+                echo "::error::Release APK is missing string/default_web_client_id after R8 resource shrinking."
+                exit 1
+              fi
+              rm -f /tmp/apk_resources.txt
+              echo "Verified: string/default_web_client_id is present in release APK."
+            fi
+          fi
 
           APK_SHA256=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null \
             | grep -i 'certificate SHA-256 digest' | head -1 \
