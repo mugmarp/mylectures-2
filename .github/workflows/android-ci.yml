@@ -152,93 +152,97 @@ jobs:
             ls -la app/google-services.json
           fi
 
-      # Materialize the stable upload keystore when signing secrets are present.
-      # If any signing secret is missing, skip cleanly so signingConfigs.release
-      # falls back to the CI-generated debug.keystore and GitHub still signs the
-      # release APK for testing/artifacts.
+      # Decode the release upload keystore solely from GitHub Secrets into $RUNNER_TEMP
+      # (never into $GITHUB_WORKSPACE, and never assuming a committed .jks file).
+      # Trusted events (pushes, manual dispatch, same-repo PRs) fail loudly if any
+      # signing secret is missing so a debug-signed release APK is never shipped silently.
+      # Only untrusted fork PRs (where GitHub withholds secrets) fall back to debug.keystore.
       #
       # One `env:` block only — a duplicated `env:` key in the same step is
       # silently dropped by the YAML parser and would leave the other variable
       # unset.
-      - name: Materialize upload keystore
+      - name: Materialize upload keystore from secrets
         id: upload_keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          IS_FORK_PR: ${{ github.event.pull_request.head.repo.fork || false }}
         run: |
           set -euo pipefail
+          KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+          rm -f "$KEYSTORE_FILE"
 
           if [ -z "${RELEASE_KEYSTORE_BASE64//[$' \t\r\n']/}" ] || [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ] || [ -z "${RELEASE_KEY_PASSWORD:-}" ] || [ -z "${RELEASE_KEY_ALIAS:-}" ]; then
-            echo "::notice::Upload keystore secrets (RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_PASSWORD / RELEASE_KEY_ALIAS) are not fully configured; skipping upload keystore and signing release with GitHub CI fallback keystore."
-            echo "has_upload_keystore=false" >> "$GITHUB_OUTPUT"
-            rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
-            exit 0
-          fi
-
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
-
-          # A truncated/decoded-empty file would fail much later with a
-          # confusing signing error, so check it is a real keystore now.
-          if [ ! -s "$GITHUB_WORKSPACE/my-upload-key.jks" ]; then
-            echo "::error::Decoded keystore is empty — is RELEASE_KEYSTORE_BASE64 valid base64?"
+            if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "${IS_FORK_PR}" = "true" ]; then
+              echo "::notice::Fork PR does not have access to repository signing secrets; falling back to ephemeral debug.keystore."
+              echo "has_upload_keystore=false" >> "$GITHUB_OUTPUT"
+              echo "keystore_path=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::Missing one or more required release signing secrets: RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS."
             exit 1
           fi
-          ls -la "$GITHUB_WORKSPACE/my-upload-key.jks"
 
-          # What aliases does this keystore actually contain? keytool writes
-          # both listings AND errors to stdout, so never send its output to
-          # /dev/null — that hides the reason for a failure.
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::Decoded keystore is empty — verify RELEASE_KEYSTORE_BASE64 is valid base64."
+            exit 1
+          fi
+
           echo "=== Aliases present in the keystore ==="
-          keytool -list -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
+          keytool -list -keystore "$KEYSTORE_FILE" \
             -storepass "$RELEASE_KEYSTORE_PASSWORD" || {
-              echo "::error::Cannot read the keystore — is RELEASE_KEYSTORE_PASSWORD correct?"
+              echo "::error::Cannot read the keystore — verify RELEASE_KEYSTORE_PASSWORD."
               exit 1
             }
 
-          # Verify the configured RELEASE_KEY_ALIAS exists in the keystore.
-          if ! keytool -list -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
+          if ! keytool -list -keystore "$KEYSTORE_FILE" \
                  -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_KEYSTORE_PASSWORD" > /tmp/alias_check.txt 2>&1; then
             echo "::error::Configured RELEASE_KEY_ALIAS was not found in the keystore."
             cat /tmp/alias_check.txt
             exit 1
           fi
+          rm -f /tmp/alias_check.txt
           echo "Configured RELEASE_KEY_ALIAS found."
 
-          # Print the fingerprint. This must be identical on every run — that is
-          # the value to register in Google Cloud Console for the API key's
-          # Android application restriction.
           echo "=== Upload key fingerprint (stable across runs) ==="
-          keytool -list -v -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
+          keytool -list -v -keystore "$KEYSTORE_FILE" \
             -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_KEYSTORE_PASSWORD" \
             | grep -E "Alias name:|SHA1:|SHA256:" || true
 
           echo "has_upload_keystore=true" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
 
       - name: Assemble debug APK
         run: ./gradlew assembleDebug --stacktrace --no-daemon
 
-      # KEYSTORE_PATH must point at the file written above; it equals Gradle's
-      # rootDir ($GITHUB_WORKSPACE). With it set, signingConfigs.release skips
-      # the debug-keystore fallback entirely.
+      # Export KEYSTORE_PATH only when the upload keystore was materialized from secrets.
+      # Leaving it unset on fork PRs avoids passing an empty string to Gradle file().
       - name: Assemble release APK
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          UPLOAD_KEYSTORE_PATH: ${{ steps.upload_keystore.outputs.keystore_path }}
           STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        run: ./gradlew assembleRelease --stacktrace --no-daemon
+        run: |
+          if [ -n "${UPLOAD_KEYSTORE_PATH:-}" ]; then
+            export KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH"
+          else
+            unset KEYSTORE_PATH
+          fi
+          ./gradlew assembleRelease --stacktrace --no-daemon
 
-      # Prove the release APK is validly signed:
-      # - When upload keystore secrets are present, verify it matches my-upload-key.jks.
-      # - When upload secrets are skipped, verify it matches the CI fallback debug.keystore.
+      # Prove the release APK is validly signed against the exact keystore used.
       - name: Verify release APK signing certificate
         env:
           HAS_UPLOAD_KEYSTORE: ${{ steps.upload_keystore.outputs.has_upload_keystore }}
           STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          UPLOAD_KEYSTORE: ${{ github.workspace }}/my-upload-key.jks
+          UPLOAD_KEYSTORE: ${{ steps.upload_keystore.outputs.keystore_path }}
           FALLBACK_KEYSTORE: ${{ github.workspace }}/debug.keystore
         run: |
           set -euo pipefail
@@ -253,12 +257,12 @@ jobs:
             KEYSTORE="$UPLOAD_KEYSTORE"
             KEY_ALIAS="$RELEASE_KEY_ALIAS"
             KEY_PASS="$STORE_PASSWORD"
-            SIGN_MODE="upload keystore"
+            SIGN_MODE="upload keystore (GitHub Secrets)"
           else
             KEYSTORE="$FALLBACK_KEYSTORE"
             KEY_ALIAS="androiddebugkey"
             KEY_PASS="android"
-            SIGN_MODE="GitHub CI fallback keystore (debug.keystore)"
+            SIGN_MODE="fork PR fallback keystore (debug.keystore)"
           fi
 
           if [ ! -s "$KEYSTORE" ]; then
@@ -273,17 +277,14 @@ jobs:
           fi
           echo "Using $APKSIGNER (mode: $SIGN_MODE)"
 
-          # Expected certificate fingerprint from the active keystore.
           EXPECTED=$(keytool -list -v -keystore "$KEYSTORE" -alias "$KEY_ALIAS" -storepass "$KEY_PASS" \
             | awk '/SHA1:/ {print $2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F')
 
-          # Actual certificate that signed the built APK.
           ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null \
             | grep -i 'certificate SHA-1 digest' | head -1 \
             | sed 's/.*: *//' \
             | tr -cd '0-9a-fA-F:' | tr -d ':' | tr 'a-f' 'A-F')
 
-          # Fail closed: an empty value on either side means the check is void.
           if ! printf '%s' "$EXPECTED" | grep -qE '^[0-9A-F]{40}$'; then
             echo "::error::Could not derive a valid SHA-1 from the keystore (got '${EXPECTED}')."
             exit 1
@@ -317,6 +318,10 @@ jobs:
             echo "| Firebase App Check / Play Integrity (SHA-256) | \`$APK_SHA256\` |"
             echo "| Package name | \`com.lectures.must\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" /tmp/alias_check.txt
 
       # Unit tests must gate the build. Do NOT add continue-on-error here:
       # it makes the job report green while the step exits 1, which hides real

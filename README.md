@@ -274,7 +274,7 @@ gradle check
 
 Every push to `main` runs [`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml): Kotlin compile, debug and release APK assembly, unit tests, and artifact uploads. The minified release APK is ~4.4 MB (the debug APK is ~27 MB).
 
-The workflow generates a throwaway debug keystore, since `debug.keystore` is gitignored. The release signing config falls back to the debug keystore when no upload key is present, so CI produces a signed release APK.
+The workflow generates a throwaway debug keystore for `assembleDebug`, since `debug.keystore` is gitignored. For `assembleRelease`, CI decodes `RELEASE_KEYSTORE_BASE64` into an ephemeral `$RUNNER_TEMP/release.keystore` (never inside the repo workspace), signs and verifies with `apksigner`, and deletes the temp keystore immediately afterward. Trusted builds fail loudly if any release signing secret is missing; only pull requests from forks fall back to the debug keystore.
 
 `google-services.json` is injected from a GitHub Secret (`GOOGLE_SERVICES_JSON_BASE64`) at build time. It is gitignored and never committed.
 

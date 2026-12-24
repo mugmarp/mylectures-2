@@ -31,12 +31,12 @@ Triggered on pushes to `main` and `test`, pull requests to `main`, and manual `w
 
 ### Pipeline Steps
 1. **SDK & Gradle Setup**: Sets up Temurin JDK 21, installs `platforms;android-36` / `platforms;android-36.1`, generates Gradle wrapper `9.3.1` (not checked into git), and generates an ephemeral `debug.keystore`.
-2. **Optional Secrets Injection**:
+2. **Secrets Injection**:
    * `GOOGLE_SERVICES_JSON_BASE64` → Base64-decodes into `app/google-services.json` if present (otherwise relies on `missingGoogleServicesStrategy = WARN`).
-   * `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`, `RELEASE_KEY_ALIAS` → decodes `my-upload-key.jks` and validates the configured alias.
-3. **Compile, Assemble & Verify Signature**:
-   * Runs `compileDebugKotlin`, `assembleDebug`, and `assembleRelease`.
-   * Extracts SHA-1/SHA-256 via `apksigner` and asserts the release APK certificate matches the active upload or fallback keystore.
+   * `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`, `RELEASE_KEY_ALIAS` → decoded purely from GitHub Secrets into an ephemeral `$RUNNER_TEMP/release.keystore` (`chmod 600`, outside the workspace) and validated against the configured alias. Trusted builds fail loudly if any signing secret is missing; only fork PRs fall back to `debug.keystore`.
+3. **Compile, Assemble, Verify & Cleanup**:
+   * Runs `assembleDebug` and `assembleRelease` (exporting `KEYSTORE_PATH` only when the temp keystore is present).
+   * Extracts SHA-1/SHA-256 via `apksigner` and asserts the release APK certificate matches the expected keystore, then deletes `$RUNNER_TEMP/release.keystore` in an `if: always()` step.
 4. **Test & Prepackaged DB Integrity**:
    * Runs `./gradlew testDebugUnitTest` (gating step — no `continue-on-error`).
    * Runs `python3 tools/generate_prepopulated_db.py --schemas app/schemas` and `--check`, surfacing SHA-256 drift warnings if `app/src/main/assets/mustime_prepopulated.db` differs from `app/schemas/com.lectures.core.database.AppDatabase/12.json`.
