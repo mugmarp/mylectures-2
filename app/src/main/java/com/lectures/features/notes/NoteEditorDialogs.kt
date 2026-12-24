@@ -376,7 +376,7 @@ internal fun NoteTagPickerDialog(
                                 .desktopHoverable()
                                 .padding(12.dp)
                         ) {
-                            Text("🏷️ $tagName", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(tagName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text(desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

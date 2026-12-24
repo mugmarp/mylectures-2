@@ -579,6 +579,27 @@ class TimetableRepository(
         scheduleNoteAutoPush(naturalKey)
     }
 
+    suspend fun rekeyNote(oldKey: String, newNote: LectureNote) {
+        val owner = newNote.ownerId ?: currentUserIdProvider()
+        dao.upsertNote(newNote.copy(ownerId = owner, isDeleted = false))
+        if (oldKey != newNote.naturalKey) {
+            dao.softDeleteNote(oldKey)
+            scheduleNoteAutoPush(oldKey)
+        }
+        scheduleNoteAutoPush(newNote.naturalKey)
+    }
+
+    suspend fun restoreNote(note: LectureNote) {
+        dao.upsertNote(
+            note.copy(
+                isDeleted = false,
+                updatedAt = System.currentTimeMillis(),
+                ownerId = note.ownerId ?: currentUserIdProvider()
+            )
+        )
+        scheduleNoteAutoPush(note.naturalKey)
+    }
+
     suspend fun getTimetableEntryByNaturalKey(naturalKey: String): TimetableEntry? {
         return dao.getEntryByNaturalKey(naturalKey)
     }

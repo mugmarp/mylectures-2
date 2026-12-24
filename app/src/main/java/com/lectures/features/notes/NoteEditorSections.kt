@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,16 +24,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Card
@@ -42,14 +48,18 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,255 +74,243 @@ internal fun MarkdownFormattingToolbar(
     applyMarkdown: (prefix: String, suffix: String, placeholder: String) -> Unit,
     insertLinePrefix: (prefix: String) -> Unit,
     insertSnippet: (snippet: String) -> Unit,
-    insertDateStamp: () -> Unit
+    insertDateStamp: () -> Unit,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    onUndo: (() -> Unit)? = null,
+    onRedo: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
+    val tonalPillBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val subtleAccent = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.55f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .desktopHoverable()
-                    .clickable { applyMarkdown("**", "**", "Bold text") }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("B", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
-
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .desktopHoverable()
-                    .clickable { applyMarkdown("*", "*", "Italic text") }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("I", fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
-
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (isDark) Color(0xFF713F12) else Color(0xFFFEF08A))
-                    .desktopHoverable()
-                    .clickable { applyMarkdown("==", "==", "highlighted term") }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "==",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp,
-                    color = if (isDark) Color(0xFFFEF08A) else Color(0xFF713F12)
+            if (onUndo != null && onRedo != null) {
+                IconButton(
+                    onClick = onUndo,
+                    enabled = canUndo,
+                    modifier = Modifier.size(48.dp).desktopHandCursor(canUndo)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "Undo",
+                        tint = if (canUndo) onSurface else onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onRedo,
+                    enabled = canRedo,
+                    modifier = Modifier.size(48.dp).desktopHandCursor(canRedo)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = "Redo",
+                        tint = if (canRedo) onSurface else onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                VerticalDivider(
+                    modifier = Modifier.height(22.dp).padding(horizontal = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .desktopHoverable()
-                    .clickable { insertLinePrefix("# ") }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
+            ToolbarTextChip(label = "B", contentDesc = "Bold", fontWeight = FontWeight.Black, color = onSurface) {
+                applyMarkdown("**", "**", "Bold text")
+            }
+            ToolbarTextChip(label = "I", contentDesc = "Italic", fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold, color = onSurface) {
+                applyMarkdown("*", "*", "Italic text")
+            }
+            ToolbarTextChip(
+                label = "S",
+                contentDesc = "Strikethrough",
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = TextDecoration.LineThrough,
+                color = onSurfaceVariant
             ) {
-                Text("H1", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                applyMarkdown("~~", "~~", "strikethrough")
+            }
+            ToolbarTextChip(
+                label = "==",
+                contentDesc = "Highlight text",
+                fontSize = 12,
+                fontWeight = FontWeight.Bold,
+                color = subtleAccent,
+                background = tonalPillBg
+            ) {
+                applyMarkdown("==", "==", "highlighted term")
             }
 
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .desktopHoverable()
-                    .clickable { insertLinePrefix("## ") }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("H2", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+            ToolbarTextChip(label = "H1", contentDesc = "Heading 1", fontSize = 13, fontWeight = FontWeight.Bold, color = subtleAccent) {
+                insertLinePrefix("# ")
+            }
+            ToolbarTextChip(label = "H2", contentDesc = "Heading 2", fontSize = 13, fontWeight = FontWeight.Bold, color = onSurface) {
+                insertLinePrefix("## ")
             }
 
             IconButton(
                 onClick = { insertLinePrefix("- [ ] ") },
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
+                modifier = Modifier.size(48.dp).desktopHandCursor()
             ) {
                 Icon(
                     Icons.Default.Checklist,
                     contentDescription = "Checklist item",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = subtleAccent,
                     modifier = Modifier.size(19.dp)
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f))
-                    .desktopHoverable()
-                    .clickable {
-                        insertSnippet("> [!NOTE] Key Takeaway\n> Core concept explained here\n")
-                    }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
+            ToolbarTextChip(
+                label = "Callout",
+                contentDesc = "Insert callout",
+                fontSize = 11,
+                fontWeight = FontWeight.SemiBold,
+                color = onSurface,
+                background = tonalPillBg
             ) {
-                Text(
-                    "[!Note]",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
+                insertSnippet("> [!NOTE] Key Takeaway\n> Core concept explained here\n")
             }
 
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
-                    .desktopHoverable()
-                    .clickable {
-                        insertSnippet("\n| Topic | Key Concept | Status |\n| :--- | :--- | :---: |\n| Point 1 | Definition | Ready |\n| Point 2 | Example | Review |\n")
-                    }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
+            ToolbarTextChip(
+                label = "Table",
+                contentDesc = "Insert Markdown table",
+                fontSize = 11,
+                fontWeight = FontWeight.SemiBold,
+                color = onSurface,
+                background = tonalPillBg
             ) {
-                Text(
-                    "Table",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+                insertSnippet("\n| Topic | Key Concept | Status |\n| :--- | :--- | :---: |\n| Point 1 | Definition | Ready |\n| Point 2 | Example | Review |\n")
             }
 
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                    .desktopHoverable()
-                    .clickable { applyMarkdown("$$", "$$", "E = mc^2") }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
+            ToolbarTextChip(
+                label = "Math",
+                contentDesc = "Insert equation",
+                fontSize = 11,
+                fontStyle = FontStyle.Italic,
+                fontWeight = FontWeight.SemiBold,
+                color = subtleAccent,
+                background = tonalPillBg
             ) {
-                Text(
-                    "$$ Math",
-                    fontSize = 11.sp,
-                    fontStyle = FontStyle.Italic,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                applyMarkdown("$$", "$$", "E = mc^2")
             }
 
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .desktopHoverable()
-                    .clickable { applyMarkdown("[[", "]]", "Course Note") }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
+            ToolbarTextChip(
+                label = "[[Link]]",
+                contentDesc = "Insert wiki link",
+                fontSize = 11,
+                fontWeight = FontWeight.SemiBold,
+                color = subtleAccent
             ) {
-                Text("[[Link]]", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                applyMarkdown("[[", "]]", "Course Note")
             }
 
             IconButton(
                 onClick = { insertLinePrefix("- ") },
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
+                modifier = Modifier.size(48.dp).desktopHandCursor()
             ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.FormatListBulleted,
-                    contentDescription = "Bullet List",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(19.dp)
-                )
+                Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet List", tint = onSurface, modifier = Modifier.size(19.dp))
             }
 
             IconButton(
                 onClick = { insertLinePrefix("1. ") },
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
+                modifier = Modifier.size(48.dp).desktopHandCursor()
             ) {
-                Icon(
-                    Icons.Default.FormatListNumbered,
-                    contentDescription = "Numbered List",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(19.dp)
-                )
+                Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered List", tint = onSurface, modifier = Modifier.size(19.dp))
             }
 
             IconButton(
                 onClick = { insertLinePrefix("> ") },
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
+                modifier = Modifier.size(48.dp).desktopHandCursor()
             ) {
-                Icon(
-                    Icons.Default.FormatQuote,
-                    contentDescription = "Quote",
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(19.dp)
-                )
+                Icon(Icons.Default.FormatQuote, contentDescription = "Quote", tint = onSurfaceVariant, modifier = Modifier.size(19.dp))
             }
 
             IconButton(
-                onClick = { applyMarkdown("`", "`", "formula") },
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
+                onClick = { applyMarkdown("`", "`", "code") },
+                modifier = Modifier.size(48.dp).desktopHandCursor()
             ) {
-                Icon(
-                    Icons.Default.Code,
-                    contentDescription = "Code or Formula",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Default.Code, contentDescription = "Inline Code", tint = onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+
+            IconButton(
+                onClick = { insertSnippet("```kotlin\n// code here\n```\n") },
+                modifier = Modifier.size(48.dp).desktopHandCursor()
+            ) {
+                Icon(Icons.Default.DataObject, contentDescription = "Code Block", tint = onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
 
             IconButton(
                 onClick = { insertSnippet("\n---\n") },
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
+                modifier = Modifier.size(48.dp).desktopHandCursor()
             ) {
-                Icon(
-                    Icons.Default.HorizontalRule,
-                    contentDescription = "Divider",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Default.HorizontalRule, contentDescription = "Divider", tint = onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
 
             IconButton(
                 onClick = insertDateStamp,
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
+                modifier = Modifier.size(48.dp).desktopHandCursor()
             ) {
-                Icon(
-                    Icons.Outlined.Today,
-                    contentDescription = "Insert Date Stamp",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Outlined.Today, contentDescription = "Insert Date Stamp", tint = subtleAccent, modifier = Modifier.size(18.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun ToolbarTextChip(
+    label: String,
+    contentDesc: String,
+    color: Color,
+    fontSize: Int = 14,
+    fontWeight: FontWeight = FontWeight.Bold,
+    fontStyle: FontStyle = FontStyle.Normal,
+    textDecoration: TextDecoration = TextDecoration.None,
+    background: Color = Color.Transparent,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .desktopHandCursor()
+            .desktopHoverable()
+            .semantics { contentDescription = contentDesc }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 3.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(background)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = fontSize.sp,
+                fontWeight = fontWeight,
+                fontStyle = fontStyle,
+                textDecoration = textDecoration,
+                color = color,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
@@ -385,15 +383,24 @@ internal fun AttachedTimetableClassCard(
                     }
 
                     if (attachedLocation.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                attachedLocation,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                fontWeight = FontWeight.Medium
-                            )
-                            val roomClean = attachedLocation.removePrefix("📍").trim()
-                            if (roomClean.isNotBlank()) {
+                        val roomClean = attachedLocation.removePrefix("📍").trim()
+                        if (roomClean.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Outlined.LocationOn,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    roomClean,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 RoomFloorBadge(roomName = roomClean, compact = true)
                             }
@@ -428,6 +435,7 @@ internal fun AttachedTimetableClassCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PreClassAlertReminderCard(
     canScheduleClassAlert: Boolean,
@@ -457,13 +465,13 @@ internal fun PreClassAlertReminderCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        "PRE-CLASS ALERT REMINDER",
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
+                        "PRE-CLASS ALERT",
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         letterSpacing = 0.5.sp,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -480,7 +488,7 @@ internal fun PreClassAlertReminderCard(
                         when {
                             !canScheduleClassAlert -> "Needs Class"
                             selectedAlarmMinutes != null -> "${selectedAlarmMinutes}m Alert"
-                            else -> "Disabled"
+                            else -> "Off"
                         },
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         fontSize = 11.sp,
@@ -521,25 +529,24 @@ internal fun PreClassAlertReminderCard(
                     )
                 }
             } else {
-                Row(
+                val reminderOptions = listOf(
+                    "None" to null,
+                    "15m" to 15,
+                    "30m" to 30,
+                    "1h" to 60,
+                    (if (selectedAlarmMinutes != null && selectedAlarmMinutes !in listOf(15, 30, 60)) "${selectedAlarmMinutes}m" else "Custom") to selectedAlarmMinutes
+                )
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val reminderOptions = listOf(
-                        "None" to null,
-                        "15m" to 15,
-                        "30m" to 30,
-                        "1h" to 60,
-                        (if (selectedAlarmMinutes != null && selectedAlarmMinutes !in listOf(15, 30, 60)) "${selectedAlarmMinutes}m" else "Custom") to selectedAlarmMinutes
-                    )
-
                     reminderOptions.forEachIndexed { idx, (label, minutes) ->
                         val isSelected = (idx == 4 && selectedAlarmMinutes != null && selectedAlarmMinutes !in listOf(15, 30, 60)) ||
                             (idx < 4 && selectedAlarmMinutes == minutes)
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
+                                .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     if (isSelected) MaterialTheme.colorScheme.primary
@@ -554,7 +561,7 @@ internal fun PreClassAlertReminderCard(
                                         onSelectAlarmMinutes(minutes)
                                     }
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -582,6 +589,7 @@ internal fun NoteAttachmentsSection(
     isCopyingAttachment: Boolean,
     attachmentName: String,
     attachmentPath: String?,
+    hasLocalFile: Boolean = attachmentPath != null,
     onPickDocument: () -> Unit,
     onPickPhoto: () -> Unit,
     onOpenAttachment: () -> Unit,
@@ -716,8 +724,8 @@ internal fun NoteAttachmentsSection(
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .desktopHoverable(enabled = attachmentPath != null)
-                        .clickable(enabled = attachmentPath != null, onClick = onOpenAttachment)
+                        .desktopHoverable(enabled = hasLocalFile)
+                        .clickable(enabled = hasLocalFile, onClick = onOpenAttachment)
                         .padding(horizontal = 4.dp)
                 ) {
                     Box(
@@ -745,7 +753,11 @@ internal fun NoteAttachmentsSection(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            if (attachmentPath != null) "Tap to open" else "Name only — file not stored",
+                            when {
+                                hasLocalFile -> "Tap to open"
+                                attachmentPath != null -> "Stored on another device"
+                                else -> "Name only — file not stored"
+                            },
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

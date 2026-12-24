@@ -87,17 +87,129 @@ object MarkdownUtils {
     private val REGEX_CODE = Regex("`(.*?)`")
     private val REGEX_LINK = Regex("\\[(.*?)\\]\\(.*?\\)")
 
-    private val REGEX_SYNTAX_HIGHLIGHT = Regex("==([^=]+)==")
-    private val REGEX_SYNTAX_BOLD = Regex("\\*\\*([^*]+)\\*\\*")
-    private val REGEX_SYNTAX_ITALIC = Regex("(?<!\\*)\\*([^*]+)\\*(?!\\*)")
-    private val REGEX_SYNTAX_CODE = Regex("`([^`]+)`")
-    private val REGEX_SYNTAX_WIKILINK = Regex("\\[\\[([^\\]]+)\\]\\]")
-    private val REGEX_SYNTAX_MATH = Regex("\\$([^\\$]+)\\$")
+    private val REGEX_SYNTAX_HIGHLIGHT = Regex("==([^=\n]+)==")
+    private val REGEX_SYNTAX_BOLD = Regex("\\*\\*([^*\\n]+)\\*\\*")
+    private val REGEX_SYNTAX_ITALIC = Regex("(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
+    private val REGEX_SYNTAX_STRIKE = Regex("~~([^~\\n]+)~~")
+    private val REGEX_SYNTAX_CODE = Regex("`([^`\\n]+)`")
+    private val REGEX_SYNTAX_WIKILINK = Regex("\\[\\[([^\\]\\n]+)\\]\\]")
+    private val REGEX_SYNTAX_MATH = Regex("\\$(?!\\s)([^\\$\\n]*?)(?<!\\s)\\$")
     private val REGEX_SYNTAX_TAG = Regex("(?<![\\w/#])#(?!(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![a-zA-Z0-9_-]))[a-zA-Z][a-zA-Z0-9_-]*")
+    private val REGEX_TABLE_SEPARATOR_CELL = Regex("^:?-{3,}:?$")
+
+    private val EQUATION_REPLACEMENTS = listOf(
+        "\\sum" to "∑",
+        "\\int" to "∫",
+        "\\prod" to "∏",
+        "\\infty" to "∞",
+        "\\sqrt" to "√",
+        "\\cdot" to "·",
+        "\\times" to "×",
+        "\\div" to "÷",
+        "\\pm" to "±",
+        "\\mp" to "∓",
+        "\\leq" to "≤",
+        "\\geq" to "≥",
+        "\\neq" to "≠",
+        "\\approx" to "≈",
+        "\\equiv" to "≡",
+        "\\propto" to "∝",
+        "\\rightarrow" to "→",
+        "\\leftarrow" to "←",
+        "\\Rightarrow" to "⇒",
+        "\\Leftrightarrow" to "⇔",
+        "\\alpha" to "α",
+        "\\beta" to "β",
+        "\\gamma" to "γ",
+        "\\delta" to "δ",
+        "\\Delta" to "Δ",
+        "\\epsilon" to "ε",
+        "\\theta" to "θ",
+        "\\lambda" to "λ",
+        "\\mu" to "μ",
+        "\\pi" to "π",
+        "\\sigma" to "σ",
+        "\\Sigma" to "Σ",
+        "\\omega" to "ω",
+        "\\Omega" to "Ω",
+        "\\sin" to "sin",
+        "\\cos" to "cos",
+        "\\tan" to "tan",
+        "\\log" to "log",
+        "\\ln" to "ln",
+        "\\partial" to "∂",
+        "\\nabla" to "∇",
+        "^2" to "²",
+        "^3" to "³"
+    )
+
+    fun prettyFormatEquation(raw: String): String {
+        var result = raw.trim()
+        EQUATION_REPLACEMENTS.forEach { (token, glyph) ->
+            result = result.replace(token, glyph)
+        }
+        return result
+    }
+
+    private fun isLikelyInlineMath(formula: String): Boolean {
+        if (formula.isBlank()) return false
+        if (formula.first().isWhitespace() || formula.last().isWhitespace()) return false
+        // Reject common currency spans such as "$5 and $2" or "$100 to $200"
+        val startsWithNumber = formula.first().isDigit()
+        val hasMathSignal = formula.any { it in "=+-*/^_\\<>()[]{}∑∫√αβγθλμπσωΔ" }
+        if (startsWithNumber && !hasMathSignal && formula.contains(' ')) return false
+        return true
+    }
+
+    private fun stripFencedCodeBlocks(markdown: String): String {
+        val out = StringBuilder(markdown.length)
+        var inFence = false
+        markdown.lines().forEach { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+            } else if (!inFence) {
+                out.appendLine(line)
+            }
+        }
+        return out.toString()
+    }
+
+    private fun splitTableRow(rawLine: String): List<String> {
+        val trimmed = rawLine.trim()
+        val cells = mutableListOf<String>()
+        val current = StringBuilder()
+        var i = 0
+        val start = if (trimmed.startsWith("|")) 1 else 0
+        val end = if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) trimmed.length - 1 else trimmed.length
+        i = start
+        while (i < end) {
+            val ch = trimmed[i]
+            if (ch == '\\' && i + 1 < end && trimmed[i + 1] == '|') {
+                current.append('|')
+                i += 2
+            } else if (ch == '|') {
+                cells.add(current.toString().trim())
+                current.setLength(0)
+                i++
+            } else {
+                current.append(ch)
+                i++
+            }
+        }
+        cells.add(current.toString().trim())
+        return cells
+    }
+
+    private fun isTableSeparatorRow(line: String): Boolean {
+        if (!line.contains('|') || !line.contains("---")) return false
+        val cells = splitTableRow(line)
+        return cells.isNotEmpty() && cells.all { REGEX_TABLE_SEPARATOR_CELL.matches(it) }
+    }
 
     fun extractInlineTags(markdown: String): List<String> {
         if (markdown.isBlank()) return emptyList()
-        return REGEX_SYNTAX_TAG.findAll(markdown)
+        val searchable = stripFencedCodeBlocks(markdown)
+        return REGEX_SYNTAX_TAG.findAll(searchable)
             .map { it.value.lowercase(java.util.Locale.ROOT) }
             .distinct()
             .toList()
@@ -206,13 +318,21 @@ object MarkdownUtils {
         val lines = markdown.lines()
         var total = 0
         var completed = 0
+        var inFence = false
         lines.forEach { line ->
             val trimmed = line.trim()
-            if (trimmed.startsWith("- [ ] ")) {
-                total++
-            } else if (trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")) {
-                total++
-                completed++
+            if (trimmed.startsWith("```")) {
+                inFence = !inFence
+                return@forEach
+            }
+            if (inFence) return@forEach
+            when {
+                trimmed == "- [ ]" || trimmed.startsWith("- [ ] ") -> total++
+                trimmed == "- [x]" || trimmed == "- [X]" ||
+                    trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") -> {
+                    total++
+                    completed++
+                }
             }
         }
         return if (total > 0) Pair(completed, total) else null
@@ -228,6 +348,8 @@ object MarkdownUtils {
             val indent = line.takeWhile { it.isWhitespace() }
             val trimmed = line.trim()
             val toggled = when {
+                trimmed == "- [ ]" -> "$indent- [x]"
+                trimmed == "- [x]" || trimmed == "- [X]" -> "$indent- [ ]"
                 trimmed.startsWith("- [ ] ") -> indent + "- [x] " + trimmed.removePrefix("- [ ] ")
                 trimmed.startsWith("- [x] ") -> indent + "- [ ] " + trimmed.removePrefix("- [x] ")
                 trimmed.startsWith("- [X] ") -> indent + "- [ ] " + trimmed.removePrefix("- [X] ")
@@ -345,13 +467,12 @@ object MarkdownUtils {
                 continue
             }
 
-            // 7. Markdown Table (| Col 1 | Col 2 | \n | --- | --- |)
-            if (trimmed.startsWith("|") && trimmed.endsWith("|") && i + 1 < count) {
+            // 7. Markdown Table (supports escaped \| pipes and optional outer pipes)
+            if (trimmed.contains("|") && i + 1 < count) {
                 val nextLine = lines[i + 1].trim()
-                if (nextLine.startsWith("|") && nextLine.contains("---")) {
-                    // Valid Table Detected
-                    val headerRow = trimmed.split("|").map { it.trim() }.filterIndexed { idx, _ -> idx != 0 && idx != trimmed.split("|").lastIndex }
-                    val alignRow = nextLine.split("|").map { it.trim() }.filterIndexed { idx, _ -> idx != 0 && idx != nextLine.split("|").lastIndex }
+                if (isTableSeparatorRow(nextLine)) {
+                    val headerRow = splitTableRow(trimmed)
+                    val alignRow = splitTableRow(nextLine)
                     val alignments = alignRow.map { alignStr ->
                         when {
                             alignStr.startsWith(":") && alignStr.endsWith(":") -> TableAlignment.CENTER
@@ -362,9 +483,10 @@ object MarkdownUtils {
 
                     val dataRows = mutableListOf<List<String>>()
                     i += 2 // Skip header and delimiter
-                    while (i < count && lines[i].trim().startsWith("|") && lines[i].trim().endsWith("|")) {
-                        val dRow = lines[i].trim().split("|").map { it.trim() }.filterIndexed { idx, _ -> idx != 0 && idx != lines[i].trim().split("|").lastIndex }
-                        dataRows.add(dRow)
+                    while (i < count) {
+                        val rowTrimmed = lines[i].trim()
+                        if (rowTrimmed.isEmpty() || !rowTrimmed.contains("|")) break
+                        dataRows.add(splitTableRow(rowTrimmed))
                         i++
                     }
                     blocks.add(MarkdownBlock.Table(headerRow, alignments, dataRows))
@@ -406,14 +528,14 @@ object MarkdownUtils {
                 }
             }
 
-            // 9. Checklist item
-            if (trimmed.startsWith("- [ ] ")) {
-                blocks.add(MarkdownBlock.ChecklistItem(isChecked = false, text = trimmed.removePrefix("- [ ] ").trim(), lineIndex = i))
+            // 9. Checklist item (handles both "- [ ] task" and bare "- [ ]")
+            if (trimmed == "- [ ]" || trimmed.startsWith("- [ ] ")) {
+                blocks.add(MarkdownBlock.ChecklistItem(isChecked = false, text = trimmed.removePrefix("- [ ]").trim(), lineIndex = i))
                 i++
                 continue
             }
-            if (trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")) {
-                val prefix = if (trimmed.startsWith("- [x] ")) "- [x] " else "- [X] "
+            if (trimmed == "- [x]" || trimmed == "- [X]" || trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")) {
+                val prefix = if (trimmed.startsWith("- [x]")) "- [x]" else "- [X]"
                 blocks.add(MarkdownBlock.ChecklistItem(isChecked = true, text = trimmed.removePrefix(prefix).trim(), lineIndex = i))
                 i++
                 continue
@@ -467,8 +589,10 @@ object MarkdownUtils {
         onSurfaceColor: Color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
         codeBgColor: Color = if (isDark) Color(0xFF20242D) else Color(0xFFF1F5F9),
         onWikiLinkClick: ((String) -> Unit)? = null,
-        onUrlClick: ((String) -> Unit)? = null
+        onUrlClick: ((String) -> Unit)? = null,
+        depth: Int = 0
     ): AnnotatedString {
+        if (depth > 4) return AnnotatedString(text)
         return buildAnnotatedString {
             var i = 0
             val len = text.length
@@ -493,7 +617,18 @@ object MarkdownUtils {
                                 fontWeight = FontWeight.SemiBold
                             )
                         )
-                        append(text.substring(i + 2, end))
+                        append(
+                            renderInlineMarkdown(
+                                text = text.substring(i + 2, end),
+                                isDark = isDark,
+                                primaryColor = primaryColor,
+                                onSurfaceColor = highlightText,
+                                codeBgColor = codeBgColor,
+                                onWikiLinkClick = onWikiLinkClick,
+                                onUrlClick = onUrlClick,
+                                depth = depth + 1
+                            )
+                        )
                         pop()
                         i = end + 2
                         continue
@@ -526,24 +661,26 @@ object MarkdownUtils {
                     }
                 }
 
-                // 3. Inline Math Formula: $formula$
-                if (text[i] == '$' && (i + 1 < len && text[i + 1] != '$')) {
+                // 3. Inline Math Formula: $formula$ (skips currency like "$5 and $2")
+                if (text[i] == '$' && i + 1 < len && text[i + 1] != '$' && !text[i + 1].isWhitespace()) {
                     val end = text.indexOf('$', i + 1)
                     if (end != -1) {
                         val formula = text.substring(i + 1, end)
-                        pushStyle(
-                            SpanStyle(
-                                fontStyle = FontStyle.Italic,
-                                fontFamily = FontFamily.Serif,
-                                color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8),
-                                background = if (isDark) Color(0xFF20242D) else Color(0xFFEFF6FF),
-                                fontWeight = FontWeight.Medium
+                        if (isLikelyInlineMath(formula)) {
+                            pushStyle(
+                                SpanStyle(
+                                    fontStyle = FontStyle.Italic,
+                                    fontFamily = FontFamily.Serif,
+                                    color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8),
+                                    background = if (isDark) Color(0xFF20242D) else Color(0xFFEFF6FF),
+                                    fontWeight = FontWeight.Medium
+                                )
                             )
-                        )
-                        append(formula)
-                        pop()
-                        i = end + 1
-                        continue
+                            append(prettyFormatEquation(formula))
+                            pop()
+                            i = end + 1
+                            continue
+                        }
                     }
                 }
 
@@ -572,7 +709,18 @@ object MarkdownUtils {
                     val end = text.indexOf("***", i + 3)
                     if (end != -1) {
                         pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-                        append(text.substring(i + 3, end))
+                        append(
+                            renderInlineMarkdown(
+                                text = text.substring(i + 3, end),
+                                isDark = isDark,
+                                primaryColor = primaryColor,
+                                onSurfaceColor = onSurfaceColor,
+                                codeBgColor = codeBgColor,
+                                onWikiLinkClick = onWikiLinkClick,
+                                onUrlClick = onUrlClick,
+                                depth = depth + 1
+                            )
+                        )
                         pop()
                         i = end + 3
                         continue
@@ -584,7 +732,18 @@ object MarkdownUtils {
                     val end = text.indexOf("**", i + 2)
                     if (end != -1) {
                         pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = onSurfaceColor))
-                        append(text.substring(i + 2, end))
+                        append(
+                            renderInlineMarkdown(
+                                text = text.substring(i + 2, end),
+                                isDark = isDark,
+                                primaryColor = primaryColor,
+                                onSurfaceColor = onSurfaceColor,
+                                codeBgColor = codeBgColor,
+                                onWikiLinkClick = onWikiLinkClick,
+                                onUrlClick = onUrlClick,
+                                depth = depth + 1
+                            )
+                        )
                         pop()
                         i = end + 2
                         continue
@@ -596,7 +755,18 @@ object MarkdownUtils {
                     val end = text.indexOf("~~", i + 2)
                     if (end != -1) {
                         pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
-                        append(text.substring(i + 2, end))
+                        append(
+                            renderInlineMarkdown(
+                                text = text.substring(i + 2, end),
+                                isDark = isDark,
+                                primaryColor = primaryColor,
+                                onSurfaceColor = onSurfaceColor,
+                                codeBgColor = codeBgColor,
+                                onWikiLinkClick = onWikiLinkClick,
+                                onUrlClick = onUrlClick,
+                                depth = depth + 1
+                            )
+                        )
                         pop()
                         i = end + 2
                         continue
@@ -608,7 +778,18 @@ object MarkdownUtils {
                     val end = text.indexOf('*', i + 1)
                     if (end != -1) {
                         pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                        append(text.substring(i + 1, end))
+                        append(
+                            renderInlineMarkdown(
+                                text = text.substring(i + 1, end),
+                                isDark = isDark,
+                                primaryColor = primaryColor,
+                                onSurfaceColor = onSurfaceColor,
+                                codeBgColor = codeBgColor,
+                                onWikiLinkClick = onWikiLinkClick,
+                                onUrlClick = onUrlClick,
+                                depth = depth + 1
+                            )
+                        )
                         pop()
                         i = end + 1
                         continue
@@ -664,11 +845,14 @@ object MarkdownUtils {
             append(rawText)
 
             var currentOffset = 0
+            var inFence = false
 
             val headingColor = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
             val calloutColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
             val tagColor = if (isDark) Color(0xFF34D399) else Color(0xFF059669)
             val dimSyntaxColor = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
+            val codeColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
+            val codeBg = if (isDark) Color(0xFF20242D) else Color(0xFFF1F5F9)
             val highlightBg = if (isDark) Color(0xFF713F12) else Color(0xFFFEF08A)
 
             while (currentOffset <= rawText.length) {
@@ -684,140 +868,165 @@ object MarkdownUtils {
                 val trimmed = line.trimStart()
                 val lineStart = currentOffset + (lineLen - trimmed.length)
 
-                // 1. Headings (# ... ######)
-                if (trimmed.startsWith("#")) {
-                    val hashCount = trimmed.takeWhile { it == '#' }.length
-                    if (hashCount in 1..6 && trimmed.length > hashCount && trimmed[hashCount] == ' ') {
-                        val fontSize = when (hashCount) {
-                            1 -> 18.sp
-                            2 -> 16.sp
-                            else -> 15.sp
-                        }
+                // Fenced code blocks: style monospace & skip Markdown syntax highlighting inside
+                if (trimmed.startsWith("```")) {
+                    addStyle(
+                        SpanStyle(fontFamily = FontFamily.Monospace, color = dimSyntaxColor),
+                        lineStart,
+                        lineEnd
+                    )
+                    inFence = !inFence
+                } else if (inFence) {
+                    if (lineEnd > currentOffset) {
                         addStyle(
                             SpanStyle(
-                                color = headingColor,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = fontSize
+                                fontFamily = FontFamily.Monospace,
+                                color = codeColor,
+                                background = codeBg
                             ),
+                            currentOffset,
+                            lineEnd
+                        )
+                    }
+                } else {
+                    // 1. Headings (# ... ######)
+                    if (trimmed.startsWith("#")) {
+                        val hashCount = trimmed.takeWhile { it == '#' }.length
+                        if (hashCount in 1..6 && trimmed.length > hashCount && trimmed[hashCount] == ' ') {
+                            val fontSize = when (hashCount) {
+                                1 -> 18.sp
+                                2 -> 16.sp
+                                else -> 15.sp
+                            }
+                            addStyle(
+                                SpanStyle(
+                                    color = headingColor,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = fontSize
+                                ),
+                                lineStart,
+                                lineEnd
+                            )
+                            addStyle(
+                                SpanStyle(color = dimSyntaxColor, fontWeight = FontWeight.Normal),
+                                lineStart,
+                                lineStart + hashCount + 1
+                            )
+                        }
+                    } else if (trimmed.startsWith("> [!")) {
+                        addStyle(
+                            SpanStyle(color = calloutColor, fontWeight = FontWeight.Bold),
                             lineStart,
                             lineEnd
                         )
-                        // Dim the leading hash symbols
+                    } else if (trimmed.startsWith("> ")) {
                         addStyle(
-                            SpanStyle(color = dimSyntaxColor, fontWeight = FontWeight.Normal),
+                            SpanStyle(fontStyle = FontStyle.Italic, color = dimSyntaxColor),
                             lineStart,
-                            lineStart + hashCount + 1
+                            lineEnd
+                        )
+                    } else if (
+                        trimmed == "- [ ]" || trimmed == "- [x]" || trimmed == "- [X]" ||
+                        trimmed.startsWith("- [ ] ") || trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")
+                    ) {
+                        val isChecked = !trimmed.startsWith("- [ ]")
+                        val checkColor = if (isChecked) (if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)) else primaryColor
+                        val prefixLen = if (trimmed.length >= 6) 6 else trimmed.length
+                        addStyle(
+                            SpanStyle(color = checkColor, fontWeight = FontWeight.Bold),
+                            lineStart,
+                            lineStart + prefixLen
+                        )
+                        if (isChecked && lineEnd > lineStart + prefixLen) {
+                            addStyle(
+                                SpanStyle(textDecoration = TextDecoration.LineThrough, color = dimSyntaxColor),
+                                lineStart + prefixLen,
+                                lineEnd
+                            )
+                        }
+                    } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")) {
+                        addStyle(
+                            SpanStyle(color = primaryColor, fontWeight = FontWeight.Bold),
+                            lineStart,
+                            lineStart + 2
                         )
                     }
-                }
 
-                // 2. Obsidian Callouts (> [!NOTE])
-                else if (trimmed.startsWith("> [!")) {
-                    addStyle(
-                        SpanStyle(
-                            color = calloutColor,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        lineStart,
-                        lineEnd
-                    )
-                }
-
-                // 3. Quotes (> )
-                else if (trimmed.startsWith("> ")) {
-                    addStyle(
-                        SpanStyle(fontStyle = FontStyle.Italic, color = dimSyntaxColor),
-                        lineStart,
-                        lineEnd
-                    )
-                }
-
-                // 4. Checklist (- [ ] or - [x])
-                else if (trimmed.startsWith("- [ ] ") || trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")) {
-                    val isChecked = !trimmed.startsWith("- [ ] ")
-                    val checkColor = if (isChecked) (if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)) else primaryColor
-                    addStyle(
-                        SpanStyle(color = checkColor, fontWeight = FontWeight.Bold),
-                        lineStart,
-                        lineStart + 6
-                    )
-                    if (isChecked) {
+                    // Line-scoped inline syntax highlighters (skipping fenced code lines automatically)
+                    REGEX_SYNTAX_HIGHLIGHT.findAll(line).forEach { match ->
+                        addStyle(
+                            SpanStyle(background = highlightBg, fontWeight = FontWeight.SemiBold),
+                            currentOffset + match.range.first,
+                            currentOffset + match.range.last + 1
+                        )
+                    }
+                    REGEX_SYNTAX_BOLD.findAll(line).forEach { match ->
+                        addStyle(
+                            SpanStyle(fontWeight = FontWeight.Bold),
+                            currentOffset + match.range.first,
+                            currentOffset + match.range.last + 1
+                        )
+                    }
+                    REGEX_SYNTAX_ITALIC.findAll(line).forEach { match ->
+                        addStyle(
+                            SpanStyle(fontStyle = FontStyle.Italic),
+                            currentOffset + match.range.first,
+                            currentOffset + match.range.last + 1
+                        )
+                    }
+                    REGEX_SYNTAX_STRIKE.findAll(line).forEach { match ->
                         addStyle(
                             SpanStyle(textDecoration = TextDecoration.LineThrough, color = dimSyntaxColor),
-                            lineStart + 6,
-                            lineEnd
+                            currentOffset + match.range.first,
+                            currentOffset + match.range.last + 1
                         )
                     }
-                }
-
-                // 5. Bullets & Numbers
-                else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-                    addStyle(
-                        SpanStyle(color = primaryColor, fontWeight = FontWeight.Bold),
-                        lineStart,
-                        lineStart + 2
-                    )
+                    REGEX_SYNTAX_CODE.findAll(line).forEach { match ->
+                        addStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Monospace,
+                                color = codeColor,
+                                background = codeBg
+                            ),
+                            currentOffset + match.range.first,
+                            currentOffset + match.range.last + 1
+                        )
+                    }
+                    REGEX_SYNTAX_WIKILINK.findAll(line).forEach { match ->
+                        addStyle(
+                            SpanStyle(
+                                color = primaryColor,
+                                fontWeight = FontWeight.Bold,
+                                textDecoration = TextDecoration.Underline
+                            ),
+                            currentOffset + match.range.first,
+                            currentOffset + match.range.last + 1
+                        )
+                    }
+                    REGEX_SYNTAX_MATH.findAll(line).forEach { match ->
+                        if (isLikelyInlineMath(match.groupValues[1])) {
+                            addStyle(
+                                SpanStyle(
+                                    fontStyle = FontStyle.Italic,
+                                    fontFamily = FontFamily.Serif,
+                                    color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+                                ),
+                                currentOffset + match.range.first,
+                                currentOffset + match.range.last + 1
+                            )
+                        }
+                    }
+                    REGEX_SYNTAX_TAG.findAll(line).forEach { match ->
+                        addStyle(
+                            SpanStyle(color = tagColor, fontWeight = FontWeight.SemiBold),
+                            currentOffset + match.range.first,
+                            currentOffset + match.range.last + 1
+                        )
+                    }
                 }
 
                 if (nextNewline == -1) break
                 currentOffset = nextNewline + 1
-            }
-
-            // Inline syntax highlighters (using pre-compiled Regex instances):
-            REGEX_SYNTAX_HIGHLIGHT.findAll(rawText).forEach { match ->
-                addStyle(SpanStyle(background = highlightBg, fontWeight = FontWeight.SemiBold), match.range.first, match.range.last + 1)
-            }
-
-            REGEX_SYNTAX_BOLD.findAll(rawText).forEach { match ->
-                addStyle(SpanStyle(fontWeight = FontWeight.Bold), match.range.first, match.range.last + 1)
-            }
-
-            REGEX_SYNTAX_ITALIC.findAll(rawText).forEach { match ->
-                addStyle(SpanStyle(fontStyle = FontStyle.Italic), match.range.first, match.range.last + 1)
-            }
-
-            REGEX_SYNTAX_CODE.findAll(rawText).forEach { match ->
-                addStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        color = if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1),
-                        background = if (isDark) Color(0xFF20242D) else Color(0xFFF1F5F9)
-                    ),
-                    match.range.first,
-                    match.range.last + 1
-                )
-            }
-
-            REGEX_SYNTAX_WIKILINK.findAll(rawText).forEach { match ->
-                addStyle(
-                    SpanStyle(
-                        color = primaryColor,
-                        fontWeight = FontWeight.Bold,
-                        textDecoration = TextDecoration.Underline
-                    ),
-                    match.range.first,
-                    match.range.last + 1
-                )
-            }
-
-            REGEX_SYNTAX_MATH.findAll(rawText).forEach { match ->
-                addStyle(
-                    SpanStyle(
-                        fontStyle = FontStyle.Italic,
-                        fontFamily = FontFamily.Serif,
-                        color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
-                    ),
-                    match.range.first,
-                    match.range.last + 1
-                )
-            }
-
-            REGEX_SYNTAX_TAG.findAll(rawText).forEach { match ->
-                addStyle(
-                    SpanStyle(color = tagColor, fontWeight = FontWeight.SemiBold),
-                    match.range.first,
-                    match.range.last + 1
-                )
             }
         }
     }

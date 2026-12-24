@@ -57,8 +57,12 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +86,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,6 +100,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -117,12 +123,14 @@ import com.lectures.ui.Chrome
 import com.lectures.ui.LocalAppTheme
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
+import com.lectures.ui.components.AdaptiveSheetOrDialog
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.rememberLecturesWindow
 import com.lectures.ui.rememberPrefersReducedMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -201,6 +209,7 @@ fun NoteEditorScreen(
     availableCourses: List<CourseOption>,
     timetableClasses: List<TimetableEntry>,
     onAttachmentError: ((String) -> Unit)? = null,
+    onWikiLinkExists: ((String) -> Boolean)? = null,
     onWikiLinkClick: ((String) -> Unit)? = null,
     onSave: (
         naturalKey: String?,
@@ -216,6 +225,7 @@ fun NoteEditorScreen(
     onCancel: () -> Unit,
     onDirtyChanged: (Boolean) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val noteKey = initialNote?.naturalKey ?: "__new__"
     val initialCourse = initialNote?.naturalKey?.split("|")?.firstOrNull()
         ?: availableCourses.firstOrNull()?.code
@@ -228,10 +238,16 @@ fun NoteEditorScreen(
     val initialAttachment = initialNote?.attachmentName ?: ""
     val initialAttachmentPath = initialNote?.attachmentPath
 
-    val matchedInitialClass = remember(noteKey, timetableClasses) {
-        if (initialNote == null) null
-        else timetableClasses.firstOrNull { it.naturalKey == initialNote.naturalKey }
-            ?: initialNote.attachedClass?.takeIf { it.isNotBlank() }?.let { attached ->
+    val restoredDraft = remember(noteKey) {
+        val draft = NoteDraftStore.load(context, noteKey)
+        if (draft != null && draft.savedAt > (initialNote?.updatedAt ?: 0L)) draft else null
+    }
+    val startClassText = restoredDraft?.attachedClass ?: initialClassText
+
+    val matchedInitialClass = remember(noteKey, timetableClasses, startClassText) {
+        if (initialNote == null && startClassText.isBlank()) null
+        else initialNote?.let { note -> timetableClasses.firstOrNull { it.naturalKey == note.naturalKey } }
+            ?: startClassText.takeIf { it.isNotBlank() }?.let { attached ->
                 val codePart = attached.substringBefore(":").trim()
                 val timePart = attached.substringAfter("·", "").trim()
                 timetableClasses.firstOrNull { entry ->
@@ -242,36 +258,89 @@ fun NoteEditorScreen(
     }
     val initialLocation = matchedInitialClass?.room?.trim()
         ?.takeIf { it.isNotBlank() && it.uppercase(Locale.ROOT) !in listOf("TBA", "TBD", "NONE", "N/A") }
-        ?.let { "📍 $it" } ?: ""
+        ?: ""
     val initialLecturer = matchedInitialClass?.lecturer?.trim().orEmpty()
 
-    var selectedCourse by rememberSaveable(noteKey) { mutableStateOf(initialCourse) }
-    var title by rememberSaveable(noteKey) { mutableStateOf(initialTitleVal) }
-    var contentValue by rememberSaveable(noteKey, stateSaver = TextFieldValue.Saver) {
+    var selectedCourse by remember(noteKey) {
+        mutableStateOf(restoredDraft?.courseCode?.takeIf { it.isNotBlank() } ?: initialCourse)
+    }
+    var title by remember(noteKey) { mutableStateOf(restoredDraft?.title ?: initialTitleVal) }
+    var contentValue by remember(noteKey) {
+        val startText = restoredDraft?.content ?: initialContentVal
         mutableStateOf(
             TextFieldValue(
-                text = initialContentVal,
-                selection = TextRange(initialContentVal.length)
+                text = startText,
+                selection = TextRange(startText.length)
             )
         )
     }
-    var selectedAlarmMinutes by rememberSaveable(noteKey) { mutableStateOf<Int?>(initialAlarm) }
-    var tag by rememberSaveable(noteKey) { mutableStateOf(initialTag) }
-    var attachedClassText by rememberSaveable(noteKey) { mutableStateOf(initialClassText) }
-    var attachedLocation by rememberSaveable(noteKey) { mutableStateOf(initialLocation) }
-    var lecturer by rememberSaveable(noteKey) { mutableStateOf(initialLecturer) }
-    var attachmentName by rememberSaveable(noteKey) { mutableStateOf(initialAttachment) }
-    var attachmentPath by rememberSaveable(noteKey) { mutableStateOf(initialAttachmentPath) }
+    var selectedAlarmMinutes by remember(noteKey) {
+        mutableStateOf(if (restoredDraft != null) restoredDraft.alarmMinutes else initialAlarm)
+    }
+    var tag by remember(noteKey) { mutableStateOf(restoredDraft?.tag ?: initialTag) }
+    var attachedClassText by remember(noteKey) { mutableStateOf(startClassText) }
+    var attachedLocation by remember(noteKey) { mutableStateOf(initialLocation) }
+    var lecturer by remember(noteKey) { mutableStateOf(initialLecturer) }
+    var attachmentName by remember(noteKey) { mutableStateOf(restoredDraft?.attachmentName ?: initialAttachment) }
+    var attachmentPath by remember(noteKey) {
+        mutableStateOf(if (restoredDraft != null) restoredDraft.attachmentPath else initialAttachmentPath)
+    }
+    val hasLocalAttachmentFile = remember(attachmentPath, context) {
+        !attachmentPath.isNullOrBlank() && AttachmentStore.resolveFile(context, attachmentPath) != null
+    }
+
+    val undoStack = remember(noteKey) { mutableStateListOf<TextFieldValue>() }
+    val redoStack = remember(noteKey) { mutableStateListOf<TextFieldValue>() }
+    val lastUndoPushTimeMs = remember(noteKey) { longArrayOf(0L) }
+
+    val commitContentEdit: (TextFieldValue, Boolean) -> Unit = { newValue, forceSnapshot ->
+        if (newValue.text != contentValue.text) {
+            val now = System.currentTimeMillis()
+            val deltaLen = kotlin.math.abs(newValue.text.length - contentValue.text.length)
+            val wordBreak = newValue.text.endsWith(" ") && !contentValue.text.endsWith(" ")
+            val shouldPush = forceSnapshot || undoStack.isEmpty() || (now - lastUndoPushTimeMs[0]) > 900L || deltaLen > 12 || wordBreak
+            if (shouldPush) {
+                undoStack.add(contentValue)
+                if (undoStack.size > 50) undoStack.removeAt(0)
+                lastUndoPushTimeMs[0] = now
+            }
+            redoStack.clear()
+        }
+        contentValue = newValue
+    }
+
+    val performUndo: () -> Unit = {
+        if (undoStack.isNotEmpty()) {
+            redoStack.add(contentValue)
+            contentValue = undoStack.removeAt(undoStack.lastIndex)
+            lastUndoPushTimeMs[0] = 0L
+        }
+    }
+
+    val performRedo: () -> Unit = {
+        if (redoStack.isNotEmpty()) {
+            undoStack.add(contentValue)
+            contentValue = redoStack.removeAt(redoStack.lastIndex)
+            lastUndoPushTimeMs[0] = 0L
+        }
+    }
+
     val windowInfo = rememberLecturesWindow()
     val useDesktopSplitWorkspace = windowInfo.isDualPane
     var currentTab by rememberSaveable(noteKey, initialTab) {
         mutableStateOf(if (useDesktopSplitWorkspace) NoteEditorTab.SPLIT else initialTab)
     }
+    LaunchedEffect(useDesktopSplitWorkspace) {
+        if (useDesktopSplitWorkspace && currentTab == NoteEditorTab.WRITE) {
+            currentTab = NoteEditorTab.SPLIT
+        } else if (!useDesktopSplitWorkspace && currentTab == NoteEditorTab.SPLIT) {
+            currentTab = NoteEditorTab.WRITE
+        }
+    }
     var desktopDrawer by rememberSaveable(noteKey) { mutableStateOf(DesktopInspectorDrawer.DETAILS) }
     var showDesktopInspector by rememberSaveable(noteKey) { mutableStateOf(windowInfo.isWideWorkspace) }
     val editorFocusRequester = remember { FocusRequester() }
 
-    val context = LocalContext.current
     val isDark = LocalAppTheme.current.isDark
     val reducedMotion = rememberPrefersReducedMotion()
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -292,7 +361,11 @@ fun NoteEditorScreen(
         }
     }
 
+    val draftSettled = remember(noteKey) { booleanArrayOf(false) }
+
     val discardAndCancel: () -> Unit = {
+        draftSettled[0] = true
+        NoteDraftStore.clear(context, noteKey)
         cleanupOrphanedAttachments(initialAttachmentPath)
         onCancel()
     }
@@ -367,12 +440,75 @@ fun NoteEditorScreen(
         attachmentName != initialAttachment ||
         attachmentPath != initialAttachmentPath
 
+    val latestIsModified by rememberUpdatedState(isModified)
+    val latestCourse by rememberUpdatedState(selectedCourse)
+    val latestTitle by rememberUpdatedState(title)
+    val latestContent by rememberUpdatedState(contentValue.text)
+    val latestTag by rememberUpdatedState(tag)
+    val latestAttachedClass by rememberUpdatedState(attachedClassText)
+    val latestAlarmMinutes by rememberUpdatedState(selectedAlarmMinutes)
+    val latestAttachmentName by rememberUpdatedState(attachmentName)
+    val latestAttachmentPath by rememberUpdatedState(attachmentPath)
+
     LaunchedEffect(isModified) {
         onDirtyChanged(isModified)
     }
-    DisposableEffect(Unit) {
+    LaunchedEffect(
+        noteKey,
+        isModified,
+        selectedCourse,
+        title,
+        contentValue.text,
+        selectedAlarmMinutes,
+        tag,
+        attachedClassText,
+        attachmentName,
+        attachmentPath
+    ) {
+        if (isModified) {
+            delay(600L)
+            if (!draftSettled[0]) {
+                val draftSnapshot = NoteDraft(
+                    courseCode = selectedCourse,
+                    title = title,
+                    content = contentValue.text,
+                    tag = tag,
+                    attachedClass = attachedClassText,
+                    alarmMinutes = selectedAlarmMinutes,
+                    attachmentName = attachmentName,
+                    attachmentPath = attachmentPath,
+                    savedAt = System.currentTimeMillis()
+                )
+                withContext(Dispatchers.IO) {
+                    NoteDraftStore.save(context, noteKey, draftSnapshot)
+                }
+            }
+        } else {
+            withContext(Dispatchers.IO) {
+                NoteDraftStore.clear(context, noteKey)
+            }
+        }
+    }
+    DisposableEffect(noteKey) {
         onDispose {
             onDirtyChanged(false)
+            if (!draftSettled[0] && latestIsModified) {
+                NoteDraftStore.save(
+                    context,
+                    noteKey,
+                    NoteDraft(
+                        courseCode = latestCourse,
+                        title = latestTitle,
+                        content = latestContent,
+                        tag = latestTag,
+                        attachedClass = latestAttachedClass,
+                        alarmMinutes = latestAlarmMinutes,
+                        attachmentName = latestAttachmentName,
+                        attachmentPath = latestAttachmentPath,
+                        savedAt = System.currentTimeMillis()
+                    )
+                )
+            }
         }
     }
 
@@ -398,12 +534,12 @@ fun NoteEditorScreen(
             val selectedText = text.substring(selection.start, selection.end)
             val newText = text.substring(0, selection.start) + prefix + selectedText + suffix + text.substring(selection.end)
             val newCursor = selection.end + prefix.length + suffix.length
-            contentValue = TextFieldValue(text = newText, selection = TextRange(newCursor))
+            commitContentEdit(TextFieldValue(text = newText, selection = TextRange(newCursor)), true)
         } else {
             val newText = text.substring(0, selection.start) + prefix + defaultPlaceholder + suffix + text.substring(selection.start)
             val newStart = selection.start + prefix.length
             val newEnd = newStart + defaultPlaceholder.length
-            contentValue = TextFieldValue(text = newText, selection = TextRange(newStart, newEnd))
+            commitContentEdit(TextFieldValue(text = newText, selection = TextRange(newStart, newEnd)), true)
         }
     }
 
@@ -413,7 +549,7 @@ fun NoteEditorScreen(
         val needsLeadingNewline = insertPos > 0 && text[insertPos - 1] != '\n'
         val insertion = if (needsLeadingNewline) "\n$linePrefix" else linePrefix
         val newText = text.substring(0, insertPos) + insertion + text.substring(insertPos)
-        contentValue = TextFieldValue(text = newText, selection = TextRange(insertPos + insertion.length))
+        commitContentEdit(TextFieldValue(text = newText, selection = TextRange(insertPos + insertion.length)), true)
     }
 
     val insertSnippet: (String) -> Unit = { snippet ->
@@ -422,16 +558,16 @@ fun NoteEditorScreen(
         val needsLeadingNewline = insertPos > 0 && text[insertPos - 1] != '\n' && !snippet.startsWith("\n")
         val insertion = if (needsLeadingNewline) "\n$snippet" else snippet
         val newText = text.substring(0, insertPos) + insertion + text.substring(insertPos)
-        contentValue = TextFieldValue(text = newText, selection = TextRange(insertPos + insertion.length))
+        commitContentEdit(TextFieldValue(text = newText, selection = TextRange(insertPos + insertion.length)), true)
     }
 
     val insertDateStamp: () -> Unit = {
         val formatter = SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault())
-        insertSnippet("📅 **${formatter.format(Date())}**\n")
+        insertSnippet("**${formatter.format(Date())}**\n")
     }
 
     val toggleChecklistInPreview: (Int) -> Unit = { lineIndex ->
-        contentValue = contentValue.copy(text = MarkdownUtils.toggleChecklistAt(contentValue.text, lineIndex))
+        commitContentEdit(contentValue.copy(text = MarkdownUtils.toggleChecklistAt(contentValue.text, lineIndex)), true)
     }
 
     val wordsCount = remember(contentValue.text) {
@@ -494,21 +630,39 @@ fun NoteEditorScreen(
     }
 
     val applyTemplate: (NoteTemplate) -> Unit = { tpl ->
+        val todayFormatted = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date())
         if (title.isBlank() || title == "New Note") {
-            title = tpl.defaultTitle.replace("[Course Code]", selectedCourse)
+            title = tpl.defaultTitle
+                .replace("[Course Code]", selectedCourse)
+                .replace("[Topic / Unit]", selectedCourse)
+                .replace("[Experiment / Task]", selectedCourse)
+                .replace("[Assignment Title]", selectedCourse)
+                .replace("[Subject]", selectedCourse)
         }
         tag = tpl.tag
-        val topicVal = title.takeIf { it.isNotBlank() && !it.startsWith("Lecture:") } ?: selectedCourse
+        val topicVal = title.takeIf {
+            it.isNotBlank() &&
+                !it.startsWith("Lecture:") &&
+                !it.startsWith("Lab Practical:") &&
+                !it.startsWith("Coursework:") &&
+                !it.startsWith("Quick Notes:")
+        } ?: selectedCourse
         val lecturerVal = lecturer.ifBlank { "Lecturer" }
         val roomVal = attachedLocation.removePrefix("📍").trim().ifBlank { "Lecture Hall" }
         val filledContent = tpl.content
             .replace("[Course Code]", selectedCourse)
             .replace("[Topic / Unit Title]", topicVal)
             .replace("[Topic / Unit]", topicVal)
+            .replace("[Experiment Name]", topicVal)
+            .replace("[Experiment / Task]", topicVal)
+            .replace("[Station #]", "Group A / Station 1")
+            .replace("[Assignment Title]", topicVal)
+            .replace("[Due Date & Time]", "TBD")
+            .replace("[Subject]", topicVal)
             .replace("[Lecturer Name]", lecturerVal)
             .replace("[Lecture Room]", roomVal)
-            .replace("[Date]", SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date()))
-        contentValue = TextFieldValue(text = filledContent, selection = TextRange(filledContent.length))
+            .replace("[Date]", todayFormatted)
+        commitContentEdit(TextFieldValue(text = filledContent, selection = TextRange(filledContent.length)), true)
     }
 
     if (showTemplatesSheet) {
@@ -544,6 +698,8 @@ fun NoteEditorScreen(
             focusManager.clearFocus()
             keyboardController?.hide()
             val finalAttachmentPath = attachmentPath
+            draftSettled[0] = true
+            NoteDraftStore.clear(context, noteKey)
             onSave(
                 initialNote?.naturalKey,
                 selectedCourse,
@@ -560,9 +716,13 @@ fun NoteEditorScreen(
     }
 
     val handleWikiLinkRequest: (String) -> Unit = { linkTitle ->
-        if (isModified) {
+        if (onWikiLinkExists != null && !onWikiLinkExists(linkTitle)) {
+            Toast.makeText(context, "Linked note \"$linkTitle\" not found", Toast.LENGTH_SHORT).show()
+        } else if (isModified) {
             pendingWikiLink = linkTitle
         } else {
+            draftSettled[0] = true
+            NoteDraftStore.clear(context, noteKey)
             cleanupOrphanedAttachments(initialAttachmentPath)
             onWikiLinkClick?.invoke(linkTitle)
         }
@@ -574,11 +734,17 @@ fun NoteEditorScreen(
             targetTitle = targetLink,
             onSaveAndOpen = {
                 pendingWikiLink = null
-                saveNoteAction()
-                onWikiLinkClick?.invoke(targetLink)
+                if (onWikiLinkExists != null && !onWikiLinkExists(targetLink)) {
+                    Toast.makeText(context, "Linked note \"$targetLink\" not found", Toast.LENGTH_SHORT).show()
+                } else {
+                    saveNoteAction()
+                    onWikiLinkClick?.invoke(targetLink)
+                }
             },
             onDiscardAndOpen = {
                 pendingWikiLink = null
+                draftSettled[0] = true
+                NoteDraftStore.clear(context, noteKey)
                 cleanupOrphanedAttachments(initialAttachmentPath)
                 onWikiLinkClick?.invoke(targetLink)
             },
@@ -598,6 +764,14 @@ fun NoteEditorScreen(
                 when {
                     cmd && event.key == Key.S -> {
                         saveNoteAction()
+                        true
+                    }
+                    cmd && canEditText && event.key == Key.Z -> {
+                        if (event.isShiftPressed) performRedo() else performUndo()
+                        true
+                    }
+                    cmd && canEditText && event.key == Key.Y -> {
+                        performRedo()
                         true
                     }
                     cmd && canEditText && event.key == Key.B -> {
@@ -928,12 +1102,48 @@ fun NoteEditorScreen(
                                     .desktopHandCursor()
                                     .testTag("note_save_button")
                             ) {
-                                Text("Save ✓", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Save", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
                             }
                         }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 1.dp)
+                }
+            }
+        },
+        bottomBar = {
+            if (!useDesktopSplitWorkspace && effectiveTab == NoteEditorTab.WRITE) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .navigationBarsPadding()
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        MarkdownFormattingToolbar(
+                            isDark = isDark,
+                            applyMarkdown = applyMarkdown,
+                            insertLinePrefix = insertLinePrefix,
+                            insertSnippet = insertSnippet,
+                            insertDateStamp = insertDateStamp,
+                            canUndo = undoStack.isNotEmpty(),
+                            canRedo = redoStack.isNotEmpty(),
+                            onUndo = performUndo,
+                            onRedo = performRedo
+                        )
+                    }
                 }
             }
         }
@@ -1011,6 +1221,8 @@ fun NoteEditorScreen(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
+                        val dockedInspectorVisible = showDesktopInspector && windowInfo.isWideWorkspace
+
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1018,73 +1230,71 @@ fun NoteEditorScreen(
                         ) {
                             AssistChip(
                                 onClick = { showCoursePickerModal = true },
-                                label = { Text(if (selectedCourse.isNotBlank()) "📚 $selectedCourse" else "📚 Select Course", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                                leadingIcon = { Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                label = { Text(selectedCourse.ifBlank { "Select Course" }, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
                                 trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.desktopHandCursor()
                             )
                             AssistChip(
                                 onClick = { showTagPicker = true },
-                                label = { Text("🏷️ $tag", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                label = { Text(tag, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
                                 trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp)) },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.desktopHandCursor()
                             )
-                            AssistChip(
-                                onClick = {
-                                    if (showDesktopInspector && desktopDrawer == DesktopInspectorDrawer.TEMPLATES) {
-                                        desktopDrawer = DesktopInspectorDrawer.DETAILS
-                                    } else {
+                            if (!dockedInspectorVisible) {
+                                AssistChip(
+                                    onClick = {
                                         showDesktopInspector = true
                                         desktopDrawer = DesktopInspectorDrawer.TEMPLATES
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp)) },
-                                label = { Text("Templates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.desktopHandCursor()
-                            )
-                            AssistChip(
-                                onClick = {
-                                    if (showDesktopInspector && desktopDrawer == DesktopInspectorDrawer.GUIDE) {
-                                        desktopDrawer = DesktopInspectorDrawer.DETAILS
-                                    } else {
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp)) },
+                                    label = { Text("Templates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.desktopHandCursor()
+                                )
+                                AssistChip(
+                                    onClick = {
                                         showDesktopInspector = true
                                         desktopDrawer = DesktopInspectorDrawer.GUIDE
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                label = { Text("Guide", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.desktopHandCursor()
-                            )
-                            AssistChip(
-                                onClick = { showClassPicker = true },
-                                label = {
-                                    Text(
-                                        if (attachedClassText.isNotBlank()) "📍 ${attachedClassText.substringBefore(" · ").take(18)}" else "📍 Attach Class",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.desktopHandCursor()
-                            )
-                            AssistChip(
-                                onClick = {
-                                    if (canScheduleClassAlert) {
-                                        showCustomReminderDialog = true
-                                    } else {
-                                        showClassPicker = true
-                                    }
-                                },
-                                label = {
-                                    val alertText = if (selectedAlarmMinutes != null) "⏰ ${selectedAlarmMinutes}m alert" else "⏰ Add Alert"
-                                    Text(alertText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.desktopHandCursor()
-                            )
+                                    },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    label = { Text("Guide", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.desktopHandCursor()
+                                )
+                                AssistChip(
+                                    onClick = { showClassPicker = true },
+                                    leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    label = {
+                                        Text(
+                                            if (attachedClassText.isNotBlank()) attachedClassText.substringBefore(" · ").take(18) else "Attach Class",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.desktopHandCursor()
+                                )
+                                AssistChip(
+                                    onClick = {
+                                        if (canScheduleClassAlert) {
+                                            showCustomReminderDialog = true
+                                        } else {
+                                            showClassPicker = true
+                                        }
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.Alarm, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    label = {
+                                        val alertText = if (selectedAlarmMinutes != null) "${selectedAlarmMinutes}m alert" else "Add Alert"
+                                        Text(alertText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.desktopHandCursor()
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
@@ -1104,7 +1314,11 @@ fun NoteEditorScreen(
                                         applyMarkdown = applyMarkdown,
                                         insertLinePrefix = insertLinePrefix,
                                         insertSnippet = insertSnippet,
-                                        insertDateStamp = insertDateStamp
+                                        insertDateStamp = insertDateStamp,
+                                        canUndo = undoStack.isNotEmpty(),
+                                        canRedo = redoStack.isNotEmpty(),
+                                        onUndo = performUndo,
+                                        onRedo = performRedo
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                 }
@@ -1136,7 +1350,7 @@ fun NoteEditorScreen(
                                         ) {
                                             BasicTextField(
                                                 value = contentValue,
-                                                onValueChange = { contentValue = continueMarkdownListOnNewline(contentValue.text, it) },
+                                                onValueChange = { commitContentEdit(continueMarkdownListOnNewline(contentValue.text, it), false) },
                                                 visualTransformation = liveTransformation,
                                                 textStyle = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface),
                                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1233,128 +1447,150 @@ fun NoteEditorScreen(
                         }
                     }
 
-                    // RIGHT DOCKED INSPECTOR PANE (Collapsible; Details / Inline Templates / Inline Formatting Guide)
-                    AnimatedVisibility(
-                        visible = showDesktopInspector,
-                        enter = if (reducedMotion) fadeIn() else expandHorizontally() + fadeIn(),
-                        exit = if (reducedMotion) fadeOut() else shrinkHorizontally() + fadeOut()
-                    ) {
-                        val inspectorWidth = if (windowInfo.isExtraLargeWidth) 340.dp else 300.dp
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .width(inspectorWidth)
-                                .fillMaxHeight()
-                                .testTag("note_editor_inspector")
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    listOf(
-                                        DesktopInspectorDrawer.DETAILS to "Details",
-                                        DesktopInspectorDrawer.TEMPLATES to "Templates",
-                                        DesktopInspectorDrawer.GUIDE to "Guide"
-                                    ).forEach { (drawerMode, label) ->
-                                        val active = desktopDrawer == drawerMode
-                                        FilterChip(
-                                            selected = active,
-                                            onClick = { desktopDrawer = drawerMode },
-                                            label = {
-                                                Text(
-                                                    label,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                    val inspectorBody: @Composable () -> Unit = {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf(
+                                    DesktopInspectorDrawer.DETAILS to "Details",
+                                    DesktopInspectorDrawer.TEMPLATES to "Templates",
+                                    DesktopInspectorDrawer.GUIDE to "Guide"
+                                ).forEach { (drawerMode, label) ->
+                                    val active = desktopDrawer == drawerMode
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = { desktopDrawer = drawerMode },
+                                        label = {
+                                            Text(
+                                                label,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f).desktopHandCursor()
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                            AnimatedContent(
+                                targetState = desktopDrawer,
+                                transitionSpec = { MotionSpec.fadeTransform(reducedMotion = reducedMotion) },
+                                modifier = Modifier.weight(1f),
+                                label = "note_inspector_drawer_switch"
+                            ) { activeDrawer ->
+                                when (activeDrawer) {
+                                    DesktopInspectorDrawer.DETAILS -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            if (attachedClassText.isNotBlank()) {
+                                                AttachedTimetableClassCard(
+                                                    attachedClassText = attachedClassText,
+                                                    attachedLocation = attachedLocation,
+                                                    lecturer = lecturer,
+                                                    onClick = { showClassPicker = true }
                                                 )
+                                            }
+                                            PreClassAlertReminderCard(
+                                                canScheduleClassAlert = canScheduleClassAlert,
+                                                selectedAlarmMinutes = selectedAlarmMinutes,
+                                                onOpenClassPicker = { showClassPicker = true },
+                                                onSelectAlarmMinutes = { selectedAlarmMinutes = it },
+                                                onOpenCustomDialog = { showCustomReminderDialog = true }
+                                            )
+                                            NoteAttachmentsSection(
+                                                isCopyingAttachment = isCopyingAttachment,
+                                                attachmentName = attachmentName,
+                                                attachmentPath = attachmentPath,
+                                                hasLocalFile = hasLocalAttachmentFile,
+                                                onPickDocument = {
+                                                    documentPickerLauncher.launch(
+                                                        arrayOf(
+                                                            "application/pdf",
+                                                            "application/msword",
+                                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                                            "application/vnd.ms-powerpoint",
+                                                            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                                            "text/*"
+                                                        )
+                                                    )
+                                                },
+                                                onPickPhoto = {
+                                                    photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                },
+                                                onOpenAttachment = openAttachmentAction,
+                                                onRemoveAttachment = {
+                                                    attachmentName = ""
+                                                    attachmentPath = null
+                                                }
+                                            )
+                                        }
+                                    }
+                                    DesktopInspectorDrawer.TEMPLATES -> {
+                                        NoteTemplatesContent(
+                                            onDismiss = { desktopDrawer = DesktopInspectorDrawer.DETAILS },
+                                            onSelectTemplate = { tpl ->
+                                                if (contentValue.text.isBlank()) applyTemplate(tpl) else pendingTemplate = tpl
                                             },
-                                            modifier = Modifier.weight(1f).desktopHandCursor()
+                                            modifier = Modifier.fillMaxSize().padding(14.dp)
+                                        )
+                                    }
+                                    DesktopInspectorDrawer.GUIDE -> {
+                                        MarkdownHelpContent(
+                                            onDismiss = { desktopDrawer = DesktopInspectorDrawer.DETAILS },
+                                            onInsertSnippet = insertSnippet,
+                                            modifier = Modifier.fillMaxSize().padding(14.dp)
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            }
+                        }
+                    }
 
-                                AnimatedContent(
-                                    targetState = desktopDrawer,
-                                    transitionSpec = { MotionSpec.fadeTransform(reducedMotion = reducedMotion) },
-                                    modifier = Modifier.weight(1f),
-                                    label = "note_inspector_drawer_switch"
-                                ) { activeDrawer ->
-                                    when (activeDrawer) {
-                                        DesktopInspectorDrawer.DETAILS -> {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .verticalScroll(rememberScrollState())
-                                                    .padding(14.dp),
-                                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                                            ) {
-                                                if (attachedClassText.isNotBlank()) {
-                                                    AttachedTimetableClassCard(
-                                                        attachedClassText = attachedClassText,
-                                                        attachedLocation = attachedLocation,
-                                                        lecturer = lecturer,
-                                                        onClick = { showClassPicker = true }
-                                                    )
-                                                }
-                                                PreClassAlertReminderCard(
-                                                    canScheduleClassAlert = canScheduleClassAlert,
-                                                    selectedAlarmMinutes = selectedAlarmMinutes,
-                                                    onOpenClassPicker = { showClassPicker = true },
-                                                    onSelectAlarmMinutes = { selectedAlarmMinutes = it },
-                                                    onOpenCustomDialog = { showCustomReminderDialog = true }
-                                                )
-                                                NoteAttachmentsSection(
-                                                    isCopyingAttachment = isCopyingAttachment,
-                                                    attachmentName = attachmentName,
-                                                    attachmentPath = attachmentPath,
-                                                    onPickDocument = {
-                                                        documentPickerLauncher.launch(
-                                                            arrayOf(
-                                                                "application/pdf",
-                                                                "application/msword",
-                                                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                                                "application/vnd.ms-powerpoint",
-                                                                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                                                                "text/*"
-                                                            )
-                                                        )
-                                                    },
-                                                    onPickPhoto = {
-                                                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                                    },
-                                                    onOpenAttachment = openAttachmentAction,
-                                                    onRemoveAttachment = {
-                                                        attachmentName = ""
-                                                        attachmentPath = null
-                                                    }
-                                                )
-                                            }
-                                        }
-                                        DesktopInspectorDrawer.TEMPLATES -> {
-                                            NoteTemplatesContent(
-                                                onDismiss = { desktopDrawer = DesktopInspectorDrawer.DETAILS },
-                                                onSelectTemplate = { tpl ->
-                                                    if (contentValue.text.isBlank()) applyTemplate(tpl) else pendingTemplate = tpl
-                                                },
-                                                modifier = Modifier.fillMaxSize().padding(14.dp)
-                                            )
-                                        }
-                                        DesktopInspectorDrawer.GUIDE -> {
-                                            MarkdownHelpContent(
-                                                onDismiss = { desktopDrawer = DesktopInspectorDrawer.DETAILS },
-                                                onInsertSnippet = insertSnippet,
-                                                modifier = Modifier.fillMaxSize().padding(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
+                    // RIGHT DOCKED INSPECTOR PANE on wide workspaces (>= 960dp); modal on 840–959dp
+                    if (windowInfo.isWideWorkspace) {
+                        AnimatedVisibility(
+                            visible = showDesktopInspector,
+                            enter = if (reducedMotion) fadeIn() else expandHorizontally() + fadeIn(),
+                            exit = if (reducedMotion) fadeOut() else shrinkHorizontally() + fadeOut()
+                        ) {
+                            val inspectorWidth = if (windowInfo.isExtraLargeWidth) 340.dp else 300.dp
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .width(inspectorWidth)
+                                    .fillMaxHeight()
+                                    .testTag("note_editor_inspector")
+                            ) {
+                                inspectorBody()
+                            }
+                        }
+                    } else if (showDesktopInspector) {
+                        AdaptiveSheetOrDialog(
+                            onDismissRequest = { showDesktopInspector = false },
+                            sheetTestTag = "note_editor_inspector",
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            desktopMaxWidth = 460.dp
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 560.dp)
+                            ) {
+                                inspectorBody()
                             }
                         }
                     }
@@ -1366,8 +1602,9 @@ fun NoteEditorScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
-                .imePadding()
-                .navigationBarsPadding(),
+                .let { mod ->
+                    if (effectiveTab != NoteEditorTab.WRITE) mod.navigationBarsPadding() else mod
+                },
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
@@ -1410,9 +1647,10 @@ fun NoteEditorScreen(
                     item {
                         AssistChip(
                             onClick = { showCoursePickerModal = true },
+                            leadingIcon = { Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.size(15.dp)) },
                             label = {
                                 Text(
-                                    text = if (selectedCourse.isNotBlank()) "📚 $selectedCourse" else "📚 Select Course",
+                                    text = selectedCourse.ifBlank { "Select Course" },
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp,
                                     maxLines = 1,
@@ -1426,7 +1664,8 @@ fun NoteEditorScreen(
                     item {
                         AssistChip(
                             onClick = { showTagPicker = true },
-                            label = { Text("🏷️ $tag", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text(tag, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
                             trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp)) },
                             shape = RoundedCornerShape(12.dp)
                         )
@@ -1450,11 +1689,12 @@ fun NoteEditorScreen(
                     item {
                         AssistChip(
                             onClick = { showClassPicker = true },
+                            leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
                             label = {
                                 val labelText = if (attachedClassText.isNotBlank()) {
-                                    "📍 ${attachedClassText.substringBefore(" · ").take(18)}"
+                                    attachedClassText.substringBefore(" · ").take(18)
                                 } else {
-                                    "📍 Attach Class"
+                                    "Attach Class"
                                 }
                                 Text(labelText, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
@@ -1470,8 +1710,9 @@ fun NoteEditorScreen(
                                     showClassPicker = true
                                 }
                             },
+                            leadingIcon = { Icon(Icons.Outlined.Alarm, contentDescription = null, modifier = Modifier.size(14.dp)) },
                             label = {
-                                val alertText = if (selectedAlarmMinutes != null) "⏰ ${selectedAlarmMinutes}m alert" else "⏰ Add Alert"
+                                val alertText = if (selectedAlarmMinutes != null) "${selectedAlarmMinutes}m alert" else "Add Alert"
                                 Text(alertText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             },
                             shape = RoundedCornerShape(12.dp)
@@ -1510,23 +1751,13 @@ fun NoteEditorScreen(
                         ) { isWriteMode ->
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 if (isWriteMode) {
-                                    MarkdownFormattingToolbar(
-                                        isDark = isDark,
-                                        applyMarkdown = applyMarkdown,
-                                        insertLinePrefix = insertLinePrefix,
-                                        insertSnippet = insertSnippet,
-                                        insertDateStamp = insertDateStamp
-                                    )
-
-                                    Spacer(modifier = Modifier.height(10.dp))
-
                                     val liveTransformation = remember(isDark, primaryColor) {
                                         MarkdownLiveVisualTransformation(isDark, primaryColor)
                                     }
 
                                     BasicTextField(
                                         value = contentValue,
-                                        onValueChange = { contentValue = continueMarkdownListOnNewline(contentValue.text, it) },
+                                        onValueChange = { commitContentEdit(continueMarkdownListOnNewline(contentValue.text, it), false) },
                                         visualTransformation = liveTransformation,
                                         textStyle = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface),
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1643,6 +1874,7 @@ fun NoteEditorScreen(
                     isCopyingAttachment = isCopyingAttachment,
                     attachmentName = attachmentName,
                     attachmentPath = attachmentPath,
+                    hasLocalFile = hasLocalAttachmentFile,
                     onPickDocument = {
                         documentPickerLauncher.launch(
                             arrayOf(

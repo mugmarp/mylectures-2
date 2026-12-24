@@ -124,9 +124,9 @@ fun NotesScreen(
 
     var editingInitialTab by rememberSaveable { mutableStateOf(NoteEditorTab.WRITE) }
 
-    LaunchedEffect(uiState.userMessage) {
+    LaunchedEffect(uiState.userMessage, uiState.lastDeletedNote) {
         if (uiState.userMessage != null) {
-            delay(4000L)
+            delay(if (uiState.lastDeletedNote != null) 6000L else 4000L)
             viewModel.clearFeedback()
         }
     }
@@ -209,6 +209,7 @@ fun NotesScreen(
                 onAttachmentError = { message ->
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 },
+                onWikiLinkExists = { linkTitle -> viewModel.findNoteByTitle(linkTitle) != null },
                 onWikiLinkClick = { linkTitle ->
                     val target = viewModel.findNoteByTitle(linkTitle)
                     if (target != null) {
@@ -276,11 +277,6 @@ fun NotesScreen(
                     !hasOverlayOpen && event.key == Key.Escape && uiState.searchQuery.isNotEmpty() -> {
                         viewModel.onSearchQueryChanged("")
                         focusManager.clearFocus()
-                        true
-                    }
-                    !hasOverlayOpen && event.key == Key.Escape && activePreviewNote != null -> {
-                        desktopPreviewKey = null
-                        desktopPreviewDismissed = true
                         true
                     }
                     else -> false
@@ -420,7 +416,11 @@ fun NotesScreen(
                 modifier = Modifier
                     .fillMaxHeight()
                     .let {
-                        if (windowInfo.isTablet) it.widthIn(max = windowInfo.maxReadingWidth) else it
+                        when {
+                            windowInfo.isMedium -> it.widthIn(max = 840.dp)
+                            windowInfo.isTablet -> it.widthIn(max = windowInfo.maxReadingWidth)
+                            else -> it
+                        }
                     }
                     .fillMaxWidth()
             ) {
@@ -441,7 +441,7 @@ fun NotesScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val filterChips = remember(uiState.notes, uiState.availableCourses) {
+                val filterChips = remember(uiState.notes, uiState.availableCourses, uiState.availableInlineTags) {
                     val base = mutableListOf("All Notes" to uiState.notes.size)
                     val pinnedCount = uiState.notes.count { it.isPinned }
                     if (pinnedCount > 0) base.add("Pinned" to pinnedCount)
@@ -457,6 +457,15 @@ fun NotesScreen(
                         val count = notesByCourse[course.code] ?: 0
                         if (count > 0) {
                             base.add(course.code to count)
+                        }
+                    }
+
+                    uiState.availableInlineTags.forEach { inlineTag ->
+                        val tagCount = uiState.notes.count { note ->
+                            MarkdownUtils.extractInlineTags(note.content).any { it.equals(inlineTag, ignoreCase = true) }
+                        }
+                        if (tagCount > 0) {
+                            base.add(inlineTag to tagCount)
                         }
                     }
                     base
@@ -478,6 +487,10 @@ fun NotesScreen(
                     errorMessage = uiState.errorMessage,
                     userMessage = uiState.userMessage,
                     isDark = isDark,
+                    undoLabel = if (uiState.lastDeletedNote != null) "Undo" else null,
+                    onUndo = if (uiState.lastDeletedNote != null) {
+                        { viewModel.undoDeleteNote() }
+                    } else null,
                     onDismiss = { viewModel.clearFeedback() }
                 )
 
@@ -596,7 +609,7 @@ fun NotesScreen(
                 } else if (windowInfo.isTablet) {
                     LazyVerticalGrid(
                         state = tabletGridState,
-                        columns = GridCells.Adaptive(minSize = 320.dp),
+                        columns = GridCells.Adaptive(minSize = 270.dp),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -683,7 +696,7 @@ fun NotesScreen(
             },
             title = { Text("Delete this note?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Are you sure you want to delete \"${target.title ?: "Untitled Note"}\"? This action cannot be undone.")
+                Text("Are you sure you want to delete \"${target.title ?: "Untitled Note"}\"? You can undo right after deleting.")
             },
             confirmButton = {
                 TextButton(

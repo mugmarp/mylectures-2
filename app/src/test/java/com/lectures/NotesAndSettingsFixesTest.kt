@@ -10,6 +10,8 @@ import com.lectures.core.database.AppDatabase
 import com.lectures.core.sync.SyncRepository
 import com.lectures.features.notes.MarkdownBlock
 import com.lectures.features.notes.MarkdownUtils
+import com.lectures.features.notes.NoteDraft
+import com.lectures.features.notes.NoteDraftStore
 import com.lectures.features.notes.NotesViewModel
 import com.lectures.features.settings.SettingsViewModel
 import com.lectures.features.timetable.data.DataLoader
@@ -388,5 +390,191 @@ class NotesAndSettingsFixesTest {
         testScheduler.advanceUntilIdle()
         assertTrue(repository.dailyDigestEnabledPref.first())
         assertTrue(vm.uiState.value.dailyDigestEnabled)
+    }
+
+    @Test
+    fun markdownUtils_fixesCurrencyCodeBlocksTablesAndBareChecklists() {
+        val sample = """
+            ```kotlin
+            val tag = "#not-a-tag"
+            // - [ ] ignored inside fence
+            ```
+            Price is $5 and $2 for lunch, formula ${'$'}x_1 + x_2${'$'} works.
+            - [ ] First task
+            - [x] Done task
+            Name | Expression
+            --- | ---
+            Pipe | a\|b
+            #exam-week
+        """.trimIndent()
+
+        // Tags inside fenced code blocks must be ignored
+        assertEquals(listOf("#exam-week"), MarkdownUtils.extractInlineTags(sample))
+
+        // Bare checklists outside code fences must be counted and toggled accurately
+        val progress = MarkdownUtils.countChecklistProgress(sample)
+        assertEquals(1 to 2, progress)
+        val lines = sample.lines()
+        val firstTaskLine = lines.indexOf("- [ ] First task")
+        val toggled = MarkdownUtils.toggleChecklistAt(sample, firstTaskLine)
+        assertEquals(2 to 2, MarkdownUtils.countChecklistProgress(toggled))
+
+        // Tables without outer pipes and escaped \| must parse properly
+        val blocks = MarkdownUtils.parseBlocks(sample)
+        val table = blocks.filterIsInstance<MarkdownBlock.Table>().firstOrNull()
+        assertNotNull(table)
+        assertEquals(listOf("Name", "Expression"), table!!.headers)
+        assertEquals(listOf("Pipe", "a|b"), table.rows.first())
+
+        // Currency amounts must NOT be italicized as inline math
+        val currencyAnnotated = MarkdownUtils.renderInlineMarkdown("Paid $5 and $2 today", isDark = false)
+        assertFalse(
+            "Currency amounts should not render as monospace/italic math",
+            currencyAnnotated.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic }
+        )
+
+        // Pretty equation formatting leaves symbols legible
+        val pretty = MarkdownUtils.prettyFormatEquation("""\sum_{k=1}^n a_k \cdot \omega""")
+        assertTrue(pretty.contains("∑"))
+        assertTrue(pretty.contains("·"))
+        assertTrue(pretty.contains("ω"))
+
+        // Strikethrough syntax highlighting in fenced blocks must skip fence contents
+        val highlighted = MarkdownUtils.highlightMarkdownSyntax(
+            "```md\n**bold**\n```\n~~old~~",
+            isDark = false,
+            primaryColor = androidx.compose.ui.graphics.Color.Blue
+        )
+        assertEquals("```md\n**bold**\n```\n~~old~~", highlighted.text)
+    }
+
+    @Test
+    fun noteDraftStore_savesLoadsAndClearsDraft() {
+        val key = "CSC1101|Note|draft_test"
+        NoteDraftStore.clear(context, key)
+        assertNull(NoteDraftStore.load(context, key))
+
+        val draft = NoteDraft(
+            courseCode = "CSC1101",
+            title = "Draft Title",
+            content = "Long lecture body with #review",
+            tag = "Lecture",
+            attachedClass = "",
+            alarmMinutes = null,
+            attachmentName = "slides.pdf",
+            attachmentPath = "attachments/slides.pdf",
+            savedAt = 123456L
+        )
+        NoteDraftStore.save(context, key, draft)
+        val loaded = NoteDraftStore.load(context, key)
+        assertEquals(draft, loaded)
+
+        NoteDraftStore.clear(context, key)
+        assertNull(NoteDraftStore.load(context, key))
+    }
+
+    @Test
+    fun notesViewModel_rekeysStandaloneCourseChangeUndoDeleteAndSearchesAttachmentsAndTags() = runTest(testDispatcher) {
+        val scheduler = AlarmScheduler(context)
+        val attachmentsDir = File(context.filesDir, "attachments").apply { mkdirs() }
+        val localFile = File(attachmentsDir, "undo_keep.pdf").apply { writeText("pdf-data") }
+        val relPath = "attachments/${localFile.name}"
+
+        runBlocking {
+            repository.saveNote(
+                naturalKey = "CSC1101|Note|555",
+                content = "Prepare for #midterm graphs",
+                alarmMinutes = null,
+                title = "Graph Notes",
+                tag = "Lecture",
+                attachedClass = null,
+                attachmentName = "LectureSlides.pdf",
+                attachmentPath = relPath,
+                colourTag = "#2563EB",
+                isPinned = true
+            )
+            repository.saveNote(
+                naturalKey = "BCS1101|Algo|Mon|08:00|Lab 1",
+                content = "Timetable linked note",
+                alarmMinutes = null,
+                title = "Lab 1 Algo",
+                tag = "Lab Prep",
+                attachedClass = "BCS1101: Algo · Monday, 08:00 – 10:00",
+                attachmentName = null,
+                attachmentPath = null,
+                colourTag = "#059669",
+                isPinned = false
+            )
+        }
+
+        val vm = NotesViewModel(repository, scheduler)
+        awaitCondition(testScheduler) {
+            vm.uiState.value.notes.size >= 2
+        }
+
+        // Search matches attachmentName and inline #tag
+        vm.onSearchQueryChanged("LectureSlides")
+        assertEquals(1, vm.uiState.value.filteredNotes.size)
+        assertEquals("Graph Notes", vm.uiState.value.filteredNotes.first().title)
+
+        vm.onSearchQueryChanged("#midterm")
+        assertEquals(1, vm.uiState.value.filteredNotes.size)
+
+        vm.onSearchQueryChanged("")
+        vm.onFilterSelected("#midterm")
+        assertEquals(1, vm.uiState.value.filteredNotes.size)
+        vm.onFilterSelected("All Notes")
+
+        // Changing course on a standalone note re-keys it to the new course code and preserves pin
+        vm.saveNote(
+            naturalKey = "CSC1101|Note|555",
+            courseCode = "MAT2201",
+            title = "Graph Notes",
+            content = "Prepare for #midterm graphs",
+            alarmMinutes = null,
+            tag = "Lecture",
+            attachedClass = "",
+            attachmentName = "LectureSlides.pdf",
+            attachmentPath = relPath
+        )
+        awaitCondition(testScheduler) {
+            vm.uiState.value.notes.any { it.naturalKey.startsWith("MAT2201|Note|") } &&
+                vm.uiState.value.notes.none { it.naturalKey == "CSC1101|Note|555" }
+        }
+        val movedNote = vm.uiState.value.notes.first { it.naturalKey.startsWith("MAT2201|Note|") }
+        assertTrue("Pinned flag must survive course re-keying", movedNote.isPinned)
+
+        // Changing course on a timetable-linked note keeps its original slot key
+        vm.saveNote(
+            naturalKey = "BCS1101|Algo|Mon|08:00|Lab 1",
+            courseCode = "SWE9999",
+            title = "Lab 1 Algo Updated",
+            content = "Updated",
+            alarmMinutes = null,
+            tag = "Lab Prep",
+            attachedClass = "BCS1101: Algo · Monday, 08:00 – 10:00",
+            attachmentName = "",
+            attachmentPath = null
+        )
+        awaitCondition(testScheduler) {
+            vm.uiState.value.notes.any {
+                it.naturalKey == "BCS1101|Algo|Mon|08:00|Lab 1" && it.title == "Lab 1 Algo Updated"
+            }
+        }
+
+        // Delete defers attachment removal so Undo restores both note and file
+        vm.deleteNote(movedNote.naturalKey, movedNote.attachmentPath, context)
+        awaitCondition(testScheduler) {
+            vm.uiState.value.notes.none { it.naturalKey == movedNote.naturalKey } &&
+                vm.uiState.value.lastDeletedNote?.naturalKey == movedNote.naturalKey
+        }
+        assertTrue("Attachment file must be preserved while Undo is available", localFile.exists())
+
+        vm.undoDeleteNote()
+        awaitCondition(testScheduler) {
+            vm.uiState.value.notes.any { it.naturalKey == movedNote.naturalKey } &&
+                vm.uiState.value.lastDeletedNote == null
+        }
+        assertTrue("Attachment file must remain intact after Undo", localFile.exists())
     }
 }

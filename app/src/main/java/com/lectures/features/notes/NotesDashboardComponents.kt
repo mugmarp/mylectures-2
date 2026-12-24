@@ -335,6 +335,8 @@ internal fun NotesFeedbackBanners(
     errorMessage: String?,
     userMessage: String?,
     isDark: Boolean,
+    undoLabel: String? = null,
+    onUndo: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AnimatedVisibility(visible = errorMessage != null) {
@@ -347,7 +349,7 @@ internal fun NotesFeedbackBanners(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -385,7 +387,7 @@ internal fun NotesFeedbackBanners(
                 colors = CardDefaults.cardColors(containerColor = ext.successBg)
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -394,6 +396,22 @@ internal fun NotesFeedbackBanners(
                         fontSize = 13.sp,
                         modifier = Modifier.weight(1f)
                     )
+                    if (undoLabel != null && onUndo != null) {
+                        TextButton(
+                            onClick = onUndo,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .desktopHandCursor()
+                                .testTag("notes_undo_delete_btn")
+                        ) {
+                            Text(
+                                undoLabel,
+                                color = ext.successText,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
@@ -803,6 +821,10 @@ internal fun NotesDesktopPreviewPane(
                     }
 
                     if (!activeNote.attachmentName.isNullOrBlank()) {
+                        val hasLocalAttachment = remember(activeNote.attachmentPath, context) {
+                            !activeNote.attachmentPath.isNullOrBlank() &&
+                                AttachmentStore.resolveFile(context, activeNote.attachmentPath) != null
+                        }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = ext.surfaceElevated,
@@ -811,7 +833,7 @@ internal fun NotesDesktopPreviewPane(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .let { mod ->
-                                    if (!activeNote.attachmentPath.isNullOrBlank()) {
+                                    if (hasLocalAttachment && activeNote.attachmentPath != null) {
                                         mod.desktopHoverable().clickable {
                                             val uri = AttachmentStore.contentUriFor(context, activeNote.attachmentPath)
                                             if (uri != null) {
@@ -824,6 +846,8 @@ internal fun NotesDesktopPreviewPane(
                                                 } catch (_: Exception) {
                                                     Toast.makeText(context, "No app can open this attachment", Toast.LENGTH_SHORT).show()
                                                 }
+                                            } else {
+                                                Toast.makeText(context, "Attachment file is missing on this device", Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     } else mod
@@ -837,7 +861,7 @@ internal fun NotesDesktopPreviewPane(
                                 Icon(
                                     imageVector = Icons.Default.AttachFile,
                                     contentDescription = null,
-                                    tint = accent,
+                                    tint = if (hasLocalAttachment) accent else ext.textMuted,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -850,7 +874,11 @@ internal fun NotesDesktopPreviewPane(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (activeNote.attachmentPath != null) "Click to open attached file" else "Attachment name saved",
+                                        text = when {
+                                            hasLocalAttachment -> "Click to open attached file"
+                                            activeNote.attachmentPath != null -> "Stored on another device"
+                                            else -> "Attachment name saved"
+                                        },
                                         fontSize = 10.5.sp,
                                         color = ext.textMuted
                                     )

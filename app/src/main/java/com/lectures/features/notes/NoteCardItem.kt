@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,11 +18,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lectures.core.storage.AttachmentStore
 import com.lectures.core.util.rememberLifecycleGatedClockPulse
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.ui.LocalExtendedColors
@@ -53,16 +57,22 @@ fun NoteCardItem(
 
     val categoryTag = note.tag ?: "Lecture"
 
-    val scheduleTag = remember(note.naturalKey, note.attachedClass) {
+    val scheduleMeta = remember(note.naturalKey, note.attachedClass) {
         val classText = note.attachedClass.orEmpty()
         val combined = "${note.naturalKey}|$classText"
         val dayMatch = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
             .firstOrNull { combined.contains(it, ignoreCase = true) }
         when {
-            dayMatch != null -> "📅 $dayMatch"
-            classText.isNotBlank() -> "📅 Attached Class"
-            else -> "📝 Course Note"
+            dayMatch != null -> true to dayMatch
+            classText.isNotBlank() -> true to "Attached Class"
+            else -> false to "Course Note"
         }
+    }
+    val hasScheduleIcon = scheduleMeta.first
+    val scheduleLabel = scheduleMeta.second
+    val context = LocalContext.current
+    val hasLocalAttachment = remember(note.attachmentPath, context) {
+        !note.attachmentPath.isNullOrBlank() && AttachmentStore.resolveFile(context, note.attachmentPath) != null
     }
 
     val containerBg by animateColorAsState(
@@ -153,14 +163,22 @@ fun NoteCardItem(
                             .background(ext.surfaceElevated)
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text(
-                            scheduleTag,
-                            fontSize = 11.sp,
-                            color = ext.textSecondary,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(
+                                imageVector = if (hasScheduleIcon) Icons.Outlined.CalendarToday else Icons.Outlined.Description,
+                                contentDescription = null,
+                                tint = ext.textSecondary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                scheduleLabel,
+                                fontSize = 11.sp,
+                                color = ext.textSecondary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -347,25 +365,34 @@ fun NoteCardItem(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                if (!note.attachmentName.isNullOrBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.AttachFile,
-                            contentDescription = null,
-                            tint = ext.textMuted,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            if (note.attachmentPath != null) "1 File" else "Name only",
-                            fontSize = 11.sp,
-                            color = ext.textMuted,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!note.attachmentName.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.AttachFile,
+                                contentDescription = null,
+                                tint = if (hasLocalAttachment) ext.textSecondary else ext.textMuted,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                when {
+                                    hasLocalAttachment -> "1 File"
+                                    note.attachmentPath != null -> "Other device"
+                                    else -> "Name only"
+                                },
+                                fontSize = 11.sp,
+                                color = ext.textMuted,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                } else {
+
                     val clockPulse = rememberLifecycleGatedClockPulse()
                     val relativeTime = remember(note.updatedAt, clockPulse) {
                         val diff = System.currentTimeMillis() - note.updatedAt

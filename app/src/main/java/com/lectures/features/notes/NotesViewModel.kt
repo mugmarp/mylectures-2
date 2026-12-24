@@ -32,11 +32,13 @@ data class NotesUiState(
     val notes: List<LectureNote> = emptyList(),
     val filteredNotes: List<LectureNote> = emptyList(),
     val availableCourses: List<CourseOption> = emptyList(),
+    val availableInlineTags: List<String> = emptyList(),
     val timetableClasses: List<TimetableEntry> = emptyList(),
     val searchQuery: String = "",
     val selectedFilter: String = "All Notes",
     val sortOrder: NoteSortOrder = NoteSortOrder.PINNED_FIRST,
     val userProgramme: String = "",
+    val lastDeletedNote: LectureNote? = null,
     val userMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -54,6 +56,9 @@ class NotesViewModel(
 
     private val _uiState = MutableStateFlow(NotesUiState(isLoading = true))
     val uiState: StateFlow<NotesUiState> = _uiState.asStateFlow()
+
+    private var pendingDeleteAttachmentPath: String? = null
+    private var pendingDeleteAppContext: Context? = null
 
     init {
         viewModelScope.launch {
@@ -104,6 +109,15 @@ class NotesViewModel(
                     }
                 }
 
+                val inlineTags = notesList
+                    .flatMap { MarkdownUtils.extractInlineTags(it.content) }
+                    .groupingBy { it }
+                    .eachCount()
+                    .entries
+                    .sortedByDescending { it.value }
+                    .take(8)
+                    .map { it.key }
+
                 val currentSearch = _uiState.value.searchQuery
                 val currentFilter = _uiState.value.selectedFilter
                 val currentSort = _uiState.value.sortOrder
@@ -113,6 +127,7 @@ class NotesViewModel(
                     notes = notesList,
                     filteredNotes = filtered,
                     availableCourses = coursesMap.values.toList(),
+                    availableInlineTags = inlineTags,
                     timetableClasses = entries,
                     userProgramme = programme,
                     isLoading = false
@@ -161,6 +176,8 @@ class NotesViewModel(
                 filter == "Pinned" -> note.isPinned
                 filter == "Alerts" -> note.alarmMinutes != null
                 filter == "Checklists" -> MarkdownUtils.countChecklistProgress(note.content) != null
+                filter.startsWith("#") -> MarkdownUtils.extractInlineTags(note.content)
+                    .any { it.equals(filter, ignoreCase = true) }
                 else -> courseCode.equals(filter, ignoreCase = true)
             }
 
@@ -169,10 +186,12 @@ class NotesViewModel(
                 true
             } else {
                 note.title?.lowercase(java.util.Locale.ROOT)?.contains(q) == true ||
-                note.content.lowercase(java.util.Locale.ROOT).contains(q) ||
-                courseCode.lowercase(java.util.Locale.ROOT).contains(q) ||
-                note.tag?.lowercase(java.util.Locale.ROOT)?.contains(q) == true ||
-                note.attachedClass?.lowercase(java.util.Locale.ROOT)?.contains(q) == true
+                    note.content.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    courseCode.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    note.tag?.lowercase(java.util.Locale.ROOT)?.contains(q) == true ||
+                    note.attachedClass?.lowercase(java.util.Locale.ROOT)?.contains(q) == true ||
+                    note.attachmentName?.lowercase(java.util.Locale.ROOT)?.contains(q) == true ||
+                    MarkdownUtils.extractInlineTags(note.content).any { it.contains(q) }
             }
 
             matchesFilter && matchesSearch
@@ -245,10 +264,15 @@ class NotesViewModel(
     ) {
         viewModelScope.launch {
             try {
-                val key = if (!naturalKey.isNullOrBlank()) {
-                    naturalKey
-                } else {
-                    "$courseCode|Note|${System.currentTimeMillis()}"
+                val normalizedCourse = courseCode.trim().ifBlank { "GEN101" }
+                val isStandaloneKey = !naturalKey.isNullOrBlank() && isStandaloneNoteKey(naturalKey)
+                val courseChangedOnStandalone = isStandaloneKey &&
+                    !naturalKey!!.substringBefore("|").equals(normalizedCourse, ignoreCase = true)
+
+                val key = when {
+                    naturalKey.isNullOrBlank() -> "$normalizedCourse|Note|${System.currentTimeMillis()}"
+                    courseChangedOnStandalone -> "$normalizedCourse|Note|${System.currentTimeMillis()}"
+                    else -> naturalKey
                 }
 
                 // Preserve pinned state if updating existing note
@@ -258,10 +282,14 @@ class NotesViewModel(
                 val isPinned = existingNote?.isPinned ?: false
 
                 // Pick color for course
-                val courseColor = _uiState.value.availableCourses.find { it.code.equals(courseCode, ignoreCase = true) }?.color ?: "#2563EB"
+                val courseColor = _uiState.value.availableCourses.find { it.code.equals(normalizedCourse, ignoreCase = true) }?.color ?: "#2563EB"
 
                 var savedAlarmMinutes = alarmMinutes
                 var alarmStatusNote: String? = null
+
+                if (courseChangedOnStandalone) {
+                    classAlarmScheduler?.cancelClassAlarm(naturalKey)
+                }
 
                 if (alarmMinutes != null) {
                     val entry = repository.getTimetableEntryByNaturalKey(key)
@@ -311,21 +339,40 @@ class NotesViewModel(
                     classAlarmScheduler?.cancelClassAlarm(key)
                 }
 
-                repository.saveNote(
-                    naturalKey = key,
-                    content = content,
-                    alarmMinutes = savedAlarmMinutes,
-                    title = title.ifBlank { "Untitled Note" },
-                    tag = tag,
-                    attachedClass = attachedClass,
-                    attachmentName = attachmentName,
-                    attachmentPath = attachmentPath,
-                    colourTag = courseColor,
-                    isPinned = isPinned
-                )
+                if (courseChangedOnStandalone) {
+                    val movedNote = LectureNote(
+                        naturalKey = key,
+                        content = content,
+                        updatedAt = System.currentTimeMillis(),
+                        colourTag = courseColor,
+                        alarmMinutes = savedAlarmMinutes,
+                        title = title.ifBlank { "Untitled Note" },
+                        tag = tag,
+                        attachedClass = attachedClass,
+                        attachmentName = attachmentName,
+                        attachmentPath = attachmentPath,
+                        isPinned = isPinned,
+                        isDeleted = false,
+                        ownerId = existingNote?.ownerId
+                    )
+                    repository.rekeyNote(naturalKey, movedNote)
+                } else {
+                    repository.saveNote(
+                        naturalKey = key,
+                        content = content,
+                        alarmMinutes = savedAlarmMinutes,
+                        title = title.ifBlank { "Untitled Note" },
+                        tag = tag,
+                        attachedClass = attachedClass,
+                        attachmentName = attachmentName,
+                        attachmentPath = attachmentPath,
+                        colourTag = courseColor,
+                        isPinned = isPinned
+                    )
+                }
 
                 _uiState.value = _uiState.value.copy(
-                    userMessage = alarmStatusNote ?: "Note saved successfully",
+                    userMessage = alarmStatusNote ?: if (courseChangedOnStandalone) "Note moved to $normalizedCourse" else "Note saved successfully",
                     errorMessage = null
                 )
             } catch (e: Exception) {
@@ -355,17 +402,25 @@ class NotesViewModel(
     ) {
         viewModelScope.launch {
             try {
+                // Flush any previously pending deleted attachment before overwriting the Undo slot
+                flushPendingDeletedAttachment()
+
+                val snapshot = _uiState.value.notes.firstOrNull { it.naturalKey == naturalKey }
                 classAlarmScheduler?.cancelClassAlarm(naturalKey)
-                val targetPath = attachmentPath
-                    ?: _uiState.value.notes.firstOrNull { it.naturalKey == naturalKey }?.attachmentPath
+                val targetPath = attachmentPath ?: snapshot?.attachmentPath
                 repository.deleteNote(naturalKey)
+
                 if (context != null && !targetPath.isNullOrBlank()) {
-                    withContext(Dispatchers.IO) {
-                        AttachmentStore.delete(context, targetPath)
-                    }
+                    pendingDeleteAttachmentPath = targetPath
+                    pendingDeleteAppContext = context.applicationContext
+                } else {
+                    pendingDeleteAttachmentPath = null
+                    pendingDeleteAppContext = null
                 }
+
                 _uiState.value = _uiState.value.copy(
-                    userMessage = "Note deleted successfully",
+                    lastDeletedNote = snapshot,
+                    userMessage = "Note deleted",
                     errorMessage = null
                 )
             } catch (e: Exception) {
@@ -376,11 +431,77 @@ class NotesViewModel(
         }
     }
 
+    fun undoDeleteNote() {
+        val target = _uiState.value.lastDeletedNote ?: return
+        viewModelScope.launch {
+            try {
+                pendingDeleteAttachmentPath = null
+                pendingDeleteAppContext = null
+                repository.restoreNote(target)
+                if (target.alarmMinutes != null && repository.etagStore.isNotificationsEnabled()) {
+                    val entry = repository.getTimetableEntryByNaturalKey(target.naturalKey)
+                    if (entry != null) {
+                        classAlarmScheduler?.scheduleClassAlarm(entry, target.alarmMinutes)
+                    } else {
+                        classAlarmScheduler?.scheduleClassAlarmFromNote(target, target.alarmMinutes)
+                    }
+                }
+                _uiState.value = _uiState.value.copy(
+                    lastDeletedNote = null,
+                    userMessage = "Note restored",
+                    errorMessage = null
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = "Failed to restore note: ${e.localizedMessage}"
+                )
+            }
+        }
+    }
+
+    private suspend fun flushPendingDeletedAttachment() {
+        val path = pendingDeleteAttachmentPath
+        val ctx = pendingDeleteAppContext
+        pendingDeleteAttachmentPath = null
+        pendingDeleteAppContext = null
+        if (ctx != null && !path.isNullOrBlank()) {
+            val stillReferenced = _uiState.value.notes.any { it.attachmentPath == path }
+            if (!stillReferenced) {
+                withContext(Dispatchers.IO) {
+                    AttachmentStore.delete(ctx, path)
+                }
+            }
+        }
+    }
+
     fun clearFeedback() {
-        _uiState.value = _uiState.value.copy(userMessage = null, errorMessage = null)
+        val hadPendingDelete = pendingDeleteAttachmentPath != null
+        _uiState.value = _uiState.value.copy(
+            userMessage = null,
+            errorMessage = null,
+            lastDeletedNote = null
+        )
+        if (hadPendingDelete) {
+            viewModelScope.launch { flushPendingDeletedAttachment() }
+        }
+    }
+
+    override fun onCleared() {
+        val path = pendingDeleteAttachmentPath
+        val ctx = pendingDeleteAppContext
+        pendingDeleteAttachmentPath = null
+        pendingDeleteAppContext = null
+        if (ctx != null && !path.isNullOrBlank()) {
+            AttachmentStore.delete(ctx, path)
+        }
+        super.onCleared()
     }
 
     companion object {
+        internal fun isStandaloneNoteKey(naturalKey: String): Boolean {
+            val parts = naturalKey.split("|")
+            return parts.size == 3 && parts[1] == "Note"
+        }
         fun provideFactory(
             repository: TimetableRepository,
             classAlarmScheduler: AlarmScheduler? = null

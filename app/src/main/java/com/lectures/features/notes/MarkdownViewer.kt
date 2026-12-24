@@ -89,7 +89,15 @@ fun MarkdownViewer(
 
                     Spacer(modifier = Modifier.height(topPad))
                     Text(
-                        text = block.text,
+                        text = MarkdownUtils.renderInlineMarkdown(
+                            text = block.text,
+                            isDark = isDark,
+                            primaryColor = color,
+                            onSurfaceColor = color,
+                            codeBgColor = ext.surfaceElevated,
+                            onWikiLinkClick = onWikiLinkClick,
+                            onUrlClick = onUrlClick
+                        ),
                         fontSize = fontSize,
                         fontWeight = fontWeight,
                         color = color,
@@ -99,7 +107,7 @@ fun MarkdownViewer(
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
                             thickness = 1.dp,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                         )
                     }
                 }
@@ -188,20 +196,86 @@ fun MarkdownViewer(
                             }
                             if (block.content.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = MarkdownUtils.renderInlineMarkdown(
-                                        block.content,
-                                        isDark,
-                                        calloutColor,
-                                        onSurfaceColor = ext.textPrimary,
-                                        codeBgColor = ext.surfaceElevated,
-                                        onWikiLinkClick = onWikiLinkClick,
-                                        onUrlClick = onUrlClick
-                                    ),
-                                    fontSize = 13.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    lineHeight = 21.sp
-                                )
+                                val nestedBlocks = remember(block.content) { MarkdownUtils.parseBlocks(block.content) }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    nestedBlocks.forEach { inner ->
+                                        when (inner) {
+                                            is MarkdownBlock.BulletItem -> Row(
+                                                modifier = Modifier.padding(start = (inner.indentLevel * 14).dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(top = 8.dp)
+                                                        .size(4.dp)
+                                                        .clip(CircleShape)
+                                                        .background(calloutColor)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = MarkdownUtils.renderInlineMarkdown(
+                                                        inner.text, isDark, calloutColor,
+                                                        onSurfaceColor = ext.textPrimary,
+                                                        codeBgColor = ext.surfaceElevated,
+                                                        onWikiLinkClick = onWikiLinkClick,
+                                                        onUrlClick = onUrlClick
+                                                    ),
+                                                    fontSize = 13.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    lineHeight = 20.sp
+                                                )
+                                            }
+                                            is MarkdownBlock.NumberedItem -> Row(
+                                                modifier = Modifier.padding(start = (inner.indentLevel * 14).dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    text = "${inner.number}.",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = calloutColor
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = MarkdownUtils.renderInlineMarkdown(
+                                                        inner.text, isDark, calloutColor,
+                                                        onSurfaceColor = ext.textPrimary,
+                                                        codeBgColor = ext.surfaceElevated,
+                                                        onWikiLinkClick = onWikiLinkClick,
+                                                        onUrlClick = onUrlClick
+                                                    ),
+                                                    fontSize = 13.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    lineHeight = 20.sp
+                                                )
+                                            }
+                                            is MarkdownBlock.EmptyLine -> Spacer(modifier = Modifier.height(2.dp))
+                                            else -> {
+                                                val raw = when (inner) {
+                                                    is MarkdownBlock.Paragraph -> inner.text
+                                                    is MarkdownBlock.Header -> inner.text
+                                                    is MarkdownBlock.BlockQuote -> inner.text
+                                                    is MarkdownBlock.ChecklistItem -> inner.text
+                                                    else -> ""
+                                                }
+                                                if (raw.isNotBlank()) {
+                                                    Text(
+                                                        text = MarkdownUtils.renderInlineMarkdown(
+                                                            raw, isDark, calloutColor,
+                                                            onSurfaceColor = ext.textPrimary,
+                                                            codeBgColor = ext.surfaceElevated,
+                                                            onWikiLinkClick = onWikiLinkClick,
+                                                            onUrlClick = onUrlClick
+                                                        ),
+                                                        fontSize = 13.5.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        lineHeight = 21.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -343,10 +417,10 @@ fun MarkdownViewer(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "FORMULA / EQUATION",
+                                        text = "EQUATION",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
+                                        color = MaterialTheme.colorScheme.primary,
                                         letterSpacing = 0.5.sp
                                     )
                                     IconButton(
@@ -368,13 +442,13 @@ fun MarkdownViewer(
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = block.formula,
+                                text = remember(block.formula) { MarkdownUtils.prettyFormatEquation(block.formula) },
                                 fontFamily = FontFamily.Serif,
                                 fontStyle = FontStyle.Italic,
                                 fontSize = 16.sp,
-                                color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
+                                color = if (isDark) ext.infoText else MaterialTheme.colorScheme.primary,
                                 lineHeight = 24.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier
@@ -385,54 +459,55 @@ fun MarkdownViewer(
                     }
                 }
 
-                // 5. Checklist Item
+                // 5. Checklist Item (isolated from SelectionContainer for crisp tap handling)
                 is MarkdownBlock.ChecklistItem -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .let { mod ->
-                                if (onToggleChecklist != null) {
-                                    mod.desktopHoverable()
-                                        .clickable { onToggleChecklist.invoke(block.lineIndex) }
-                                } else mod
-                            }
-                            .padding(vertical = 4.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = block.isChecked,
-                            onCheckedChange = if (onToggleChecklist != null) {
-                                { onToggleChecklist.invoke(block.lineIndex) }
-                            } else null,
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = MaterialTheme.colorScheme.primary,
-                                uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = MarkdownUtils.renderInlineMarkdown(
-                                block.text,
-                                isDark,
-                                MaterialTheme.colorScheme.primary,
-                                onSurfaceColor = ext.textPrimary,
-                                codeBgColor = ext.surfaceElevated,
-                                onWikiLinkClick = onWikiLinkClick,
-                                onUrlClick = onUrlClick
-                            ),
-                            fontSize = 14.sp,
-                            color = if (block.isChecked) {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None,
-                            lineHeight = 20.sp,
-                            modifier = Modifier.weight(1f)
-                        )
+                    DisableSelection {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .let { mod ->
+                                    if (onToggleChecklist != null) {
+                                        mod.desktopHoverable()
+                                            .desktopHandCursor()
+                                            .clickable { onToggleChecklist.invoke(block.lineIndex) }
+                                    } else mod
+                                }
+                                .padding(vertical = 2.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = block.isChecked,
+                                onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = MaterialTheme.colorScheme.primary,
+                                    uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = MarkdownUtils.renderInlineMarkdown(
+                                    block.text,
+                                    isDark,
+                                    MaterialTheme.colorScheme.primary,
+                                    onSurfaceColor = ext.textPrimary,
+                                    codeBgColor = ext.surfaceElevated,
+                                    onWikiLinkClick = onWikiLinkClick,
+                                    onUrlClick = onUrlClick
+                                ),
+                                fontSize = 14.sp,
+                                color = if (block.isChecked) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+                                lineHeight = 20.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
