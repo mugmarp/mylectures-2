@@ -187,20 +187,18 @@ fun QuickAddBottomSheet(
                 .imePadding()
                 .onCtrlEnter(onSubmit = submitCurrentMode)
         ) {
+            // Pinned Header & Mode Selector so Close button and tabs stay visible in landscape
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .padding(horizontal = 20.dp)
-                    .verticalScroll(rememberScrollState())
             ) {
-                // Header Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Quick Add Entry",
                             fontSize = 20.sp,
@@ -234,13 +232,21 @@ fun QuickAddBottomSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Mode Distinction Selector Tabs
                 QuickAddModeSelectorTabs(
                     currentMode = currentMode,
                     onModeSelected = { currentMode = it }
                 )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .padding(horizontal = 20.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
 
                 AnimatedContent(
                     targetState = currentMode,

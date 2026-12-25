@@ -24,6 +24,11 @@ object TimetableMatcher {
         "BSE", "BBA", "BSAF", "ECO", "BPSM", "BSAL", "BGWH", "BPCD"
     )
 
+    private val SPLIT_SPACE_HYPHEN_REGEX = Regex("[\\s-]+")
+    private val SPLIT_SPACE_HYPHEN_SLASH_REGEX = Regex("[\\s-/]+")
+    private val NON_ALPHA_REGEX = Regex("[^A-Z]")
+    private val ROMAN_YEARS = setOf("I", "II", "III", "IV", "V", "VI")
+
     // Direct mapping for un-prefixed database groups to their academic programme, specialization, and year
     private val DIRECT_DB_GROUPS: Map<String, ParsedGroup> = mapOf(
         "BIOLOGY" to ParsedGroup("BS", "BIOLOGICAL", "III"),
@@ -112,12 +117,11 @@ object TimetableMatcher {
         }
 
         // 3. Normal Roman numeral formats (handles both spaces and hyphens e.g. "DLT-BIOLOGY II", "BS-CHEM-MATHS I")
-        val parts = clean.split(Regex("[\\s-]+")).filter { it.isNotEmpty() }
-        val romanYears = setOf("I", "II", "III", "IV", "V", "VI")
-        val yearIdx = parts.indexOfFirst { it.uppercase(Locale.ROOT) in romanYears }
+        val parts = clean.split(SPLIT_SPACE_HYPHEN_REGEX).filter { it.isNotEmpty() }
+        val yearIdx = parts.indexOfFirst { it.uppercase(Locale.ROOT) in ROMAN_YEARS }
         if (yearIdx <= 0) return null
 
-        val rawCode = parts[0].uppercase(Locale.ROOT).replace(Regex("[^A-Z]"), "")
+        val rawCode = parts[0].uppercase(Locale.ROOT).replace(NON_ALPHA_REGEX, "")
         val code = CODE_ALIASES[rawCode] ?: rawCode
         if (code !in OFFICIAL_CODES) return null
 
@@ -167,7 +171,7 @@ object TimetableMatcher {
                     }
                 }
             } else if (target != null) {
-                val cleanParts = gClean.split(Regex("[\\s-/]+")).filter { it.isNotEmpty() }
+                val cleanParts = gClean.split(SPLIT_SPACE_HYPHEN_SLASH_REGEX).filter { it.isNotEmpty() }
                 if (target.code in cleanParts && target.year in cleanParts) {
                     return true
                 }

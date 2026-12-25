@@ -221,7 +221,10 @@ internal fun AccountGuestSignInCard(
                                 )
                             }
                         }
-                        val countsText = "$notesCount Notes · $tasksCount Tasks · $eventsCount Events"
+                        val notesText = if (notesCount == 1) "1 Note" else "$notesCount Notes"
+                        val tasksText = if (tasksCount == 1) "1 Task" else "$tasksCount Tasks"
+                        val eventsText = if (eventsCount == 1) "1 Event" else "$eventsCount Events"
+                        val countsText = "$notesText · $tasksText · $eventsText"
                         if (stackGuestData) {
                             Column(
                                 modifier = Modifier

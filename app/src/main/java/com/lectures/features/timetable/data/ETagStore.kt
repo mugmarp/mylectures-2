@@ -37,11 +37,21 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
     private val ALARM_VIBRATION_KEY = "alarm_vibration"
     private val DAILY_DIGEST_ENABLED_KEY = "daily_digest_enabled"
     private val SETTINGS_UPDATED_AT_KEY = "settings_updated_at"
+    private val LAST_CLOUD_SYNC_LABEL_KEY = "last_cloud_sync_label"
 
     fun getSettingsUpdatedAt(): Long = prefs.getLong(SETTINGS_UPDATED_AT_KEY, 0L)
 
     fun setSettingsUpdatedAt(timestamp: Long) {
         prefs.edit().putLong(SETTINGS_UPDATED_AT_KEY, timestamp).apply()
+    }
+
+    fun getLastCloudSyncLabel(): String? = prefs.getString(LAST_CLOUD_SYNC_LABEL_KEY, null)?.ifBlank { null }
+
+    fun setLastCloudSyncLabel(label: String?) {
+        prefs.edit().apply {
+            if (label.isNullOrBlank()) remove(LAST_CLOUD_SYNC_LABEL_KEY)
+            else putString(LAST_CLOUD_SYNC_LABEL_KEY, label)
+        }.apply()
     }
 
     private val _timetableVersionPref = MutableStateFlow(prefs.getString(TIMETABLE_VERSION_KEY, "Final Timetable") ?: "Final Timetable")

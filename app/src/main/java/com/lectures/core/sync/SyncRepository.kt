@@ -803,10 +803,10 @@ class SyncRepository(
         displayName: String?,
         email: String?,
         photoUrl: String?
-    ): Result<Unit> {
-        if (userId.isBlank()) return Result.failure(IllegalArgumentException("Invalid user ID"))
-        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
-        return try {
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Invalid user ID"))
+        val store = resolvedFirestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+        try {
             val payload = mapOf(
                 "displayName" to displayName?.take(128),
                 "email" to email?.take(254),

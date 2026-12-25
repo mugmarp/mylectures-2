@@ -211,7 +211,8 @@ fun TimetableScreen(
         }
     }
 
-    val dayInfoList = remember(todayName, clockPulse) {
+    val dayDateFormat = remember { SimpleDateFormat("EEEE, MMM d", Locale.getDefault()) }
+    val dayInfoList = remember(todayName, clockPulse, dayDateFormat) {
         val now = Calendar.getInstance()
         val currentDayOfWeek = now.get(Calendar.DAY_OF_WEEK)
         val daysFromMonday = when (currentDayOfWeek) {
@@ -227,13 +228,12 @@ fun TimetableScreen(
         val mondayCal = (now.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, -daysFromMonday)
         }
-        val dateFormat = SimpleDateFormat("EEEE, MMM d", Locale.getDefault())
 
         daysList.mapIndexed { index, dayName ->
             val dayCal = (mondayCal.clone() as Calendar).apply {
                 add(Calendar.DAY_OF_YEAR, index)
             }
-            Triple(dayName, dayCal.get(Calendar.DAY_OF_MONTH), dateFormat.format(dayCal.time))
+            Triple(dayName, dayCal.get(Calendar.DAY_OF_MONTH), dayDateFormat.format(dayCal.time))
         }
     }
 
@@ -287,9 +287,9 @@ fun TimetableScreen(
                 .sortedBy { TimeUtil.toMinutes(it.startTime) }
         }
     }
-    val todayDateFormatted = remember(dayInfoList, todayName) {
+    val todayDateFormatted = remember(dayInfoList, todayName, dayDateFormat) {
         dayInfoList.firstOrNull { it.first.equals(todayName, ignoreCase = true) }?.third
-            ?: SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
+            ?: dayDateFormat.format(Date())
     }
 
     val allTodayClassesCompleted = remember(todayEntries, clockPulse, lecturesPaused) {

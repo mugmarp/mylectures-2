@@ -101,7 +101,32 @@ class MainActivity : ComponentActivity() {
                 ?.start()
         }
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val startupEtagStore = (application as? TimetableApplication)?.etagStore
+        val startupSavedMode = runCatching {
+            ThemeMode.valueOf((startupEtagStore?.getThemeMode() ?: "LIGHT").uppercase(java.util.Locale.ROOT))
+        }.getOrDefault(ThemeMode.LIGHT)
+        val systemNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val initialWindowDark = when (startupSavedMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> systemNight
+        }
+        window.setBackgroundDrawable(
+            ColorDrawable(if (initialWindowDark) 0xFF101216.toInt() else 0xFFF8FAFC.toInt())
+        )
+        enableEdgeToEdge(
+            statusBarStyle = if (initialWindowDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (initialWindowDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            }
+        )
 
         if (savedInstanceState == null) {
             // Process notification intent extras on cold start only (never replay across rotation).
@@ -161,30 +186,34 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                val lastAppliedWindowDark = remember { androidx.compose.runtime.mutableStateOf(initialWindowDark) }
                 DisposableEffect(isDarkEffective) {
-                    window.setBackgroundDrawable(
-                        ColorDrawable(
-                            if (isDarkEffective) 0xFF101216.toInt() else 0xFFF8FAFC.toInt()
+                    if (lastAppliedWindowDark.value != isDarkEffective) {
+                        window.setBackgroundDrawable(
+                            ColorDrawable(
+                                if (isDarkEffective) 0xFF101216.toInt() else 0xFFF8FAFC.toInt()
+                            )
                         )
-                    )
-                    enableEdgeToEdge(
-                        statusBarStyle = if (isDarkEffective) {
-                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                        } else {
-                            SystemBarStyle.light(
-                                android.graphics.Color.TRANSPARENT,
-                                android.graphics.Color.TRANSPARENT
-                            )
-                        },
-                        navigationBarStyle = if (isDarkEffective) {
-                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                        } else {
-                            SystemBarStyle.light(
-                                android.graphics.Color.TRANSPARENT,
-                                android.graphics.Color.TRANSPARENT
-                            )
-                        }
-                    )
+                        enableEdgeToEdge(
+                            statusBarStyle = if (isDarkEffective) {
+                                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                            } else {
+                                SystemBarStyle.light(
+                                    android.graphics.Color.TRANSPARENT,
+                                    android.graphics.Color.TRANSPARENT
+                                )
+                            },
+                            navigationBarStyle = if (isDarkEffective) {
+                                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                            } else {
+                                SystemBarStyle.light(
+                                    android.graphics.Color.TRANSPARENT,
+                                    android.graphics.Color.TRANSPARENT
+                                )
+                            }
+                        )
+                        lastAppliedWindowDark.value = isDarkEffective
+                    }
                     onDispose {}
                 }
 

@@ -368,6 +368,7 @@ fun VacantRoomsScreen(
                                 shape = RoundedCornerShape(6.dp),
                                 color = if (isLiveNow) ext.successBg else accentColor.copy(alpha = 0.12f),
                                 modifier = Modifier
+                                    .weight(1f, fill = false)
                                     .minimumInteractiveComponentSize()
                                     .desktopHandCursor()
                                     .clickable {

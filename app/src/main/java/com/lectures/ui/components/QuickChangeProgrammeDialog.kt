@@ -343,7 +343,7 @@ fun QuickChangeProgrammeDialog(
                     },
                     dropdownContent = {
                         Text(
-                            text = "${FACULTIES.size} faculties · Scroll for more",
+                            text = "${FACULTIES.size} faculties",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = ext.textMuted,
@@ -553,7 +553,9 @@ fun QuickChangeProgrammeDialog(
                                 text = "Enrolled & currently viewing $chosenGroup",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = primaryColor
+                                color = primaryColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

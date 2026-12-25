@@ -93,7 +93,7 @@ fun AccountScreen(
     var isSyncing by remember { mutableStateOf(false) }
     var isDeletingCloudData by remember { mutableStateOf(false) }
     var syncMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var lastCloudSyncLabel by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastCloudSyncLabel by rememberSaveable { mutableStateOf(app?.etagStore?.getLastCloudSyncLabel()) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteCloudDataDialog by rememberSaveable { mutableStateOf(false) }
@@ -206,23 +206,28 @@ fun AccountScreen(
                                                 application.onboardingDataStore
                                             )
                                             val stats = withContext(application.applicationScope.coroutineContext) {
-                                                application.syncRepository.performFullUserSync(
+                                                val resultStats = application.syncRepository.performFullUserSync(
                                                     user.uid,
                                                     settingsMgr
                                                 )
+                                                if (resultStats.status != SyncState.ERROR && resultStats.failedCount == 0) {
+                                                    application.syncRepository.upsertUserProfile(
+                                                        userId = user.uid,
+                                                        displayName = user.displayName,
+                                                        email = user.email,
+                                                        photoUrl = user.photoUrl?.toString()
+                                                    )
+                                                }
+                                                resultStats
                                             }
                                             if (stats.status == SyncState.ERROR || stats.failedCount > 0) {
                                                 syncMessage = null
                                                 errorMessage = stats.errorMessage ?: "Signed in as ${user.email}, but cloud sync could not complete."
                                             } else {
-                                                application.syncRepository.upsertUserProfile(
-                                                    userId = user.uid,
-                                                    displayName = user.displayName,
-                                                    email = user.email,
-                                                    photoUrl = user.photoUrl?.toString()
-                                                )
                                                 val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
-                                                lastCloudSyncLabel = "Synced $stamp"
+                                                val label = "Synced $stamp"
+                                                lastCloudSyncLabel = label
+                                                application.etagStore.setLastCloudSyncLabel(label)
                                                 syncMessage = formatCloudSyncSummary(
                                                     prefix = "Connected to ${user.email}",
                                                     stats = stats
@@ -289,22 +294,27 @@ fun AccountScreen(
                                         application.onboardingDataStore
                                     )
                                     val stats = withContext(application.applicationScope.coroutineContext) {
-                                        application.syncRepository.performFullUserSync(
+                                        val resultStats = application.syncRepository.performFullUserSync(
                                             user.uid,
                                             settingsMgr
                                         )
+                                        if (resultStats.status != SyncState.ERROR && resultStats.failedCount == 0) {
+                                            application.syncRepository.upsertUserProfile(
+                                                userId = user.uid,
+                                                displayName = user.displayName,
+                                                email = user.email,
+                                                photoUrl = user.photoUrl?.toString()
+                                            )
+                                        }
+                                        resultStats
                                     }
                                     if (stats.status == SyncState.ERROR || stats.failedCount > 0) {
                                         errorMessage = stats.errorMessage ?: "Cloud sync encountered an error (${stats.failedCount} failed)."
                                     } else {
-                                        application.syncRepository.upsertUserProfile(
-                                            userId = user.uid,
-                                            displayName = user.displayName,
-                                            email = user.email,
-                                            photoUrl = user.photoUrl?.toString()
-                                        )
                                         val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
-                                        lastCloudSyncLabel = "Synced $stamp"
+                                        val label = "Synced $stamp"
+                                        lastCloudSyncLabel = label
+                                        application.etagStore.setLastCloudSyncLabel(label)
                                         syncMessage = formatCloudSyncSummary(
                                             prefix = "Synced at $stamp",
                                             stats = stats
@@ -428,8 +438,10 @@ fun AccountScreen(
                                 reason = "account_sign_out"
                             )
                         }
+                        app?.etagStore?.setLastCloudSyncLabel(null)
                         authRepo.signOut(context)
                     }
+                    lastCloudSyncLabel = null
                     syncMessage = "Signed out. App reverted to guest mode."
                 }
             },
@@ -494,10 +506,14 @@ fun AccountScreen(
                                     dispatcher = Dispatchers.IO,
                                     reason = "account_delete_cloud_and_local"
                                 )
+                                application.etagStore.setLastCloudSyncLabel(null)
+                                lastCloudSyncLabel = null
                                 authRepo.signOut(context)
                                 syncMessage = "Cloud backup ($deletedDocsCount records) and local copies deleted. Switched to guest mode."
                             } else {
                                 application.syncRepository.demoteUserToGuestOnCloudDelete(activeUid)
+                                application.etagStore.setLastCloudSyncLabel(null)
+                                lastCloudSyncLabel = null
                                 authRepo.signOut(context)
                                 syncMessage = "Cloud backup ($deletedDocsCount records) deleted. Your local data remains saved in guest mode."
                             }
@@ -524,10 +540,15 @@ private fun formatCloudSyncSummary(
     val notes = if (stats.notesCount == 1) "1 note" else "${stats.notesCount} notes"
     val tasks = if (stats.assignmentsCount == 1) "1 task" else "${stats.assignmentsCount} tasks"
     val events = if (stats.eventsCount == 1) "1 event" else "${stats.eventsCount} events"
-    val transfer = if (stats.pushedCount > 0 || stats.pulledCount > 0) {
-        " (↑${stats.pushedCount} ↓${stats.pulledCount})"
-    } else {
-        " (up to date)"
+    val transfer = when {
+        stats.pushedCount > 0 && stats.pulledCount > 0 ->
+            " (${stats.pushedCount} uploaded, ${stats.pulledCount} downloaded)"
+        stats.pushedCount > 0 ->
+            " (${stats.pushedCount} uploaded)"
+        stats.pulledCount > 0 ->
+            " (${stats.pulledCount} downloaded)"
+        else ->
+            " (up to date)"
     }
     return "$prefix$transfer · $notes, $tasks, $events."
 }
