@@ -58,6 +58,14 @@ fun TimetableRoute(
     val uiState by viewModel.uiState.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
 
+    androidx.activity.compose.ReportDrawnWhen { !uiState.isLoading }
+
+    LaunchedEffect(uiState.isLoading) {
+        if (!uiState.isLoading) {
+            app?.notifyFirstContentRendered()
+        }
+    }
+
     LaunchedEffect(userMessage) {
         userMessage?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()

@@ -1,6 +1,5 @@
 package com.lectures.features.timetable.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -301,7 +299,6 @@ fun DayCapsuleStrip(
 ) {
     val isDark = LocalAppTheme.current.isDark
     val ext = LocalExtendedColors.current
-    val reducedMotion = rememberPrefersReducedMotion()
     val accentColor = MaterialTheme.colorScheme.primary
     val windowInfo = rememberLecturesWindow()
     val isCompact = windowInfo.dayStripCompact
@@ -332,22 +329,6 @@ fun DayCapsuleStrip(
                 else -> ext.textSecondary
             }
 
-            val animBg by animateColorAsState(
-                targetValue = targetBg,
-                animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                label = "day_capsule_bg"
-            )
-            val animBorder by animateColorAsState(
-                targetValue = targetBorder,
-                animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                label = "day_capsule_border"
-            )
-            val animText by animateColorAsState(
-                targetValue = targetText,
-                animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                label = "day_capsule_text"
-            )
-
             val dayLabel = if (isCompact) {
                 when (item.name.lowercase(Locale.ROOT).take(3)) {
                     "thu" -> "Th"
@@ -368,23 +349,11 @@ fun DayCapsuleStrip(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .then(
-                        if (isActive) {
-                            Modifier.shadow(
-                                elevation = 4.dp,
-                                shape = shape,
-                                ambientColor = accentColor.copy(alpha = 0.35f),
-                                spotColor = accentColor.copy(alpha = 0.45f)
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
                     .clip(shape)
-                    .background(animBg, shape)
+                    .background(targetBg, shape)
                     .border(
                         width = if (isToday && !isActive) 1.5.dp else 1.dp,
-                        color = animBorder,
+                        color = targetBorder,
                         shape = shape
                     )
                     .desktopHoverable(enabled = !isActive)
@@ -396,7 +365,7 @@ fun DayCapsuleStrip(
                     text = dayLabel,
                     fontSize = if (isCompact) 12.sp else 13.sp,
                     fontWeight = if (isActive || isToday) FontWeight.Bold else FontWeight.Medium,
-                    color = animText,
+                    color = targetText,
                     maxLines = 1
                 )
             }
@@ -413,7 +382,6 @@ fun DayCapsuleStrip(
     val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val isDark = LocalAppTheme.current.isDark
     val ext = LocalExtendedColors.current
-    val reducedMotion = rememberPrefersReducedMotion()
     val accentColor = MaterialTheme.colorScheme.primary
     val todayIndex = run {
         val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
@@ -446,44 +414,16 @@ fun DayCapsuleStrip(
                 else -> ext.textSecondary
             }
 
-            val animBg by animateColorAsState(
-                targetValue = targetBg,
-                animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                label = "day_idx_bg"
-            )
-            val animBorder by animateColorAsState(
-                targetValue = targetBorder,
-                animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                label = "day_idx_border"
-            )
-            val animText by animateColorAsState(
-                targetValue = targetText,
-                animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                label = "day_idx_text"
-            )
-
             val shape = RoundedCornerShape(12.dp)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .then(
-                        if (isActive) {
-                            Modifier.shadow(
-                                elevation = 4.dp,
-                                shape = shape,
-                                ambientColor = accentColor.copy(alpha = 0.35f),
-                                spotColor = accentColor.copy(alpha = 0.45f)
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
                     .clip(shape)
-                    .background(animBg, shape)
+                    .background(targetBg, shape)
                     .border(
                         width = if (isToday && !isActive) 1.5.dp else 1.dp,
-                        color = animBorder,
+                        color = targetBorder,
                         shape = shape
                     )
                     .desktopHoverable(enabled = !isActive)
@@ -495,7 +435,7 @@ fun DayCapsuleStrip(
                     text = day,
                     fontSize = 13.sp,
                     fontWeight = if (isActive || isToday) FontWeight.Bold else FontWeight.Medium,
-                    color = animText
+                    color = targetText
                 )
             }
         }

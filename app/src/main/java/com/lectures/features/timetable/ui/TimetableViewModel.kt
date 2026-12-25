@@ -12,6 +12,7 @@ import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.TimetableEntry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class TimetableUiState(
     val isLoading: Boolean = true,
@@ -72,6 +74,7 @@ class TimetableViewModel(
     }
 
     private var scheduleJob: Job? = null
+    private val primaryScheduleLoaded = CompletableDeferred<Unit>()
 
     @Volatile
     private var lastArmedScheduleSignature: String? = null
@@ -100,6 +103,7 @@ class TimetableViewModel(
                             loadSchedule(newEnrolled)
                         } else {
                             _uiState.value = _uiState.value.copy(entries = emptyList(), isLoading = false)
+                            primaryScheduleLoaded.complete(Unit)
                         }
                     } else {
                         // User was peeking a friend's timetable; keep viewing friend's schedule but update enrolled anchor
@@ -111,21 +115,25 @@ class TimetableViewModel(
                         loadSchedule(prog)
                     } else {
                         _uiState.value = _uiState.value.copy(isLoading = false)
+                        primaryScheduleLoaded.complete(Unit)
                     }
                 }
             }
         }
         viewModelScope.launch {
+            withTimeoutOrNull(500L) { primaryScheduleLoaded.await() }
             repository.getAllNotes().collect { noteList ->
                 _uiState.value = _uiState.value.copy(notes = noteList.associateBy { it.naturalKey })
             }
         }
         viewModelScope.launch {
+            withTimeoutOrNull(500L) { primaryScheduleLoaded.await() }
             repository.getCustomEvents().collect { events ->
                 _uiState.value = _uiState.value.copy(customEvents = events)
             }
         }
         viewModelScope.launch {
+            withTimeoutOrNull(500L) { primaryScheduleLoaded.await() }
             repository.getAssignments().collect { assignmentList ->
                 _uiState.value = _uiState.value.copy(assignments = assignmentList)
             }
@@ -139,6 +147,7 @@ class TimetableViewModel(
                 entries = emptyList(),
                 isLoading = false
             )
+            primaryScheduleLoaded.complete(Unit)
             return
         }
         scheduleJob?.cancel()
@@ -148,6 +157,7 @@ class TimetableViewModel(
                     entries = entries,
                     isLoading = false
                 )
+                primaryScheduleLoaded.complete(Unit)
                 // Reconcile enrolled class reminders off the main thread only when the active schedule,
                 // lead preference, or note overrides actually change (avoids main-thread AlarmManager IPC churn).
                 if (!_uiState.value.isPeeking && entries.isNotEmpty() && (appContext != null || classAlarmScheduler != null)) {

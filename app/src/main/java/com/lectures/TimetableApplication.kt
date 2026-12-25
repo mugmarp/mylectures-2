@@ -54,7 +54,12 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
     private var startedActivitiesCount = 0
 
     private val firebaseReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val firstContentRendered = kotlinx.coroutines.CompletableDeferred<Unit>()
     private val initialDataReady = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun notifyFirstContentRendered() {
+        firstContentRendered.complete(Unit)
+    }
     @Volatile
     private var foregroundHousekeepingJob: kotlinx.coroutines.Job? = null
     @Volatile
@@ -116,6 +121,22 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
         } else {
             // Move all non-frame-critical initialization off the main thread so Activity renders immediately.
             applicationScope.launch {
+                // Fast local setup runs immediately (no GMS APK load)
+                com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this@TimetableApplication)
+                com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this@TimetableApplication)
+                com.lectures.core.notification.NotificationHelper.createNotificationChannels(this@TimetableApplication)
+                ensureInitialDataLoaded()
+                Log.d("StartupTrace", "initialDataReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
+
+                // Defer Firebase/Play Integrity GMS APK load (~80ms on AsyncTask #1) past the first
+                // populated timetable frames on returning launches so it never contends with Frames 1-3.
+                if (etagStore.isOnboardingCompleted()) {
+                    kotlinx.coroutines.withTimeoutOrNull(1200L) {
+                        firstContentRendered.await()
+                    }
+                    kotlinx.coroutines.delay(150L)
+                }
+
                 try {
                     if (com.google.firebase.FirebaseApp.getApps(this@TimetableApplication).isEmpty()) {
                         com.google.firebase.FirebaseApp.initializeApp(this@TimetableApplication)
@@ -145,13 +166,8 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
                     Log.d("StartupTrace", "firebaseReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
                 }
 
-                com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this@TimetableApplication)
-                com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this@TimetableApplication)
-                com.lectures.core.notification.NotificationHelper.createNotificationChannels(this@TimetableApplication)
                 feedbackManager.warmUpCache()
                 analyticsManager.warmUpCache()
-                ensureInitialDataLoaded()
-                Log.d("StartupTrace", "initialDataReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
 
                 // Defer WorkManager SQLite init outside the early interactive launch window.
                 kotlinx.coroutines.delay(4000L)

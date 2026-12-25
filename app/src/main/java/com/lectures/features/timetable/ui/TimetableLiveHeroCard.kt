@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -61,10 +60,10 @@ fun HappeningNowHeroCard(
                         shape = HeroCardShape
                     )
                 } else {
-                    Modifier.shadow(
-                        elevation = 8.dp,
-                        shape = HeroCardShape,
-                        ambientColor = heroStart.copy(alpha = 0.4f)
+                    Modifier.border(
+                        width = 1.dp,
+                        color = heroStart.copy(alpha = 0.18f),
+                        shape = HeroCardShape
                     )
                 }
             )

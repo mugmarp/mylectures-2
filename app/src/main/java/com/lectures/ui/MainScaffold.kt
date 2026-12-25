@@ -880,8 +880,8 @@ fun MainScaffold(
                                             Surface(
                                                 shape = RoundedCornerShape(24.dp),
                                                 color = navBg.copy(alpha = 0.96f),
-                                                tonalElevation = 6.dp,
-                                                shadowElevation = 8.dp,
+                                                tonalElevation = 4.dp,
+                                                shadowElevation = 4.dp,
                                                 border = BorderStroke(1.dp, navBorder),
                                                 modifier = Modifier
                                                     .widthIn(max = 440.dp)
@@ -898,22 +898,8 @@ fun MainScaffold(
                                                     tabs.forEachIndexed { index, tab ->
                                                         val isSelected = selectedTab == index
                                                         val icon = if (isSelected) filledIcons[index] else outlinedIcons[index]
-
-                                                        val pillColor by animateColorAsState(
-                                                            targetValue = if (isSelected) primaryBlue.copy(alpha = 0.14f) else Color.Transparent,
-                                                            animationSpec = MotionSpec.stateTween(180, reducedMotion),
-                                                            label = "pill_color"
-                                                        )
-                                                        val dockTint by animateColorAsState(
-                                                            targetValue = if (isSelected) primaryBlue else textMuted,
-                                                            animationSpec = MotionSpec.stateTween(180, reducedMotion),
-                                                            label = "dock_tint"
-                                                        )
-                                                        val iconScale by animateFloatAsState(
-                                                            targetValue = if (isSelected && !reducedMotion) 1.08f else 1.0f,
-                                                            animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                                                            label = "icon_scale"
-                                                        )
+                                                        val pillColor = if (isSelected) primaryBlue.copy(alpha = 0.14f) else Color.Transparent
+                                                        val dockTint = if (isSelected) primaryBlue else textMuted
 
                                                         Box(
                                                             modifier = Modifier
@@ -942,12 +928,7 @@ fun MainScaffold(
                                                                         imageVector = icon,
                                                                         contentDescription = tab,
                                                                         tint = dockTint,
-                                                                        modifier = Modifier
-                                                                            .size(if (windowInfo.dockIconOnly) 24.dp else 21.dp)
-                                                                            .graphicsLayer {
-                                                                                scaleX = iconScale
-                                                                                scaleY = iconScale
-                                                                            }
+                                                                        modifier = Modifier.size(if (windowInfo.dockIconOnly) 24.dp else 21.dp)
                                                                     )
                                                                 }
                                                                 if (!windowInfo.dockIconOnly) {
