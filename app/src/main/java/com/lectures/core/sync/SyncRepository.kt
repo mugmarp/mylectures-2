@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 
 class SyncRepository(
     private val db: AppDatabase,
@@ -43,6 +44,14 @@ class SyncRepository(
     }
     private val listenerLock = Any()
     private val liveTimetableMutex = Mutex()
+    // Single-threaded low-priority executor keeps Firestore snapshot parsing off the main thread
+    // while preserving listener callback ordering.
+    private val snapshotExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "lectures-firestore-sync").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+    }
     private val timetableListeners = mutableListOf<ListenerRegistration>()
     private val userListeners = mutableListOf<ListenerRegistration>()
     private var activeUserId: String? = null
@@ -64,13 +73,14 @@ class SyncRepository(
 
         // 1. Sync global Timetable collection (Read-Only)
         val entriesListener = store.collection("timetable")
-            .addSnapshotListener { snap, error ->
+            .addSnapshotListener(snapshotExecutor) { snap, error ->
                 if (error != null) {
                     Log.w(TAG, "Timetable snapshot listener error: ${error.message}")
                     _lastSyncError.value = error.localizedMessage ?: error.code.name
                     return@addSnapshotListener
                 }
                 val changes = snap?.documentChanges ?: return@addSnapshotListener
+                val parseStart = System.currentTimeMillis()
                 val toUpsert = mutableListOf<TimetableEntry>()
                 val toRemove = mutableListOf<String>()
 
@@ -85,6 +95,13 @@ class SyncRepository(
                         DocumentChange.Type.REMOVED -> toRemove.add(change.document.id)
                     }
                 }
+                val parseMs = System.currentTimeMillis() - parseStart
+                if (changes.isNotEmpty()) {
+                    Log.d(
+                        TAG,
+                        "StartupTrace: timetable snapshot parsed changes=${changes.size} upserts=${toUpsert.size} removals=${toRemove.size} in ${parseMs}ms on ${Thread.currentThread().name}"
+                    )
+                }
 
                 if (toUpsert.isNotEmpty() || toRemove.isNotEmpty()) {
                     scope.launch(Dispatchers.IO) {
@@ -95,7 +112,7 @@ class SyncRepository(
 
         // 1b. Sync dynamic Timetable Release & Version Metadata (Read-Only)
         val metadataListener = store.collection("timetable").document("metadata")
-            .addSnapshotListener { doc, error ->
+            .addSnapshotListener(snapshotExecutor) { doc, error ->
                 if (error != null) {
                     Log.w(TAG, "Timetable metadata listener error: ${error.message}")
                     return@addSnapshotListener
@@ -153,7 +170,7 @@ class SyncRepository(
 
         // 1c. Sync dynamic Academic Calendar (Read-Only)
         val calendarListener = store.collection("timetable").document("calendar")
-            .addSnapshotListener { doc, error ->
+            .addSnapshotListener(snapshotExecutor) { doc, error ->
                 if (error != null) {
                     Log.w(TAG, "Academic calendar listener error: ${error.message}")
                     return@addSnapshotListener
@@ -465,7 +482,7 @@ class SyncRepository(
 
         // Notes Listener
         val notesListener = userDoc.collection("notes")
-            .addSnapshotListener { snap, error ->
+            .addSnapshotListener(snapshotExecutor) { snap, error ->
                 if (error != null) {
                     Log.w(TAG, "User notes listener error: ${error.message}")
                     _lastSyncError.value = error.localizedMessage ?: error.code.name
@@ -485,7 +502,7 @@ class SyncRepository(
 
         // Events Listener (resolves local primary key id in O(1) via batch map to avoid N+1 SQLite queries)
         val eventsListener = userDoc.collection("events")
-            .addSnapshotListener { snap, error ->
+            .addSnapshotListener(snapshotExecutor) { snap, error ->
                 if (error != null) {
                     Log.w(TAG, "User events listener error: ${error.message}")
                     _lastSyncError.value = error.localizedMessage ?: error.code.name
@@ -505,7 +522,7 @@ class SyncRepository(
 
         // Assignments Listener (resolves local primary key id in O(1) via batch map to avoid N+1 SQLite queries)
         val assignmentsListener = userDoc.collection("assignments")
-            .addSnapshotListener { snap, error ->
+            .addSnapshotListener(snapshotExecutor) { snap, error ->
                 if (error != null) {
                     Log.w(TAG, "User assignments listener error: ${error.message}")
                     _lastSyncError.value = error.localizedMessage ?: error.code.name
@@ -525,7 +542,7 @@ class SyncRepository(
 
         val settingsListener = settingsManager?.let { mgr ->
             userDoc.collection("settings").document("preferences")
-                .addSnapshotListener { doc, error ->
+                .addSnapshotListener(snapshotExecutor) { doc, error ->
                     if (error != null) {
                         Log.w(TAG, "User settings listener error: ${error.message}")
                         _lastSyncError.value = error.localizedMessage ?: error.code.name
@@ -1055,20 +1072,50 @@ class SyncRepository(
         toRemove: List<String>
     ): Boolean = withContext(Dispatchers.IO) {
         liveTimetableMutex.withLock {
+            val applyStart = System.currentTimeMillis()
             db.withTransaction {
                 val upsertedKeys = toUpsert.map { it.naturalKey }.toSet()
-                if (toUpsert.isNotEmpty()) {
-                    db.timetableDao().upsertEntries(toUpsert)
-                }
                 val removalCandidates = toRemove.distinct().filterNot { it in upsertedKeys }
-                if (removalCandidates.isEmpty()) return@withTransaction true
+                val existingEntries = if (toUpsert.isNotEmpty() || removalCandidates.size > 1) {
+                    db.timetableDao().getAllEntriesSync()
+                } else {
+                    emptyList()
+                }
+                val existingByKey = existingEntries.associateBy { it.naturalKey }
 
-                val existingRemovals = removalCandidates.filter { key ->
-                    db.timetableDao().getEntryByNaturalKey(key) != null
+                // Skip identical rows so Room does not invalidate the timetable table and
+                // re-trigger downstream schedule matching + UI recompositions on every launch.
+                val changedUpserts = if (toUpsert.isNotEmpty()) {
+                    toUpsert.filter { incoming -> existingByKey[incoming.naturalKey] != incoming }
+                } else {
+                    emptyList()
+                }
+                if (changedUpserts.isNotEmpty()) {
+                    db.timetableDao().upsertEntries(changedUpserts)
+                }
+
+                if (removalCandidates.isEmpty()) {
+                    if (toUpsert.isNotEmpty()) {
+                        Log.d(
+                            TAG,
+                            "StartupTrace: timetable diff applied changed=${changedUpserts.size}/${toUpsert.size} removed=0 in ${System.currentTimeMillis() - applyStart}ms"
+                        )
+                    }
+                    return@withTransaction true
+                }
+
+                val existingRemovals = if (existingByKey.isNotEmpty() || removalCandidates.size > 1) {
+                    removalCandidates.filter { key -> key in existingByKey }
+                } else {
+                    removalCandidates.filter { key -> db.timetableDao().getEntryByNaturalKey(key) != null }
                 }
                 if (existingRemovals.isEmpty()) return@withTransaction true
 
-                val existingCount = db.timetableDao().getEntryCount()
+                val existingCount = if (existingByKey.isNotEmpty() || removalCandidates.size > 1) {
+                    existingEntries.size + changedUpserts.count { it.naturalKey !in existingByKey }
+                } else {
+                    db.timetableDao().getEntryCount()
+                }
                 val localMetaCount = db.timetableDao().getTimetableMetadataSync()?.totalSessions ?: 0
                 val baselineCount = maxOf(existingCount, localMetaCount)
                 val projectedCount = (existingCount - existingRemovals.size).coerceAtLeast(0)
@@ -1082,6 +1129,10 @@ class SyncRepository(
                 existingRemovals.forEach { key ->
                     db.timetableDao().deleteByNaturalKey(key)
                 }
+                Log.d(
+                    TAG,
+                    "StartupTrace: timetable diff applied changed=${changedUpserts.size}/${toUpsert.size} removed=${existingRemovals.size} in ${System.currentTimeMillis() - applyStart}ms"
+                )
                 true
             }
         }

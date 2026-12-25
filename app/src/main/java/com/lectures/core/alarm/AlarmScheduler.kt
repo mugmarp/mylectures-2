@@ -174,6 +174,22 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
+    private fun trackClassKeysBatch(naturalKeys: Collection<String>) {
+        if (naturalKeys.isEmpty()) return
+        synchronized(trackedKeysLock) {
+            val updated = (armedPrefs.getStringSet(KEY_ARMED_CLASS_KEYS, emptySet()) ?: emptySet()).toMutableSet()
+            var changed = false
+            for (key in naturalKeys) {
+                if (key.isNotBlank() && updated.add(key)) {
+                    changed = true
+                }
+            }
+            if (changed) {
+                armedPrefs.edit().putStringSet(KEY_ARMED_CLASS_KEYS, updated).apply()
+            }
+        }
+    }
+
     private fun untrackClassKey(naturalKey: String) {
         if (naturalKey.isBlank()) return
         synchronized(trackedKeysLock) {
@@ -228,7 +244,8 @@ class AlarmScheduler(private val context: Context) {
         minutesBefore: Int,
         isAlarm: Boolean = true,
         minLeadMs: Long = 0L,
-        preserveImminentExisting: Boolean = false
+        preserveImminentExisting: Boolean = false,
+        trackImmediately: Boolean = true
     ): Boolean {
         if (alarmManager == null) {
             Log.e(TAG, "AlarmManager service not available")
@@ -282,7 +299,7 @@ class AlarmScheduler(private val context: Context) {
                     PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
                 )
                 if (existing != null) {
-                    trackClassKey(entry.naturalKey)
+                    if (trackImmediately) trackClassKey(entry.naturalKey)
                     Log.d(TAG, "Preserving imminent pending alert for ${entry.courseCode} scheduled around $todayTrigger")
                     return true
                 }
@@ -329,7 +346,7 @@ class AlarmScheduler(private val context: Context) {
             label = "class alarm for ${entry.courseCode}",
             useAlarmClock = isAlarm
         )
-        if (scheduled) {
+        if (scheduled && trackImmediately) {
             trackClassKey(entry.naturalKey)
         }
         return scheduled
@@ -710,6 +727,7 @@ class AlarmScheduler(private val context: Context) {
             if (it.naturalKey.isNotBlank()) it.naturalKey else "${it.courseCode}|${it.dayOfWeek}|${it.startTime}"
         }
         var scheduledCount = 0
+        val keysToTrack = mutableListOf<String>()
         for (entry in uniqueClasses) {
             val customLead = customAlarmNotes[entry.naturalKey]
             val effectiveLead = customLead ?: leadMinutes
@@ -718,10 +736,15 @@ class AlarmScheduler(private val context: Context) {
                 entry = entry,
                 minutesBefore = effectiveLead,
                 isAlarm = effectiveIsAlarm,
-                preserveImminentExisting = preserveImminentExisting
+                preserveImminentExisting = preserveImminentExisting,
+                trackImmediately = false
             )
-            if (ok) scheduledCount++
+            if (ok) {
+                scheduledCount++
+                keysToTrack.add(entry.naturalKey)
+            }
         }
+        trackClassKeysBatch(keysToTrack)
         Log.d(TAG, "Scheduled $scheduledCount enrolled class alerts (lead = ${leadMinutes}m, preservedNotes = ${customAlarmNotes.size}) out of ${uniqueClasses.size} unique lectures")
         return scheduledCount
     }

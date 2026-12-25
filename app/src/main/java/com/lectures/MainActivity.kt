@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -85,15 +86,32 @@ class MainActivity : ComponentActivity() {
                 ) == 0f
             }.getOrDefault(false)
             if (prefersReducedMotion) {
-                splashScreenView.remove()
+                runCatching { splashScreenView.remove() }
+                Log.d("StartupTrace", "splash removed (reduced motion)")
                 return@setOnExitAnimationListener
             }
+            val removed = java.util.concurrent.atomic.AtomicBoolean(false)
+            lateinit var fallbackRemove: Runnable
+            val removeSplashOnce = {
+                if (removed.compareAndSet(false, true)) {
+                    splashScreenView.view.removeCallbacks(fallbackRemove)
+                    runCatching { splashScreenView.remove() }
+                    Log.d("StartupTrace", "splash removed")
+                }
+            }
+            fallbackRemove = Runnable { removeSplashOnce() }
+            // Safety fallback guarantees the overlay cannot remain stuck intercepting touches
+            // if the exit animation is canceled or dropped during a startup pause/config change.
+            splashScreenView.view.postDelayed(fallbackRemove, 300L)
             val iconView = splashScreenView.iconView
             splashScreenView.view.animate()
                 .alpha(0f)
                 .setDuration(140L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .withEndAction { splashScreenView.remove() }
+                .setListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) = removeSplashOnce()
+                    override fun onAnimationCancel(animation: android.animation.Animator) = removeSplashOnce()
+                })
                 .start()
             iconView?.animate()
                 ?.scaleX(1.06f)
@@ -102,6 +120,7 @@ class MainActivity : ComponentActivity() {
                 ?.setDuration(120L)
                 ?.start()
         }
+        Log.d("StartupTrace", "MainActivity.onCreate start")
         super.onCreate(savedInstanceState)
         val systemNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES

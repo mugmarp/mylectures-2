@@ -3,6 +3,7 @@ package com.lectures
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.room.Room
 import com.lectures.core.database.AppDatabase
@@ -46,6 +47,8 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
 
     private val _isAppInForeground = MutableStateFlow(false)
     val isAppInForeground: StateFlow<Boolean> = _isAppInForeground.asStateFlow()
+
+    private val appStartElapsedMs = SystemClock.elapsedRealtime()
 
     @Volatile
     private var startedActivitiesCount = 0
@@ -139,6 +142,7 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
                     Log.w(TAG, "Firebase App Check installation skipped or failed", e)
                 } finally {
                     firebaseReady.complete(Unit)
+                    Log.d("StartupTrace", "firebaseReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
                 }
 
                 com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this@TimetableApplication)
@@ -147,10 +151,12 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
                 feedbackManager.warmUpCache()
                 analyticsManager.warmUpCache()
                 ensureInitialDataLoaded()
+                Log.d("StartupTrace", "initialDataReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
 
-                // Defer WorkManager DB init until after the first frame settles.
-                kotlinx.coroutines.delay(2000L)
+                // Defer WorkManager SQLite init outside the early interactive launch window.
+                kotlinx.coroutines.delay(4000L)
                 schedulePeriodicTimetableSync()
+                Log.d("StartupTrace", "workManager scheduled at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
             }
         }
 
@@ -201,9 +207,10 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
                     if (inForeground) {
                         foregroundSyncJob = applicationScope.launch {
                             if (!isUnitTestEnvironment()) {
-                                kotlinx.coroutines.delay(800L)
+                                kotlinx.coroutines.delay(400L)
                             }
                             if (!_isAppInForeground.value) return@launch
+                            Log.d("StartupTrace", "attaching Firestore listeners at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms (signedIn=${user != null})")
                             syncRepository.startTimetableSync(applicationScope)
                             if (user != null) {
                                 syncRepository.startAllSync(
@@ -264,12 +271,13 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
         foregroundHousekeepingJob?.cancel()
         foregroundHousekeepingJob = applicationScope.launch {
             ensureInitialDataLoaded()
-            // Let the initial frame and Room timetable query finish without SQLite / IPC contention.
+            // Let the initial frame and Room timetable query settle before running housekeeping I/O.
             if (!isUnitTestEnvironment()) {
-                kotlinx.coroutines.delay(1200L)
+                kotlinx.coroutines.delay(1500L)
             }
             if (!_isAppInForeground.value) return@launch
             firebaseReady.await()
+            Log.d("StartupTrace", "foreground housekeeping start at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
             feedbackManager.flushPendingSubmissions()
             analyticsManager.warmUpCache()
             val prog = etagStore.getSavedProgramme() ?: ""
@@ -281,6 +289,7 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
                     reason = "app_foreground"
                 )
             }
+            Log.d("StartupTrace", "foreground housekeeping end at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
         }
     }
 

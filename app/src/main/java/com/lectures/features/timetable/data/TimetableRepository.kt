@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -171,7 +172,7 @@ class TimetableRepository(
         ).map { candidates ->
             val matched = candidates.filter { TimetableMatcher.entryMatchesGroup(it, params.cleanProgramme) }
             TimetableMatcher.deduplicateEntries(matched, params.cleanProgramme)
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().flowOn(Dispatchers.IO)
     }
 
     suspend fun getLocalScheduleSync(programme: String): List<TimetableEntry> {

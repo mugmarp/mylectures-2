@@ -1667,6 +1667,19 @@ object UniversityDirectory {
         return ALL_ROOMS.firstOrNull { it.matchesRoomString(clean) }
     }
 
+    private val LEVEL_GROUND_WORD_REGEX = Regex(".*\\b(GROUND\\s+FLOOR|GRND\\s+FLOOR|GROUND|GRND|GF|LG)\\b.*")
+    private val LEVEL_GROUND_CODE_REGEX = Regex(".*[A-Z]?G\\d{1,3}\\b.*")
+    private val LEVEL_FOURTH_WORD_REGEX = Regex(".*\\b(4TH|FOURTH|LEVEL\\s+4|FLOOR\\s+4|L4)\\b.*")
+    private val LEVEL_FOURTH_CODE_REGEX = Regex(".*[A-Z]?4\\d{2}\\b.*")
+    private val LEVEL_THIRD_WORD_REGEX = Regex(".*\\b(3RD|THIRD|LEVEL\\s+3|FLOOR\\s+3|L3)\\b.*")
+    private val LEVEL_THIRD_CODE_REGEX = Regex(".*[A-Z]?3\\d{2}\\b.*")
+    private val LEVEL_SECOND_WORD_REGEX = Regex(".*\\b(2ND|SECOND|LEVEL\\s+2|FLOOR\\s+2|L2)\\b.*")
+    private val LEVEL_SECOND_CODE_REGEX = Regex(".*[A-Z]?2\\d{2}\\b.*")
+    private val LEVEL_FIRST_WORD_REGEX = Regex(".*\\b(1ST|FIRST|LEVEL\\s+1|FLOOR\\s+1|L1)\\b.*")
+    private val LEVEL_FIRST_CODE_REGEX = Regex(".*[A-Z]?1\\d{2}\\b.*")
+    private val levelResolutionCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private const val LEVEL_MISS_SENTINEL = -1
+
     /**
      * Resolves the floor/level for any room string or room code.
      * Checks authoritative room directory first, and falls back to smart naming heuristics.
@@ -1678,29 +1691,27 @@ object UniversityDirectory {
             clean.equals("NONE", ignoreCase = true) || clean.equals("N/A", ignoreCase = true)) {
             return null
         }
-        val found = findRoom(clean)
-        if (found != null) return found.level
-
-        // Smart heuristics for room codes / custom room inputs
         val upper = clean.uppercase(java.util.Locale.ROOT)
-        return when {
-            Regex(".*\\b(GROUND\\s+FLOOR|GRND\\s+FLOOR|GROUND|GRND|GF|LG)\\b.*").matches(upper) ||
-                    Regex(".*[A-Z]?G\\d{1,3}\\b.*").matches(upper) -> BuildingLevel.GROUND
-
-            Regex(".*\\b(4TH|FOURTH|LEVEL\\s+4|FLOOR\\s+4|L4)\\b.*").matches(upper) ||
-                    Regex(".*[A-Z]?4\\d{2}\\b.*").matches(upper) -> BuildingLevel.FOURTH
-
-            Regex(".*\\b(3RD|THIRD|LEVEL\\s+3|FLOOR\\s+3|L3)\\b.*").matches(upper) ||
-                    Regex(".*[A-Z]?3\\d{2}\\b.*").matches(upper) -> BuildingLevel.THIRD
-
-            Regex(".*\\b(2ND|SECOND|LEVEL\\s+2|FLOOR\\s+2|L2)\\b.*").matches(upper) ||
-                    Regex(".*[A-Z]?2\\d{2}\\b.*").matches(upper) -> BuildingLevel.SECOND
-
-            Regex(".*\\b(1ST|FIRST|LEVEL\\s+1|FLOOR\\s+1|L1)\\b.*").matches(upper) ||
-                    Regex(".*[A-Z]?1\\d{2}\\b.*").matches(upper) -> BuildingLevel.FIRST
-
-            else -> null
+        levelResolutionCache[upper]?.let { cached ->
+            return if (cached == LEVEL_MISS_SENTINEL) null else BuildingLevel.fromFloorNumber(cached)
         }
+
+        val found = findRoom(clean)
+        val resolved = if (found != null) {
+            found.level
+        } else {
+            // Smart heuristics for room codes / custom room inputs
+            when {
+                LEVEL_GROUND_WORD_REGEX.matches(upper) || LEVEL_GROUND_CODE_REGEX.matches(upper) -> BuildingLevel.GROUND
+                LEVEL_FOURTH_WORD_REGEX.matches(upper) || LEVEL_FOURTH_CODE_REGEX.matches(upper) -> BuildingLevel.FOURTH
+                LEVEL_THIRD_WORD_REGEX.matches(upper) || LEVEL_THIRD_CODE_REGEX.matches(upper) -> BuildingLevel.THIRD
+                LEVEL_SECOND_WORD_REGEX.matches(upper) || LEVEL_SECOND_CODE_REGEX.matches(upper) -> BuildingLevel.SECOND
+                LEVEL_FIRST_WORD_REGEX.matches(upper) || LEVEL_FIRST_CODE_REGEX.matches(upper) -> BuildingLevel.FIRST
+                else -> null
+            }
+        }
+        levelResolutionCache[upper] = resolved?.floorNumber ?: LEVEL_MISS_SENTINEL
+        return resolved
     }
 
     fun roomsForCampus(campus: String?): List<RoomItem> =
