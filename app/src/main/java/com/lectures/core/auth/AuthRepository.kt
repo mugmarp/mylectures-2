@@ -35,33 +35,43 @@ import kotlinx.coroutines.withContext
  */
 class AuthRepository private constructor() {
 
-    private val auth: FirebaseAuth? = if (com.lectures.TimetableApplication.isUnitTestEnvironment()) {
-        null
-    } else {
-        try {
-            FirebaseAuth.getInstance()
-        } catch (e: Throwable) {
-            Log.w(TAG, "FirebaseAuth initialization warning: ${e.message}")
-            null
+    @Volatile
+    private var authInstance: FirebaseAuth? = null
+
+    private fun resolveAuth(): FirebaseAuth? {
+        if (com.lectures.TimetableApplication.isUnitTestEnvironment()) return null
+        authInstance?.let { return it }
+        return synchronized(this) {
+            authInstance?.let { return it }
+            try {
+                FirebaseAuth.getInstance().also { instance ->
+                    authInstance = instance
+                    _currentUser.value = instance.currentUser
+                    instance.addAuthStateListener { firebaseAuth ->
+                        _currentUser.value = firebaseAuth.currentUser
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "FirebaseAuth initialization warning: ${e.message}")
+                null
+            }
         }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val _currentUser = MutableStateFlow<FirebaseUser?>(auth?.currentUser)
+    private val _currentUser = MutableStateFlow<FirebaseUser?>(null)
     val currentUser: StateFlow<FirebaseUser?> = _currentUser.asStateFlow()
 
     init {
-        auth?.addAuthStateListener { firebaseAuth ->
-            _currentUser.value = firebaseAuth.currentUser
-        }
+        resolveAuth()
     }
 
     /**
      * Initiates Google Sign-In using Android's Jetpack CredentialManager.
      */
     suspend fun signInWithGoogle(context: Context): Result<FirebaseUser> {
-        val firebaseAuth = auth ?: return Result.failure(
+        val firebaseAuth = resolveAuth() ?: return Result.failure(
             IllegalStateException("Firebase Auth is not available on this device.")
         )
 
@@ -137,7 +147,7 @@ class AuthRepository private constructor() {
             Log.w(TAG, "Clear credential state notice: ${e.message}")
         }
         try {
-            auth?.signOut()
+            resolveAuth()?.signOut()
         } catch (e: Throwable) {
             Log.w(TAG, "FirebaseAuth sign out error: ${e.message}")
         }

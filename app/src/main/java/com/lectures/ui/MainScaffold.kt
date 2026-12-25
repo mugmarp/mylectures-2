@@ -180,9 +180,13 @@ fun MainScaffold(
 
     val scope = rememberCoroutineScope()
     val initialProg = remember { repository.getInitialProgramme() }
-    val savedProgramme by repository.programmePref.collectAsState(initial = initialProg)
+    val savedProgramme by remember(repository, initialProg) {
+        if (!initialProg.isNullOrBlank()) repository.etagStore.programmePref else repository.programmePref
+    }.collectAsState(initial = initialProg)
     val initialOnboarding = remember { repository.isOnboardingCompleted() }
-    val onboardingCompleted by repository.onboardingCompletedPref.collectAsState(initial = initialOnboarding)
+    val onboardingCompleted by remember(repository, initialOnboarding) {
+        if (initialOnboarding) repository.etagStore.onboardingCompletedPref else repository.onboardingCompletedPref
+    }.collectAsState(initial = initialOnboarding)
 
     var navState by rememberSaveable(stateSaver = AppNavStateSaver) {
         mutableStateOf<AppNavState>(

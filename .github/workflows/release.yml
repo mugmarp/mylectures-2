@@ -10,6 +10,11 @@ on:
         description: 'Release tag in vX.Y.Z format (e.g. v1.2.0)'
         required: true
         type: string
+      version_code:
+        description: 'Optional Android versionCode integer (auto-increments if blank and tag differs)'
+        required: false
+        default: ''
+        type: string
       draft:
         description: 'Create as draft release'
         required: false
@@ -40,10 +45,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate release tag and app version
+      - name: Validate release tag and resolve app version
         id: version
         env:
           INPUT_TAG: ${{ inputs.tag || '' }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code || '' }}
           IS_DRAFT: ${{ inputs.draft || false }}
           IS_PRERELEASE: ${{ inputs.prerelease || false }}
         run: |
@@ -60,39 +66,64 @@ jobs:
           fi
 
           TAG_VERSION="${TAG#v}"
-          GRADLE_VERSION_NAME=$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
-          GRADLE_VERSION_CODE=$(sed -n 's/.*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          GRADLE_VERSION_NAME=$(sed -n 's/.*defaultVersionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          if [ -z "$GRADLE_VERSION_NAME" ]; then
+            GRADLE_VERSION_NAME=$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          fi
+          GRADLE_VERSION_CODE=$(sed -n 's/.*defaultVersionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          if [ -z "$GRADLE_VERSION_CODE" ]; then
+            GRADLE_VERSION_CODE=$(sed -n 's/.*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          fi
 
           if [ -z "$GRADLE_VERSION_NAME" ] || [ -z "$GRADLE_VERSION_CODE" ]; then
-            echo "::error::Could not parse versionName/versionCode from app/build.gradle.kts."
+            echo "::error::Could not parse versionName/versionCode defaults from app/build.gradle.kts."
             exit 1
           fi
 
-          if [ "$GRADLE_VERSION_NAME" != "$TAG_VERSION" ]; then
-            echo "::error::Tag version '$TAG_VERSION' does not match app/build.gradle.kts versionName '$GRADLE_VERSION_NAME'. Bump versionName (and versionCode) before releasing."
-            exit 1
-          fi
-
-          if [ -f version.json ]; then
-            JSON_VERSION_NAME=$(python3 -c 'import json; print(json.load(open("version.json")).get("versionName", ""))')
-            JSON_VERSION_CODE=$(python3 -c 'import json; print(json.load(open("version.json")).get("versionCode", ""))')
-            if [ "$JSON_VERSION_NAME" != "$TAG_VERSION" ] || [ "$JSON_VERSION_CODE" != "$GRADLE_VERSION_CODE" ]; then
-              if [ "$IS_DRAFT" = "true" ] || [ "$IS_PRERELEASE" = "true" ]; then
-                echo "::warning::version.json ($JSON_VERSION_NAME / code $JSON_VERSION_CODE) does not match $TAG_VERSION / code $GRADLE_VERSION_CODE."
-              else
-                echo "::error::version.json ($JSON_VERSION_NAME / code $JSON_VERSION_CODE) must match app/build.gradle.kts ($TAG_VERSION / code $GRADLE_VERSION_CODE) for an official release."
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            RESOLVED_VERSION_NAME="$TAG_VERSION"
+            RAW_CODE="${INPUT_VERSION_CODE//[$' \t\r\n']/}"
+            if [ -n "$RAW_CODE" ]; then
+              if ! printf '%s' "$RAW_CODE" | grep -qE '^[1-9][0-9]*$'; then
+                echo "::error::Invalid version_code '$INPUT_VERSION_CODE'. Must be a positive integer."
                 exit 1
               fi
+              RESOLVED_VERSION_CODE="$RAW_CODE"
+            elif [ "$TAG_VERSION" = "$GRADLE_VERSION_NAME" ]; then
+              RESOLVED_VERSION_CODE="$GRADLE_VERSION_CODE"
+            else
+              RESOLVED_VERSION_CODE=$((GRADLE_VERSION_CODE + 1))
             fi
+            echo "Manual release override resolved: versionName=$RESOLVED_VERSION_NAME, versionCode=$RESOLVED_VERSION_CODE (repo defaults: $GRADLE_VERSION_NAME / $GRADLE_VERSION_CODE)"
           else
-            echo "::warning::version.json not found at repository root; in-app update checker will fall back to GitHub Releases API."
+            RESOLVED_VERSION_NAME="$GRADLE_VERSION_NAME"
+            RESOLVED_VERSION_CODE="$GRADLE_VERSION_CODE"
+            if [ "$GRADLE_VERSION_NAME" != "$TAG_VERSION" ]; then
+              echo "::error::Tag version '$TAG_VERSION' does not match app/build.gradle.kts versionName '$GRADLE_VERSION_NAME'. Bump versionName (and versionCode) or run manually via workflow_dispatch."
+              exit 1
+            fi
+
+            if [ -f version.json ]; then
+              JSON_VERSION_NAME=$(python3 -c 'import json; print(json.load(open("version.json")).get("versionName", ""))')
+              JSON_VERSION_CODE=$(python3 -c 'import json; print(json.load(open("version.json")).get("versionCode", ""))')
+              if [ "$JSON_VERSION_NAME" != "$TAG_VERSION" ] || [ "$JSON_VERSION_CODE" != "$GRADLE_VERSION_CODE" ]; then
+                if [ "$IS_DRAFT" = "true" ] || [ "$IS_PRERELEASE" = "true" ]; then
+                  echo "::warning::version.json ($JSON_VERSION_NAME / code $JSON_VERSION_CODE) does not match $TAG_VERSION / code $GRADLE_VERSION_CODE."
+                else
+                  echo "::error::version.json ($JSON_VERSION_NAME / code $JSON_VERSION_CODE) must match app/build.gradle.kts ($TAG_VERSION / code $GRADLE_VERSION_CODE) for a tag-pushed official release."
+                  exit 1
+                fi
+              fi
+            else
+              echo "::warning::version.json not found at repository root; in-app update checker will fall back to GitHub Releases API."
+            fi
           fi
 
-          echo "Validated release: $TAG (versionName=$GRADLE_VERSION_NAME, versionCode=$GRADLE_VERSION_CODE)"
+          echo "Validated release: $TAG (versionName=$RESOLVED_VERSION_NAME, versionCode=$RESOLVED_VERSION_CODE)"
           {
             echo "tag=$TAG"
-            echo "version_name=$GRADLE_VERSION_NAME"
-            echo "version_code=$GRADLE_VERSION_CODE"
+            echo "version_name=$RESOLVED_VERSION_NAME"
+            echo "version_code=$RESOLVED_VERSION_CODE"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
@@ -218,7 +249,9 @@ jobs:
           STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        run: ./gradlew assembleRelease --stacktrace --no-daemon
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: ./gradlew assembleRelease -PversionName="${VERSION_NAME}" -PversionCode="${VERSION_CODE}" --stacktrace --no-daemon
 
       - name: Verify release APK signature and stage assets
         id: verify
@@ -273,12 +306,28 @@ jobs:
           ASSET_APK="dist/lectures-${TAG}.apk"
           cp "$APK" "$ASSET_APK"
           (cd dist && sha256sum "lectures-${TAG}.apk" > "lectures-${TAG}.apk.sha256")
+          ASSET_VERSION_JSON="dist/version.json"
+          VERSION_NAME="${{ steps.version.outputs.version_name }}" \
+          VERSION_CODE="${{ steps.version.outputs.version_code }}" \
+          python3 -c '
+          import json, os
+          base = {}
+          if os.path.exists("version.json"):
+              with open("version.json") as f:
+                  base = json.load(f)
+          base["versionName"] = os.environ["VERSION_NAME"]
+          base["versionCode"] = int(os.environ["VERSION_CODE"])
+          with open("dist/version.json", "w") as f:
+              json.dump(base, f, indent=2)
+              f.write("\n")
+          '
           APK_SHA256=$(awk '{print $1}' "dist/lectures-${TAG}.apk.sha256")
           APK_SIZE=$(du -h "$ASSET_APK" | cut -f1)
 
           {
             echo "asset_apk=$ASSET_APK"
             echo "asset_sha256=dist/lectures-${TAG}.apk.sha256"
+            echo "asset_version_json=$ASSET_VERSION_JSON"
             echo "apk_sha256=$APK_SHA256"
             echo "apk_size=$APK_SIZE"
             echo "cert_sha1=$ACTUAL"
@@ -297,6 +346,7 @@ jobs:
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           ASSET_APK: ${{ steps.verify.outputs.asset_apk }}
           ASSET_SHA256: ${{ steps.verify.outputs.asset_sha256 }}
+          ASSET_VERSION_JSON: ${{ steps.verify.outputs.asset_version_json }}
           APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
           APK_SIZE: ${{ steps.verify.outputs.apk_size }}
           CERT_SHA1: ${{ steps.verify.outputs.cert_sha1 }}
@@ -320,7 +370,7 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; uploading updated APK and checksum."
-            gh release upload "$TAG" "$ASSET_APK" "$ASSET_SHA256" --clobber
+            gh release upload "$TAG" "$ASSET_APK" "$ASSET_SHA256" "$ASSET_VERSION_JSON" --clobber
           else
             FLAGS=(--title "Lectures ${TAG}" --generate-notes --notes-file "$EXTRA_NOTES")
             if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
@@ -332,7 +382,7 @@ jobs:
             if [ "$IS_PRERELEASE" = "true" ]; then
               FLAGS+=(--prerelease)
             fi
-            gh release create "$TAG" "$ASSET_APK" "$ASSET_SHA256" "${FLAGS[@]}"
+            gh release create "$TAG" "$ASSET_APK" "$ASSET_SHA256" "$ASSET_VERSION_JSON" "${FLAGS[@]}"
           fi
           rm -f "$EXTRA_NOTES"
 

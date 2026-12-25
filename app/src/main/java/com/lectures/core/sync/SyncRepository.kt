@@ -46,10 +46,12 @@ class SyncRepository(
     private val liveTimetableMutex = Mutex()
     // Single-threaded low-priority executor keeps Firestore snapshot parsing off the main thread
     // while preserving listener callback ordering.
-    private val snapshotExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "lectures-firestore-sync").apply {
-            isDaemon = true
-            priority = Thread.NORM_PRIORITY - 1
+    private val snapshotExecutor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "lectures-firestore-sync").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY - 1
+            }
         }
     }
     private val timetableListeners = mutableListOf<ListenerRegistration>()
@@ -495,6 +497,8 @@ class SyncRepository(
                     note to (change.type == DocumentChange.Type.REMOVED)
                 }
                 if (snapshotChanges.isEmpty()) return@addSnapshotListener
+                val stillActive = synchronized(listenerLock) { activeUserId == userId }
+                if (!stillActive) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
                     applyNoteSnapshotChanges(userId, snapshotChanges)
                 }
@@ -515,6 +519,8 @@ class SyncRepository(
                     event to (change.type == DocumentChange.Type.REMOVED)
                 }
                 if (snapshotChanges.isEmpty()) return@addSnapshotListener
+                val stillActive = synchronized(listenerLock) { activeUserId == userId }
+                if (!stillActive) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
                     applyEventSnapshotChanges(userId, snapshotChanges)
                 }
@@ -535,6 +541,8 @@ class SyncRepository(
                     assignment to (change.type == DocumentChange.Type.REMOVED)
                 }
                 if (snapshotChanges.isEmpty()) return@addSnapshotListener
+                val stillActive = synchronized(listenerLock) { activeUserId == userId }
+                if (!stillActive) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
                     applyAssignmentSnapshotChanges(userId, snapshotChanges)
                 }
@@ -550,6 +558,8 @@ class SyncRepository(
                     }
                     if (doc == null || !doc.exists() || doc.data == null) return@addSnapshotListener
                     val remoteSettings = UserSettingsSyncPayload.fromMap(doc.data!!)
+                    val stillActive = synchronized(listenerLock) { activeUserId == userId }
+                    if (!stillActive) return@addSnapshotListener
                     scope.launch(Dispatchers.IO) {
                         syncSettingsSnapshotUpdate(remoteSettings, mgr)
                     }
@@ -1112,7 +1122,11 @@ class SyncRepository(
                 if (existingRemovals.isEmpty()) return@withTransaction true
 
                 val existingCount = if (existingByKey.isNotEmpty() || removalCandidates.size > 1) {
-                    existingEntries.size + changedUpserts.count { it.naturalKey !in existingByKey }
+                    val distinctNewKeys = changedUpserts.asSequence()
+                        .map { it.naturalKey }
+                        .distinct()
+                        .count { it !in existingByKey }
+                    existingEntries.size + distinctNewKeys
                 } else {
                     db.timetableDao().getEntryCount()
                 }

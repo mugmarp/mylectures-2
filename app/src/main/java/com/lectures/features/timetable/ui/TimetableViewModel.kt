@@ -78,7 +78,13 @@ class TimetableViewModel(
 
     init {
         viewModelScope.launch {
-            repository.programmePref.collect { pref ->
+            val initialProg = repository.getInitialProgramme()?.trim().orEmpty()
+            val programmeSource = if (initialProg.isNotEmpty()) {
+                repository.etagStore.programmePref
+            } else {
+                repository.programmePref
+            }
+            programmeSource.collect { pref ->
                 val newEnrolled = pref?.trim() ?: ""
                 val current = _uiState.value
                 val wasPeeking = current.isPeeking

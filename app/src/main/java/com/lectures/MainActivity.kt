@@ -169,8 +169,9 @@ class MainActivity : ComponentActivity() {
             val app = application as? TimetableApplication
             val repo = app?.repository
             val initialThemeModeStr = remember { repo?.getThemeMode() ?: "LIGHT" }
+            val initialAccentIndex = remember { repo?.etagStore?.getThemeAccent() ?: 0 }
             val themeModeStr by (repo?.themeModePref ?: flowOf(initialThemeModeStr)).collectAsState(initial = initialThemeModeStr)
-            val accentIndex by (repo?.themeAccentPref ?: flowOf(0)).collectAsState(initial = 0)
+            val accentIndex by (repo?.themeAccentPref ?: flowOf(initialAccentIndex)).collectAsState(initial = initialAccentIndex)
 
             val themeMode = remember(themeModeStr) {
                 try {

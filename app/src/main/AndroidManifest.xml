@@ -97,6 +97,13 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!-- Disable automatic Firebase init on the main thread during bindApplication;
+             TimetableApplication initializes FirebaseApp and App Check on Dispatchers.IO. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
     </application>
 
 </manifest>

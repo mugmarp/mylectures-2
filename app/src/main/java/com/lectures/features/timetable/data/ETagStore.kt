@@ -158,6 +158,7 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
 
     private val _themeAccentPref = MutableStateFlow(prefs.getInt(THEME_ACCENT_KEY, 0))
     val themeAccentPref: Flow<Int> = _themeAccentPref.asStateFlow()
+    fun getThemeAccent(): Int = prefs.getInt(THEME_ACCENT_KEY, 0)
 
     private val _notificationsEnabledPref = MutableStateFlow(prefs.getBoolean(NOTIFICATIONS_ENABLED_KEY, true))
     val notificationsEnabledPref: Flow<Boolean> = _notificationsEnabledPref.asStateFlow()

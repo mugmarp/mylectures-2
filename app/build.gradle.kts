@@ -17,8 +17,12 @@ android {
     applicationId = "com.lectures.must"
     minSdk = 26
     targetSdk = 35
-    versionCode = 3
-    versionName = "1.1.1"
+    val defaultVersionCode = 3
+    val defaultVersionName = "1.1.1"
+    val overrideVersionCode = (project.findProperty("versionCode") as? String)?.trim()?.toIntOrNull()
+    val overrideVersionName = (project.findProperty("versionName") as? String)?.trim()?.takeIf { it.isNotBlank() }
+    versionCode = overrideVersionCode ?: defaultVersionCode
+    versionName = overrideVersionName ?: defaultVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
