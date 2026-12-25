@@ -812,7 +812,7 @@ class SyncRepository(
                 "email" to email?.take(254),
                 "photoUrl" to photoUrl?.take(512),
                 "updatedAt" to System.currentTimeMillis()
-            )
+            ).filterValues { it != null }
             store.collection("users").document(userId)
                 .set(payload, SetOptions.merge())
                 .await()

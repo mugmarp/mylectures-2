@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -389,7 +390,9 @@ internal fun AccountProfileHeader(
                     text = if (!lastSyncedLabel.isNullOrBlank()) "Cloud Sync Active · $lastSyncedLabel" else "Cloud Sync Active",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = ext.successText
+                    color = ext.successText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

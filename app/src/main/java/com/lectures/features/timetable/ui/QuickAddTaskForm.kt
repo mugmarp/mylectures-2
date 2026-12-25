@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.core.alarm.TaskDateTimeParser
 import com.lectures.features.timetable.domain.TaskCategory
+import com.lectures.ui.LocalAppTheme
+import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.components.ExactAlarmPermissionNotice
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.rememberLecturesWindow
@@ -144,14 +146,28 @@ internal fun QuickAddTaskForm(
     )
     Spacer(modifier = Modifier.height(8.dp))
 
+    val isDark = LocalAppTheme.current.isDark
+    val ext = LocalExtendedColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         listOf(
-            Triple("High", Color(0xFFE11D48), Color(0xFFFFE4E6)),
-            Triple("Medium", Color(0xFFD97706), Color(0xFFFEF3C7)),
-            Triple("Low", Color(0xFF2563EB), Color(0xFFEFF6FF))
+            Triple(
+                "High",
+                if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48),
+                if (isDark) Color(0xFFFB7185).copy(alpha = 0.18f) else ext.dangerBg
+            ),
+            Triple(
+                "Medium",
+                ext.warningText,
+                ext.warningBg
+            ),
+            Triple(
+                "Low",
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            )
         ).forEach { (prio, textColor, bgColor) ->
             val isSelected = taskPriority.equals(prio, ignoreCase = true)
             Card(
@@ -247,7 +263,14 @@ internal fun QuickAddTaskForm(
             ) {
                 AssistChip(
                     onClick = onOpenCoursePicker,
-                    label = { Text("Select Course ▼", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    label = { Text("Select Course", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
                     modifier = Modifier.desktopHandCursor()
                 )
                 courseSuggestions.forEach { code ->
@@ -266,7 +289,14 @@ internal fun QuickAddTaskForm(
                 item {
                     AssistChip(
                         onClick = onOpenCoursePicker,
-                        label = { Text("Select Course ▼", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text("Select Course", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
                         modifier = Modifier.desktopHandCursor()
                     )
                 }
@@ -469,7 +499,7 @@ internal fun QuickAddTaskForm(
         )
     }
 
-    if (taskReminderMinutes != null) {
+    if (taskReminderMinutes != null && taskReminderMinutes > 0) {
         Spacer(modifier = Modifier.height(8.dp))
         ExactAlarmPermissionNotice(visible = true)
     }

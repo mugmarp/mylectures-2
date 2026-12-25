@@ -54,12 +54,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val startupEtagStore = (application as? TimetableApplication)?.etagStore
+        val startupSavedMode = runCatching {
+            ThemeMode.valueOf((startupEtagStore?.getThemeMode() ?: "LIGHT").uppercase(java.util.Locale.ROOT))
+        }.getOrDefault(ThemeMode.LIGHT)
         var initialAppliedNightMode: Int? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val etagStore = (application as? TimetableApplication)?.etagStore
-            val savedMode = runCatching {
-                ThemeMode.valueOf((etagStore?.getThemeMode() ?: "LIGHT").uppercase(java.util.Locale.ROOT))
-            }.getOrDefault(ThemeMode.LIGHT)
+            val savedMode = startupSavedMode
+            val etagStore = startupEtagStore
             val targetNightMode = when (savedMode) {
                 ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
                 ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
@@ -101,10 +103,6 @@ class MainActivity : ComponentActivity() {
                 ?.start()
         }
         super.onCreate(savedInstanceState)
-        val startupEtagStore = (application as? TimetableApplication)?.etagStore
-        val startupSavedMode = runCatching {
-            ThemeMode.valueOf((startupEtagStore?.getThemeMode() ?: "LIGHT").uppercase(java.util.Locale.ROOT))
-        }.getOrDefault(ThemeMode.LIGHT)
         val systemNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val initialWindowDark = when (startupSavedMode) {

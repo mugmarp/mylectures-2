@@ -13,7 +13,7 @@ import com.lectures.ui.LocalExtendedColors
 /**
  * Edge-to-Edge Top Bar Header with rounded bottom corners.
  * - Extends edge-to-edge behind the Android system status bar
- * - Frosted translucent 0.96f background surface with subtle bottom border
+ * - Opaque card background surface with subtle bottom border (prevents scrolled text ghosting)
  * - Rounded bottom corners (22.dp) curving into the page content below
  * - Static properties: Zero scroll listeners, zero recalculations, completely eliminated flicker.
  */

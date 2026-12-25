@@ -45,13 +45,20 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
         prefs.edit().putLong(SETTINGS_UPDATED_AT_KEY, timestamp).apply()
     }
 
-    fun getLastCloudSyncLabel(): String? = prefs.getString(LAST_CLOUD_SYNC_LABEL_KEY, null)?.ifBlank { null }
+    private val _lastCloudSyncLabelPref = MutableStateFlow(
+        prefs.getString(LAST_CLOUD_SYNC_LABEL_KEY, null)?.ifBlank { null }
+    )
+    val lastCloudSyncLabelPref: kotlinx.coroutines.flow.StateFlow<String?> = _lastCloudSyncLabelPref.asStateFlow()
+
+    fun getLastCloudSyncLabel(): String? = _lastCloudSyncLabelPref.value
 
     fun setLastCloudSyncLabel(label: String?) {
+        val normalized = label?.ifBlank { null }
         prefs.edit().apply {
-            if (label.isNullOrBlank()) remove(LAST_CLOUD_SYNC_LABEL_KEY)
-            else putString(LAST_CLOUD_SYNC_LABEL_KEY, label)
+            if (normalized == null) remove(LAST_CLOUD_SYNC_LABEL_KEY)
+            else putString(LAST_CLOUD_SYNC_LABEL_KEY, normalized)
         }.apply()
+        _lastCloudSyncLabelPref.value = normalized
     }
 
     private val _timetableVersionPref = MutableStateFlow(prefs.getString(TIMETABLE_VERSION_KEY, "Final Timetable") ?: "Final Timetable")

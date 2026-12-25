@@ -364,9 +364,7 @@ fun VacantRoomsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (isLiveNow) ext.successBg else accentColor.copy(alpha = 0.12f),
+                            Box(
                                 modifier = Modifier
                                     .weight(1f, fill = false)
                                     .minimumInteractiveComponentSize()
@@ -377,34 +375,40 @@ fun VacantRoomsScreen(
                                         } else {
                                             showFilterSheet = true
                                         }
-                                    }
+                                    },
+                                contentAlignment = Alignment.CenterStart
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isLiveNow) ext.successBg else accentColor.copy(alpha = 0.12f)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .background(if (isLiveNow) ext.successIcon else accentColor, CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = if (isLiveNow) "Live Now · $queryDay $queryTime" else "$queryDay · $queryTime",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isLiveNow) ext.successText else accentColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowDropDown,
-                                        contentDescription = if (showDesktopSplit) "Select query time" else "Open Filter and Schedule Options",
-                                        tint = if (isLiveNow) ext.successText else accentColor,
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .background(if (isLiveNow) ext.successIcon else accentColor, CircleShape)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = if (isLiveNow) "Live Now · $queryDay $queryTime" else "$queryDay · $queryTime",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isLiveNow) ext.successText else accentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = if (showDesktopSplit) "Select query time" else "Open Filter and Schedule Options",
+                                            tint = if (isLiveNow) ext.successText else accentColor,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
                             }
                             if (roomAcademicContext.isLecturesPaused) {
@@ -931,7 +935,10 @@ private fun VacantRoomsStatusSummaryRow(
                 text = if (isLiveNow) "$freeCount free now" else "$queryDay $queryTime · $freeCount free",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = ext.successText
+                color = ext.successText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (occupiedCount > 0) {
                 Text(

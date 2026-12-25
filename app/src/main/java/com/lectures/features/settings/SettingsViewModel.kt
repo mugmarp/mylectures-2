@@ -210,12 +210,22 @@ class SettingsViewModel(
         }
 
         viewModelScope.launch {
-            AuthRepository.getInstance().currentUser.collect { user ->
+            kotlinx.coroutines.flow.combine(
+                AuthRepository.getInstance().currentUser,
+                repository.etagStore.lastCloudSyncLabelPref
+            ) { user, lastSyncLabel ->
+                user to lastSyncLabel
+            }.collect { (user, lastSyncLabel) ->
                 if (user != null) {
+                    val statusText = if (!lastSyncLabel.isNullOrBlank()) {
+                        lastSyncLabel
+                    } else {
+                        "Signed in as ${user.displayName ?: user.email ?: "Student"}"
+                    }
                     _uiState.value = _uiState.value.copy(
                         userAccountEmail = user.email ?: user.displayName ?: user.uid,
                         isCloudSyncActive = true,
-                        userDataBackupStatus = "Signed in as ${user.displayName ?: user.email ?: "Student"}"
+                        userDataBackupStatus = statusText
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
@@ -232,13 +242,23 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isBackingUpUserData = true, errorMessage = null, successMessage = null)
             try {
-                val currentUid = try {
-                    AuthRepository.getInstance().currentUser.value?.uid
+                val currentUser = try {
+                    AuthRepository.getInstance().currentUser.value
                 } catch (_: Throwable) { null }
+                val currentUid = currentUser?.uid
 
                 val stats = withContext(ioDispatcher) {
                     if (currentUid != null) {
-                        repository.performFullUserSync(currentUid)
+                        val resultStats = repository.performFullUserSync(currentUid)
+                        if (resultStats != null && resultStats.status != SyncState.ERROR && resultStats.failedCount == 0) {
+                            repository.syncRepository?.upsertUserProfile(
+                                userId = currentUid,
+                                displayName = currentUser.displayName,
+                                email = currentUser.email,
+                                photoUrl = currentUser.photoUrl?.toString()
+                            )
+                        }
+                        resultStats
                     } else {
                         val notes = repository.dao.getAllNotesSync()
                         val events = repository.getCustomEvents().firstOrNull() ?: emptyList()
@@ -253,12 +273,17 @@ class SettingsViewModel(
 
                 val format = SimpleDateFormat("h:mm a, MMM d", Locale.getDefault())
                 val timeString = format.format(Date())
+                val shortStamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
 
                 val syncFailed = currentUid != null && (
                     stats == null ||
                         stats.status == SyncState.ERROR ||
                         stats.failedCount > 0
                     )
+
+                if (!syncFailed && currentUid != null) {
+                    repository.etagStore.setLastCloudSyncLabel("Synced $shortStamp")
+                }
 
                 _uiState.value = if (syncFailed) {
                     _uiState.value.copy(
@@ -269,7 +294,7 @@ class SettingsViewModel(
                 } else {
                     _uiState.value.copy(
                         isBackingUpUserData = false,
-                        userDataBackupStatus = if (currentUid != null) "Synced with Cloud at $timeString" else "Preserved locally · Verified at $timeString",
+                        userDataBackupStatus = if (currentUid != null) "Synced $shortStamp" else "Preserved locally · Verified at $timeString",
                         successMessage = if (stats != null && stats.pushedCount > 0) {
                             "Cloud sync completed: ${stats.pushedCount} records synced, ${stats.conflictsResolvedCount} conflicts safely resolved."
                         } else {

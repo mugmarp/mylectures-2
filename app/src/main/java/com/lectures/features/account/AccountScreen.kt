@@ -93,7 +93,8 @@ fun AccountScreen(
     var isSyncing by remember { mutableStateOf(false) }
     var isDeletingCloudData by remember { mutableStateOf(false) }
     var syncMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var lastCloudSyncLabel by rememberSaveable { mutableStateOf(app?.etagStore?.getLastCloudSyncLabel()) }
+    val lastCloudSyncLabel by (app?.etagStore?.lastCloudSyncLabelPref?.collectAsState()
+        ?: remember { mutableStateOf<String?>(null) })
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteCloudDataDialog by rememberSaveable { mutableStateOf(false) }
@@ -217,6 +218,8 @@ fun AccountScreen(
                                                         email = user.email,
                                                         photoUrl = user.photoUrl?.toString()
                                                     )
+                                                    val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+                                                    application.etagStore.setLastCloudSyncLabel("Synced $stamp")
                                                 }
                                                 resultStats
                                             }
@@ -224,10 +227,6 @@ fun AccountScreen(
                                                 syncMessage = null
                                                 errorMessage = stats.errorMessage ?: "Signed in as ${user.email}, but cloud sync could not complete."
                                             } else {
-                                                val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
-                                                val label = "Synced $stamp"
-                                                lastCloudSyncLabel = label
-                                                application.etagStore.setLastCloudSyncLabel(label)
                                                 syncMessage = formatCloudSyncSummary(
                                                     prefix = "Connected to ${user.email}",
                                                     stats = stats
@@ -305,6 +304,8 @@ fun AccountScreen(
                                                 email = user.email,
                                                 photoUrl = user.photoUrl?.toString()
                                             )
+                                            val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+                                            application.etagStore.setLastCloudSyncLabel("Synced $stamp")
                                         }
                                         resultStats
                                     }
@@ -312,9 +313,6 @@ fun AccountScreen(
                                         errorMessage = stats.errorMessage ?: "Cloud sync encountered an error (${stats.failedCount} failed)."
                                     } else {
                                         val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
-                                        val label = "Synced $stamp"
-                                        lastCloudSyncLabel = label
-                                        application.etagStore.setLastCloudSyncLabel(label)
                                         syncMessage = formatCloudSyncSummary(
                                             prefix = "Synced at $stamp",
                                             stats = stats
@@ -441,7 +439,6 @@ fun AccountScreen(
                         app?.etagStore?.setLastCloudSyncLabel(null)
                         authRepo.signOut(context)
                     }
-                    lastCloudSyncLabel = null
                     syncMessage = "Signed out. App reverted to guest mode."
                 }
             },
@@ -507,13 +504,11 @@ fun AccountScreen(
                                     reason = "account_delete_cloud_and_local"
                                 )
                                 application.etagStore.setLastCloudSyncLabel(null)
-                                lastCloudSyncLabel = null
                                 authRepo.signOut(context)
                                 syncMessage = "Cloud backup ($deletedDocsCount records) and local copies deleted. Switched to guest mode."
                             } else {
                                 application.syncRepository.demoteUserToGuestOnCloudDelete(activeUid)
                                 application.etagStore.setLastCloudSyncLabel(null)
-                                lastCloudSyncLabel = null
                                 authRepo.signOut(context)
                                 syncMessage = "Cloud backup ($deletedDocsCount records) deleted. Your local data remains saved in guest mode."
                             }

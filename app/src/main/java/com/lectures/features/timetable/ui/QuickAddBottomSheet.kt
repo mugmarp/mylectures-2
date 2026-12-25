@@ -136,7 +136,7 @@ fun QuickAddBottomSheet(
                         notes = activityNotes.trim(),
                         category = selectedActivityCategory.name,
                         colorTag = selectedActivityCategory.colorHex,
-                        alarmMinutes = activityAlarmMinutes
+                        alarmMinutes = activityAlarmMinutes?.takeIf { it > 0 }
                     )
                     focusManager.clearFocus()
                     keyboardController?.hide()
@@ -166,7 +166,7 @@ fun QuickAddBottomSheet(
                         effectiveCourse.trim(),
                         fullTaskDueDateTime.trim(),
                         taskPriority,
-                        taskReminderMinutes,
+                        taskReminderMinutes?.takeIf { it > 0 },
                         taskNotes.trim()
                     )
                     onDismiss()
@@ -181,72 +181,83 @@ fun QuickAddBottomSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         desktopMaxWidth = 640.dp
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
                 .onCtrlEnter(onSubmit = submitCurrentMode)
         ) {
-            // Pinned Header & Mode Selector so Close button and tabs stay visible in landscape
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            val pinModeTabs = maxHeight >= 460.dp
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Keep Close header pinned; move mode tabs into scroll area when vertical space is tight (e.g. phone landscape + keyboard).
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Quick Add Entry",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Add an activity or task directly into your schedule",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .desktopHandCursor()
-                            .testTag("close_quick_add_sheet")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Quick Add Entry",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Add an activity or task directly into your schedule",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor()
+                                .testTag("close_quick_add_sheet")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (pinModeTabs) {
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        QuickAddModeSelectorTabs(
+                            currentMode = currentMode,
+                            onModeSelected = { currentMode = it }
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(if (pinModeTabs) 14.dp else 8.dp))
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                QuickAddModeSelectorTabs(
-                    currentMode = currentMode,
-                    onModeSelected = { currentMode = it }
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .padding(horizontal = 20.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .padding(horizontal = 20.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (!pinModeTabs) {
+                        QuickAddModeSelectorTabs(
+                            currentMode = currentMode,
+                            onModeSelected = { currentMode = it }
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
 
                 AnimatedContent(
                     targetState = currentMode,
@@ -294,10 +305,19 @@ fun QuickAddBottomSheet(
                                     isActivityCustomAlarm = false
                                     activityAlarmMinutes = minutes
                                 },
-                                onToggleCustomAlarm = { isActivityCustomAlarm = !isActivityCustomAlarm },
+                                onToggleCustomAlarm = {
+                                    val nextCustom = !isActivityCustomAlarm
+                                    isActivityCustomAlarm = nextCustom
+                                    if (nextCustom) {
+                                        if (activityCustomMinutesText.isBlank()) {
+                                            activityCustomMinutesText = activityAlarmMinutes?.takeIf { it > 0 }?.toString().orEmpty()
+                                        }
+                                        activityAlarmMinutes = activityCustomMinutesText.toIntOrNull()?.takeIf { it > 0 }
+                                    }
+                                },
                                 onCustomMinutesChange = { filtered ->
                                     activityCustomMinutesText = filtered
-                                    activityAlarmMinutes = filtered.toIntOrNull()
+                                    activityAlarmMinutes = filtered.toIntOrNull()?.takeIf { it > 0 }
                                 },
                                 activityNotes = activityNotes,
                                 onNotesChange = { activityNotes = it }
@@ -331,10 +351,19 @@ fun QuickAddBottomSheet(
                                     isTaskCustomReminder = false
                                     taskReminderMinutes = minutes
                                 },
-                                onToggleCustomReminder = { isTaskCustomReminder = !isTaskCustomReminder },
+                                onToggleCustomReminder = {
+                                    val nextCustom = !isTaskCustomReminder
+                                    isTaskCustomReminder = nextCustom
+                                    if (nextCustom) {
+                                        if (taskCustomMinutesText.isBlank()) {
+                                            taskCustomMinutesText = taskReminderMinutes?.takeIf { it > 0 }?.toString().orEmpty()
+                                        }
+                                        taskReminderMinutes = taskCustomMinutesText.toIntOrNull()?.takeIf { it > 0 }
+                                    }
+                                },
                                 onCustomMinutesChange = { filtered ->
                                     taskCustomMinutesText = filtered
-                                    taskReminderMinutes = filtered.toIntOrNull()
+                                    taskReminderMinutes = filtered.toIntOrNull()?.takeIf { it > 0 }
                                 },
                                 taskNotes = taskNotes,
                                 onNotesChange = { taskNotes = it }
@@ -413,6 +442,7 @@ fun QuickAddBottomSheet(
                         }
                     }
                 }
+            }
             }
         }
     }
