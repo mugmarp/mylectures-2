@@ -196,6 +196,7 @@ fun AccountScreen(
                                 isAuthenticating = true
                                 errorMessage = null
                                 syncMessage = null
+                                app?.awaitFirebaseReady()
                                 val result = authRepo.signInWithGoogle(context)
                                 isAuthenticating = false
                                 result.fold(

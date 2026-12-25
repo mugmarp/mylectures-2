@@ -60,6 +60,11 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
     fun notifyFirstContentRendered() {
         firstContentRendered.complete(Unit)
     }
+
+    suspend fun awaitFirebaseReady() {
+        firstContentRendered.complete(Unit)
+        firebaseReady.await()
+    }
     @Volatile
     private var foregroundHousekeepingJob: kotlinx.coroutines.Job? = null
     @Volatile
@@ -121,21 +126,21 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
         } else {
             // Move all non-frame-critical initialization off the main thread so Activity renders immediately.
             applicationScope.launch {
-                // Fast local setup runs immediately (no GMS APK load)
+                // Fast local setup that does not touch SQLite or GMS runs immediately
                 com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this@TimetableApplication)
                 com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this@TimetableApplication)
                 com.lectures.core.notification.NotificationHelper.createNotificationChannels(this@TimetableApplication)
-                ensureInitialDataLoaded()
-                Log.d("StartupTrace", "initialDataReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
 
-                // Defer Firebase/Play Integrity GMS APK load (~80ms on AsyncTask #1) past the first
-                // populated timetable frames on returning launches so it never contends with Frames 1-3.
+                // On returning launches, keep both SQLite seeding checks (DataLoader) and the
+                // ~80ms GMS/Play Integrity APK load out of TimetableViewModel's cold DB open and Frames 1-3.
                 if (etagStore.isOnboardingCompleted()) {
                     kotlinx.coroutines.withTimeoutOrNull(1200L) {
                         firstContentRendered.await()
                     }
-                    kotlinx.coroutines.delay(150L)
+                    kotlinx.coroutines.delay(100L)
                 }
+                ensureInitialDataLoaded()
+                Log.d("StartupTrace", "initialDataReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
 
                 try {
                     if (com.google.firebase.FirebaseApp.getApps(this@TimetableApplication).isEmpty()) {
@@ -286,12 +291,12 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
     private fun onForegroundEntered() {
         foregroundHousekeepingJob?.cancel()
         foregroundHousekeepingJob = applicationScope.launch {
-            ensureInitialDataLoaded()
             // Let the initial frame and Room timetable query settle before running housekeeping I/O.
             if (!isUnitTestEnvironment()) {
                 kotlinx.coroutines.delay(1500L)
             }
             if (!_isAppInForeground.value) return@launch
+            ensureInitialDataLoaded()
             firebaseReady.await()
             Log.d("StartupTrace", "foreground housekeeping start at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
             feedbackManager.flushPendingSubmissions()

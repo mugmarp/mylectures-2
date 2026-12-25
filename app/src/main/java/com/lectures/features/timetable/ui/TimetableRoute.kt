@@ -62,6 +62,8 @@ fun TimetableRoute(
 
     LaunchedEffect(uiState.isLoading) {
         if (!uiState.isLoading) {
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
             app?.notifyFirstContentRendered()
         }
     }

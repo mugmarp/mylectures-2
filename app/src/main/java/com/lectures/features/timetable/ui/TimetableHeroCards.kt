@@ -49,23 +49,13 @@ fun NextUpHeroCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .then(
-                if (isDark) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = darkAccentGlow.copy(alpha = 0.42f),
-                        shape = HeroCardShape
-                    )
-                } else {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = heroStart.copy(alpha = 0.18f),
-                        shape = HeroCardShape
-                    )
-                }
-            )
             .background(
                 brush = palette.verticalBrush(),
+                shape = HeroCardShape
+            )
+            .border(
+                width = 1.dp,
+                color = if (isDark) darkAccentGlow.copy(alpha = 0.42f) else heroStart.copy(alpha = 0.18f),
                 shape = HeroCardShape
             )
             .clip(HeroCardShape)

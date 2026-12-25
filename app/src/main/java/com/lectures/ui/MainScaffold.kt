@@ -54,13 +54,9 @@ import com.lectures.features.notes.NotesScreen
 import com.lectures.features.onboarding.*
 import com.lectures.features.settings.SettingsScreen
 import com.lectures.features.tasks.TasksScreen
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed

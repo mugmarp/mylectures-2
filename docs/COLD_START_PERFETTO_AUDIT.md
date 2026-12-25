@@ -150,13 +150,14 @@ ORDER BY s.dur DESC LIMIT 30;
 
 | File | Change | Target Slice |
 | --- | --- | --- |
-| `app/src/main/java/com/lectures/ui/MainScaffold.kt` | Removed 12 eager dock `animate*AsState` allocations and per-tab `graphicsLayer` scale nodes; lowered dock `tonalElevation`/`shadowElevation` from `6/8.dp` to `4.dp`. | Frame 1 `measure` & draw recording |
-| `app/src/main/java/com/lectures/features/timetable/ui/TimetableComponents.kt` | Removed 21 eager `animateColorAsState` allocations and active-day colored `.shadow(...)` modifiers in both `DayCapsuleStrip` overloads; removed unused imports. | Frame 1 `measure` & Frame 3 `Record View#draw()` |
+| `app/src/main/java/com/lectures/ui/MainScaffold.kt` | Removed 12 eager dock `animate*AsState` allocations and per-tab `graphicsLayer` scale nodes; lowered dock `tonalElevation`/`shadowElevation` from `6/8.dp` to `4.dp`; removed unused `graphicsLayer`, `snap`, `animateFloatAsState`, and `animateColorAsState` imports. *(Nested `AnimatedContent` wrappers remain in place for navigation transitions.)* | Frame 1 `measure` & draw recording |
+| `app/src/main/java/com/lectures/features/timetable/ui/TimetableComponents.kt` | Removed 21 eager `animateColorAsState` allocations and active-day colored `.shadow(...)` modifiers in both `DayCapsuleStrip` overloads; removed unused `animateColorAsState`, `shadow`, `MotionSpec`, and `rememberPrefersReducedMotion` imports. | Frame 1 `measure` & Frame 3 `Record View#draw()` |
 | `app/src/main/java/com/lectures/features/timetable/ui/TimelineClassCard.kt` | Removed per-card `.shadow(elevation = 2.dp, ...)` (cards already use crisp `1.dp`/`2.dp` borders + elevated surface fill). | Frame 3/4 `Record View#draw()` |
-| `app/src/main/java/com/lectures/features/timetable/ui/TimetableLiveHeroCard.kt` | Replaced light-mode tinted `.shadow(elevation = 8.dp, ...)` with a `1.dp` hairline border. | Frame 3/4 `Record View#draw()` |
-| `app/src/main/java/com/lectures/features/timetable/ui/TimetableHeroCards.kt` | Replaced light-mode tinted `.shadow(elevation = 8.dp, ...)` with a `1.dp` hairline border. | Frame 3/4 `Record View#draw()` |
-| `app/src/main/java/com/lectures/TimetableApplication.kt` | Kept fast local setup immediate (`AcademicCalendarEngine`, notification channels, `ensureInitialDataLoaded`). Added `firstContentRendered` signal; on returning onboarded launches, deferred `FirebaseApp.initializeApp` + `FirebaseAppCheck` behind `withTimeoutOrNull(1200L) { firstContentRendered.await() }` + `150L` yield. | `80.22 ms` GMS `base.apk` collision with Frames 2–3 |
-| `app/src/main/java/com/lectures/features/timetable/ui/TimetableRoute.kt` | Wired `ReportDrawnWhen { !uiState.isLoading }` for true TTFD (`Fully drawn`) reporting and called `app?.notifyFirstContentRendered()` once `!uiState.isLoading`. | Metrics accuracy + event-driven GMS trigger |
+| `app/src/main/java/com/lectures/features/timetable/ui/TimetableLiveHeroCard.kt` | Replaced light-mode tinted `.shadow(elevation = 8.dp, ...)` with a `1.dp` hairline border and moved `.border(...)` **after** `.background(...)` so both light and dark borders actually draw over the gradient. | Frame 3/4 `Record View#draw()` + modifier-order bug fix |
+| `app/src/main/java/com/lectures/features/timetable/ui/TimetableHeroCards.kt` | Replaced light-mode tinted `.shadow(elevation = 8.dp, ...)` with a `1.dp` hairline border and moved `.border(...)` **after** `.background(...)` so both light and dark borders actually draw over the gradient. | Frame 3/4 `Record View#draw()` + modifier-order bug fix |
+| `app/src/main/java/com/lectures/TimetableApplication.kt` | Kept non-SQLite/non-GMS setup immediate (`AcademicCalendarEngine`, notification channels). On returning onboarded launches, deferred both `ensureInitialDataLoaded()` (including in `onForegroundEntered()`) and `FirebaseApp.initializeApp` + `FirebaseAppCheck` behind `withTimeoutOrNull(1200L) { firstContentRendered.await() }` + `100L` yield. Added `awaitFirebaseReady()` for user-initiated auth. | Cold DB open race + `80.22 ms` GMS `base.apk` collision |
+| `app/src/main/java/com/lectures/features/timetable/ui/TimetableRoute.kt` | Wired `ReportDrawnWhen { !uiState.isLoading }` for true TTFD (`Fully drawn`) reporting and waited two `withFrameNanos` frames after `!uiState.isLoading` before calling `app?.notifyFirstContentRendered()`. | Metrics accuracy + post-draw GMS trigger |
+| `app/src/main/java/com/lectures/features/account/AccountScreen.kt` | Called `app?.awaitFirebaseReady()` before `authRepo.signInWithGoogle(context)` so an immediate sign-in tap during launch never misses while Firebase is deferred. | Early sign-in safety |
 | `app/src/main/java/com/lectures/features/timetable/ui/TimetableViewModel.kt` | Added `primaryScheduleLoaded` gate (with `500 ms` safety timeout) so `loadSchedule` finishes its initial Room query before `getAllNotes`, `getCustomEvents`, and `getAssignments` begin collecting. | Cold DB open contention / Frame 2–3 recomposition |
 
 *(Note: `StartupTrace` `Log.d` logs were intentionally left active until the follow-up device trace is recorded.)*
@@ -174,6 +175,7 @@ ORDER BY s.dur DESC LIMIT 30;
     --tests "com.lectures.BatchCSecurityAndHardeningTest"
   ```
   Result: **`BUILD SUCCESSFUL`**.
+- **Pending device verification:** Actual millisecond impact on `measure`, `Record View#draw()`, `com.google.android.gms/base.apk`, and CPU core placement (`0–5` vs `6–7`) requires a fresh release APK trace on device.
 
 ---
 

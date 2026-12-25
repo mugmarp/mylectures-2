@@ -28,12 +28,10 @@ import androidx.compose.ui.unit.sp
 import com.lectures.core.util.TimeUtil
 import com.lectures.ui.LocalAppTheme
 import com.lectures.ui.LocalExtendedColors
-import com.lectures.ui.MotionSpec
 import com.lectures.ui.components.FloatingIslandTopBar
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
 import com.lectures.ui.rememberLecturesWindow
-import com.lectures.ui.rememberPrefersReducedMotion
 import java.util.Calendar
 import java.util.Locale
 
