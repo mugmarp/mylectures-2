@@ -795,6 +795,36 @@ class SyncRepository(
     }
 
     /**
+     * Best-effort upsert of the root `/users/{userId}` profile document matching
+     * `firestore.rules` (`isValidUserProfile`) so the user document exists in Firestore.
+     */
+    suspend fun upsertUserProfile(
+        userId: String,
+        displayName: String?,
+        email: String?,
+        photoUrl: String?
+    ): Result<Unit> {
+        if (userId.isBlank()) return Result.failure(IllegalArgumentException("Invalid user ID"))
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        return try {
+            val payload = mapOf(
+                "displayName" to displayName?.take(128),
+                "email" to email?.take(254),
+                "photoUrl" to photoUrl?.take(512),
+                "updatedAt" to System.currentTimeMillis()
+            )
+            store.collection("users").document(userId)
+                .set(payload, SetOptions.merge())
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.d(TAG, "Root profile upsert skipped: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Propagates a Danger Zone notes reset to Cloud Firestore by writing `is_deleted = true`
      * tombstones onto all active remote note documents so they cannot resurrect on subsequent syncs.
      */

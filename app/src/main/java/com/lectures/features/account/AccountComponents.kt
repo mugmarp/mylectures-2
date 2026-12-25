@@ -336,7 +336,10 @@ internal fun AccountGuestLocalDataCard(
 }
 
 @Composable
-internal fun AccountProfileHeader(user: FirebaseUser) {
+internal fun AccountProfileHeader(
+    user: FirebaseUser,
+    lastSyncedLabel: String? = null
+) {
     val ext = LocalExtendedColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -380,7 +383,7 @@ internal fun AccountProfileHeader(user: FirebaseUser) {
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    "Cloud Sync Active",
+                    text = if (!lastSyncedLabel.isNullOrBlank()) "Cloud Sync Active · $lastSyncedLabel" else "Cloud Sync Active",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = ext.successText

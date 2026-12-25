@@ -360,46 +360,68 @@ fun VacantRoomsScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isLiveNow) ext.successBg else accentColor.copy(alpha = 0.12f),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .desktopHandCursor()
-                                .clickable {
-                                    if (showDesktopSplit) {
-                                        showTimePicker = true
-                                    } else {
-                                        showFilterSheet = true
-                                    }
-                                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (isLiveNow) ext.successBg else accentColor.copy(alpha = 0.12f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .desktopHandCursor()
+                                    .clickable {
+                                        if (showDesktopSplit) {
+                                            showTimePicker = true
+                                        } else {
+                                            showFilterSheet = true
+                                        }
+                                    }
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .background(if (isLiveNow) ext.successIcon else accentColor, CircleShape)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (isLiveNow) "Live Now · $queryDay $queryTime" else "$queryDay · $queryTime",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isLiveNow) ext.successText else accentColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = if (showDesktopSplit) "Select query time" else "Open Filter and Schedule Options",
-                                    tint = if (isLiveNow) ext.successText else accentColor,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .background(if (isLiveNow) ext.successIcon else accentColor, CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (isLiveNow) "Live Now · $queryDay $queryTime" else "$queryDay · $queryTime",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isLiveNow) ext.successText else accentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = if (showDesktopSplit) "Select query time" else "Open Filter and Schedule Options",
+                                        tint = if (isLiveNow) ext.successText else accentColor,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            if (roomAcademicContext.isLecturesPaused) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = ext.warningBg,
+                                    border = BorderStroke(0.5.dp, ext.warningBorder.copy(alpha = 0.6f))
+                                ) {
+                                    Text(
+                                        text = "Recess",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ext.warningText,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
                     }

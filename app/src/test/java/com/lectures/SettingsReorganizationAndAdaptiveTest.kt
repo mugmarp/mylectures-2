@@ -326,7 +326,7 @@ class SettingsReorganizationAndAdaptiveTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Sync Now")
+        composeRule.onNodeWithText("Update")
             .performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)

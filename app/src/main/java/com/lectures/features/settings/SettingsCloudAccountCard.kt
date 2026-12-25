@@ -327,7 +327,10 @@ internal fun CloudAccountSyncCard(
                         RoundedCornerShape(10.dp)
                     )
                     .padding(horizontal = 12.dp, vertical = 10.dp)
-                val preservedLabel = "Preserved: ${uiState.userNotesCount} Notes · ${uiState.userEventsCount} Events · ${uiState.userAssignmentsCount} Tasks"
+                val notesLabel = if (uiState.userNotesCount == 1) "1 Note" else "${uiState.userNotesCount} Notes"
+                val eventsLabel = if (uiState.userEventsCount == 1) "1 Event" else "${uiState.userEventsCount} Events"
+                val tasksLabel = if (uiState.userAssignmentsCount == 1) "1 Task" else "${uiState.userAssignmentsCount} Tasks"
+                val preservedLabel = "Preserved: $notesLabel · $eventsLabel · $tasksLabel"
                 val statusLabel = if (uiState.isCloudSyncActive) "Synced" else "Offline-Safe"
 
                 if (stackPreserved) {

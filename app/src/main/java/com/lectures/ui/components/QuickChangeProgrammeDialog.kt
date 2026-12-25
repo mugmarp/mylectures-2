@@ -342,6 +342,14 @@ fun QuickChangeProgrammeDialog(
                         )
                     },
                     dropdownContent = {
+                        Text(
+                            text = "${FACULTIES.size} faculties · Scroll for more",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ext.textMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                        HorizontalDivider(color = ext.borderSubtle.copy(alpha = 0.7f))
                         FACULTIES.forEach { faculty ->
                             val isSelected = faculty.id == selectedFacultyId
                             ProfileDropdownOptionRow(
@@ -519,70 +527,101 @@ fun QuickChangeProgrammeDialog(
                 val isDifferentFromEnrolled = chosenGroup.trim() != enrolledProgramme.trim()
                 val canReturnToEnrolled = isPeeking && !isDifferentFromEnrolled
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val previewEnabled = isDifferentFromViewing || canReturnToEnrolled
-                    OutlinedButton(
-                        onClick = {
-                            facultyDropdownExpanded = false
-                            programmeDropdownExpanded = false
-                            onPeekSelected(chosenGroup)
-                        },
-                        enabled = previewEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .desktopHandCursor(enabled = previewEnabled),
+                val previewEnabled = isDifferentFromViewing || canReturnToEnrolled
+                if (!previewEnabled && !isDifferentFromEnrolled) {
+                    Surface(
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (previewEnabled) ext.warningBorder else ext.borderSubtle
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = ext.warningText,
-                            disabledContentColor = ext.textMuted.copy(alpha = 0.6f)
-                        )
+                        color = primaryColor.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Visibility,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                canReturnToEnrolled -> "Return to My Programme ($enrolledProgramme)"
-                                isDifferentFromViewing -> "Preview $chosenGroup"
-                                else -> "Currently Viewing"
-                            },
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Visibility,
+                                contentDescription = null,
+                                tint = primaryColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Enrolled & currently viewing $chosenGroup",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primaryColor
+                            )
+                        }
                     }
-
-                    Button(
-                        onClick = {
-                            facultyDropdownExpanded = false
-                            programmeDropdownExpanded = false
-                            onProgrammeSelected(chosenGroup)
-                        },
-                        enabled = isDifferentFromEnrolled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .desktopHandCursor(enabled = isDifferentFromEnrolled),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = primaryColor,
-                            disabledContainerColor = ext.surfaceBase,
-                            disabledContentColor = ext.textMuted.copy(alpha = 0.6f)
-                        )
+                } else {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = if (isDifferentFromEnrolled) "Set as My Programme" else "Enrolled Programme",
-                            fontWeight = FontWeight.Bold
-                        )
+                        OutlinedButton(
+                            onClick = {
+                                facultyDropdownExpanded = false
+                                programmeDropdownExpanded = false
+                                onPeekSelected(chosenGroup)
+                            },
+                            enabled = previewEnabled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .desktopHandCursor(enabled = previewEnabled),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (previewEnabled) ext.warningBorder else ext.borderSubtle
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = ext.warningText,
+                                disabledContentColor = ext.textMuted.copy(alpha = 0.6f)
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Visibility,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    canReturnToEnrolled -> "Return to My Programme ($enrolledProgramme)"
+                                    isDifferentFromViewing -> "Preview $chosenGroup"
+                                    else -> "Currently Viewing"
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                facultyDropdownExpanded = false
+                                programmeDropdownExpanded = false
+                                onProgrammeSelected(chosenGroup)
+                            },
+                            enabled = isDifferentFromEnrolled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .desktopHandCursor(enabled = isDifferentFromEnrolled),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = primaryColor,
+                                disabledContainerColor = ext.surfaceBase,
+                                disabledContentColor = ext.textMuted.copy(alpha = 0.6f)
+                            )
+                        ) {
+                            Text(
+                                text = if (isDifferentFromEnrolled) "Set as My Programme" else "Enrolled Programme",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 

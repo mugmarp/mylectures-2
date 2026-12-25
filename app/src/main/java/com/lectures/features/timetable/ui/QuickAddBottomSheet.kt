@@ -244,6 +244,7 @@ fun QuickAddBottomSheet(
 
                 AnimatedContent(
                     targetState = currentMode,
+                    contentAlignment = Alignment.TopCenter,
                     transitionSpec = {
                         MotionSpec.directionalSlideTransform(
                             forward = targetState == QuickAddMode.TASK,
@@ -367,8 +368,8 @@ fun QuickAddBottomSheet(
                                         .testTag("save_activity_button"),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = selectedActivityCategory.color,
-                                        contentColor = contrastOnColor(selectedActivityCategory.color)
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = contrastOnColor(MaterialTheme.colorScheme.primary)
                                     )
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, modifier = Modifier.size(20.dp))

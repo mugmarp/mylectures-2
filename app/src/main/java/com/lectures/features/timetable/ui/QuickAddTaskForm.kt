@@ -69,6 +69,7 @@ internal fun QuickAddTaskForm(
     val windowInfo = rememberLecturesWindow()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    Column(modifier = Modifier.fillMaxWidth()) {
     // Task Category Header
     Text(
         text = "Task Category",
@@ -489,4 +490,5 @@ internal fun QuickAddTaskForm(
     )
 
     Spacer(modifier = Modifier.height(16.dp))
+    }
 }

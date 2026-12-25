@@ -93,6 +93,7 @@ fun AccountScreen(
     var isSyncing by remember { mutableStateOf(false) }
     var isDeletingCloudData by remember { mutableStateOf(false) }
     var syncMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastCloudSyncLabel by rememberSaveable { mutableStateOf<String?>(null) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteCloudDataDialog by rememberSaveable { mutableStateOf(false) }
@@ -214,7 +215,18 @@ fun AccountScreen(
                                                 syncMessage = null
                                                 errorMessage = stats.errorMessage ?: "Signed in as ${user.email}, but cloud sync could not complete."
                                             } else {
-                                                syncMessage = "Connected to ${user.email}! Synced ${stats.notesCount} notes, ${stats.assignmentsCount} tasks to cloud."
+                                                application.syncRepository.upsertUserProfile(
+                                                    userId = user.uid,
+                                                    displayName = user.displayName,
+                                                    email = user.email,
+                                                    photoUrl = user.photoUrl?.toString()
+                                                )
+                                                val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+                                                lastCloudSyncLabel = "Synced $stamp"
+                                                syncMessage = formatCloudSyncSummary(
+                                                    prefix = "Connected to ${user.email}",
+                                                    stats = stats
+                                                )
                                             }
                                         }
                                     },
@@ -285,8 +297,18 @@ fun AccountScreen(
                                     if (stats.status == SyncState.ERROR || stats.failedCount > 0) {
                                         errorMessage = stats.errorMessage ?: "Cloud sync encountered an error (${stats.failedCount} failed)."
                                     } else {
-                                        val format = SimpleDateFormat("h:mm a", Locale.getDefault())
-                                        syncMessage = "Synced at ${format.format(Date())}: ${stats.notesCount} notes, ${stats.assignmentsCount} tasks up to date."
+                                        application.syncRepository.upsertUserProfile(
+                                            userId = user.uid,
+                                            displayName = user.displayName,
+                                            email = user.email,
+                                            photoUrl = user.photoUrl?.toString()
+                                        )
+                                        val stamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+                                        lastCloudSyncLabel = "Synced $stamp"
+                                        syncMessage = formatCloudSyncSummary(
+                                            prefix = "Synced at $stamp",
+                                            stats = stats
+                                        )
                                     }
                                 }
                                 isSyncing = false
@@ -309,7 +331,10 @@ fun AccountScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                        AccountProfileHeader(user = user)
+                                        AccountProfileHeader(
+                                            user = user,
+                                            lastSyncedLabel = lastCloudSyncLabel
+                                        )
                                         AccountActionButtonsSection(
                                             isSyncing = isSyncing,
                                             isTightFont = windowInfo.isTightFont,
@@ -347,7 +372,10 @@ fun AccountScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(20.dp)) {
-                                    AccountProfileHeader(user = user)
+                                    AccountProfileHeader(
+                                        user = user,
+                                        lastSyncedLabel = lastCloudSyncLabel
+                                    )
                                     HorizontalDivider(
                                         modifier = Modifier.padding(vertical = 16.dp),
                                         color = borderSubtle
@@ -487,4 +515,19 @@ fun AccountScreen(
             onDismiss = { showDeleteCloudDataDialog = false }
         )
     }
+}
+
+private fun formatCloudSyncSummary(
+    prefix: String,
+    stats: com.lectures.core.sync.SyncMergeStats
+): String {
+    val notes = if (stats.notesCount == 1) "1 note" else "${stats.notesCount} notes"
+    val tasks = if (stats.assignmentsCount == 1) "1 task" else "${stats.assignmentsCount} tasks"
+    val events = if (stats.eventsCount == 1) "1 event" else "${stats.eventsCount} events"
+    val transfer = if (stats.pushedCount > 0 || stats.pulledCount > 0) {
+        " (↑${stats.pushedCount} ↓${stats.pulledCount})"
+    } else {
+        " (up to date)"
+    }
+    return "$prefix$transfer · $notes, $tasks, $events."
 }

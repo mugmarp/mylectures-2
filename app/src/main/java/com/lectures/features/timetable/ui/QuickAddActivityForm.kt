@@ -70,6 +70,7 @@ internal fun QuickAddActivityForm(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    Column(modifier = Modifier.fillMaxWidth()) {
     // Category Selection Header
     Text(
         text = "Activity Category",
@@ -496,4 +497,5 @@ internal fun QuickAddActivityForm(
     )
 
     Spacer(modifier = Modifier.height(16.dp))
+    }
 }

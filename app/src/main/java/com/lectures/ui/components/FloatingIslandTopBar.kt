@@ -33,7 +33,7 @@ fun FloatingIslandTopBar(
             bottomStart = 22.dp,
             bottomEnd = 22.dp
         ),
-        color = navBg.copy(alpha = 0.96f),
+        color = navBg,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         border = BorderStroke(1.dp, navBorder),

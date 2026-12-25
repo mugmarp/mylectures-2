@@ -162,7 +162,7 @@ internal fun DataAndBackupSettingsView(
                                 .testTag("settings_sync_timetable_btn")
                         ) {
                             Text(
-                                if (uiState.isSyncing) "Syncing..." else "Sync Now",
+                                if (uiState.isSyncing) "Updating..." else "Update",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
