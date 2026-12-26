@@ -516,10 +516,11 @@ private fun ProfileItemRow(
                 color = ext.textMuted
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(16.dp))
         Text(
             text = value,
             fontSize = 13.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,

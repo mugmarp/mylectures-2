@@ -690,6 +690,9 @@ fun ClassGroupSelectionScreen(
     val windowInfo = rememberLecturesWindow()
     val primaryInk = contrastOnColor(MaterialTheme.colorScheme.primary)
     var selectedGroup by remember(programme, initialSelectedGroup) { mutableStateOf(initialActiveGroup) }
+    var selectedAtMs by remember(programme, initialSelectedGroup) {
+        mutableStateOf(android.os.SystemClock.elapsedRealtime())
+    }
     var yearFilter by remember(programme) { mutableStateOf<String?>(null) }
 
     val showYearFilter = programme.tracks.isNotEmpty() && programme.defaultYears.size > 1
@@ -898,7 +901,17 @@ fun ClassGroupSelectionScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .desktopHandCursor()
-                        .clickable { selectedGroup = group }
+                        .clickable {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (group == selectedGroup) {
+                                if (now - selectedAtMs >= 350L) {
+                                    onConfirm(group)
+                                }
+                            } else {
+                                selectedGroup = group
+                                selectedAtMs = now
+                            }
+                        }
                         .border(cardBorderWidth, cardBorderColor, RoundedCornerShape(16.dp))
                         .testTag("onboarding_group_${group.replace(" ", "_")}"),
                     shape = RoundedCornerShape(16.dp),
@@ -946,6 +959,15 @@ fun ClassGroupSelectionScreen(
                                 fontSize = 13.5.sp,
                                 color = subtitleColor
                             )
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Tap again to continue",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                         Box(
                             modifier = Modifier

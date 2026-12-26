@@ -65,7 +65,14 @@ fun TimetableTopAppBar(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .desktopHandCursor()
+                    .clickable { onProfileClick() }
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("topbar_timetable_identity_btn")
             ) {
                 Box(
                     modifier = Modifier

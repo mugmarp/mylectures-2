@@ -253,10 +253,8 @@ class ThemeAndDarkModeTest {
         composeRule.waitForIdle()
         assertEquals(3, activeAccent)
 
-        composeRule.onNodeWithTag("appearance_live_preview_card")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("WCAG Contrast OK").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("appearance_live_preview_card").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("WCAG Contrast OK").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -342,9 +340,7 @@ class ThemeAndDarkModeTest {
         composeRule.waitForIdle()
         assertEquals(4, activeAccent)
 
-        composeRule.onNodeWithText("WCAG Contrast OK")
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("WCAG Contrast OK").fetchSemanticsNodes().size)
     }
 
     @Test

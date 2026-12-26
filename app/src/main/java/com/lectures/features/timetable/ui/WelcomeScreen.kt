@@ -491,7 +491,24 @@ fun WelcomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            ) {
+                HorizontalDivider(modifier = Modifier.weight(1f), color = ext.borderSubtle)
+                Text(
+                    text = "Already have a backup?",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textMuted,
+                    modifier = Modifier.padding(horizontal = 10.dp)
+                )
+                HorizontalDivider(modifier = Modifier.weight(1f), color = ext.borderSubtle)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             OutlinedButton(
                 onClick = {
@@ -546,9 +563,12 @@ fun WelcomeScreen(
                     }
                 },
                 enabled = !isRestoringCloud,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, ext.borderSubtle),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryBlue),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = cardBg.copy(alpha = if (isDark) 0.72f else 0.9f),
+                    contentColor = textPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
@@ -562,34 +582,36 @@ fun WelcomeScreen(
                         color = primaryBlue
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Restoring from Google...", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Restoring from Google...", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = textPrimary)
                 } else {
                     Icon(
                         imageVector = Icons.Default.CloudDownload,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        tint = primaryBlue,
+                        modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Returning student? Restore from Google",
-                        fontSize = 13.sp,
+                        text = "Restore from Google",
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Independent student companion. By continuing, you agree to our policies:",
-                fontSize = 11.sp,
+                text = "Independent student app · By continuing you agree to:",
+                fontSize = 10.5.sp,
                 color = textMuted,
                 textAlign = if (horizontalAlign == Alignment.Start) TextAlign.Start else TextAlign.Center
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(
-                    4.dp,
+                    0.dp,
                     if (horizontalAlign == Alignment.Start) Alignment.Start else Alignment.CenterHorizontally
                 ),
                 verticalArrangement = Arrangement.Center,
@@ -600,50 +622,62 @@ fun WelcomeScreen(
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .desktopHandCursor()
-                        .clickable { showDisclaimerDialog = true }
-                        .padding(horizontal = 8.dp)
-                        .testTag("welcome_disclaimer_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Disclaimer",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primaryBlue
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .desktopHandCursor()
                         .clickable { showTermsDialog = true }
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 6.dp)
                         .testTag("welcome_terms_button"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Terms",
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primaryBlue
+                        fontWeight = FontWeight.Medium,
+                        color = textSecondary
                     )
                 }
+                Text(
+                    text = "·",
+                    fontSize = 11.5.sp,
+                    color = textMuted,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .desktopHandCursor()
                         .clickable { showPrivacyDialog = true }
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 6.dp)
                         .testTag("welcome_privacy_button"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Privacy",
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primaryBlue
+                        fontWeight = FontWeight.Medium,
+                        color = textSecondary
+                    )
+                }
+                Text(
+                    text = "·",
+                    fontSize = 11.5.sp,
+                    color = textMuted,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .desktopHandCursor()
+                        .clickable { showDisclaimerDialog = true }
+                        .padding(horizontal = 6.dp)
+                        .testTag("welcome_disclaimer_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Disclaimer",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = textSecondary
                     )
                 }
             }
