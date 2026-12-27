@@ -21,10 +21,12 @@ import java.io.File
 object AttachmentStore {
 
     private const val DIR_NAME = "attachments"
+    const val MAX_ATTACHMENT_BYTES = 25L * 1024L * 1024L
+    private const val MAX_FILE_NAME_LENGTH = 100
 
-    /** Directory holding copied attachments, created on demand. */
-    private fun attachmentDir(context: Context): File =
-        File(context.filesDir, DIR_NAME).apply { if (!exists()) mkdirs() }
+    /** Directory holding copied attachments, created on demand for writes. */
+    private fun attachmentDir(context: Context, create: Boolean = true): File =
+        File(context.filesDir, DIR_NAME).apply { if (create && !exists()) mkdirs() }
 
     /** Display name reported by the picker, or null when unavailable. */
     fun queryDisplayName(context: Context, uri: Uri): String? = try {
@@ -46,9 +48,35 @@ object AttachmentStore {
         null
     }
 
+    private fun sanitizeFileName(raw: String, fallbackName: String): String {
+        val base = raw
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace(Regex("[\\r\\n\\t:*?\"<>|]"), "_")
+            .replace("..", "_")
+            .trim()
+            .ifBlank {
+                fallbackName
+                    .substringAfterLast('/')
+                    .substringAfterLast('\\')
+                    .replace(Regex("[\\r\\n\\t:*?\"<>|]"), "_")
+                    .replace("..", "_")
+                    .trim()
+                    .ifBlank { "attachment.bin" }
+            }
+        if (base.length <= MAX_FILE_NAME_LENGTH) return base
+        val dotIdx = base.lastIndexOf('.')
+        return if (dotIdx in (base.length - 12)..(base.length - 2)) {
+            val ext = base.substring(dotIdx)
+            base.take((MAX_FILE_NAME_LENGTH - ext.length).coerceAtLeast(16)) + ext
+        } else {
+            base.take(MAX_FILE_NAME_LENGTH)
+        }
+    }
+
     /**
      * Copies [source] into private storage and returns the relative path to
-     * store in the database, or null when the copy fails.
+     * store in the database, or null when the copy fails or exceeds [MAX_ATTACHMENT_BYTES].
      *
      * The filename is prefixed with a timestamp so repeated attachments with
      * the same display name do not overwrite each other.
@@ -58,30 +86,47 @@ object AttachmentStore {
         source: Uri,
         fallbackName: String
     ): String? {
+        var target: File? = null
         try {
+            val declaredSize = querySize(context, source)
+            if (declaredSize != null && declaredSize > MAX_ATTACHMENT_BYTES) {
+                return null
+            }
+
             val displayName = queryDisplayName(context, source)
                 ?.takeIf { it.isNotBlank() }
                 ?: fallbackName
 
-            // Strip path separators so a hostile display name cannot escape the dir.
-            val safeName = displayName
-                .substringAfterLast('/')
-                .substringAfterLast('\\')
-                .ifBlank { fallbackName }
+            val safeName = sanitizeFileName(displayName, fallbackName)
+            val dest = File(attachmentDir(context, create = true), "${System.currentTimeMillis()}_$safeName")
+            target = dest
 
-            val target = File(attachmentDir(context), "${System.currentTimeMillis()}_$safeName")
-
-            context.contentResolver.openInputStream(source)?.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            val copiedBytes = context.contentResolver.openInputStream(source)?.use { input ->
+                dest.outputStream().use { output ->
+                    val buffer = ByteArray(8 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        total += read
+                        if (total > MAX_ATTACHMENT_BYTES) {
+                            dest.delete()
+                            return null
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    total
+                }
             } ?: return null
 
-            if (target.length() == 0L) {
-                target.delete()
+            if (copiedBytes <= 0L || dest.length() == 0L) {
+                dest.delete()
                 return null
             }
 
-            return "$DIR_NAME/${target.name}"
+            return "$DIR_NAME/${dest.name}"
         } catch (_: Exception) {
+            target?.takeIf { it.exists() }?.delete()
             return null
         }
     }
@@ -93,7 +138,8 @@ object AttachmentStore {
         if (relativePath.contains("..") || relativePath.startsWith("/") || relativePath.startsWith("\\")) {
             return null
         }
-        val baseDir = attachmentDir(context)
+        val baseDir = attachmentDir(context, create = false)
+        if (!baseDir.exists()) return null
         val file = File(context.filesDir, relativePath)
         return try {
             val canonicalBase = baseDir.canonicalPath

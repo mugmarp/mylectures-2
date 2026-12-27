@@ -87,7 +87,8 @@ object AlarmSyncCoordinator {
                 append('|')
                 append(assignments.size).append(':')
                 assignments.forEach {
-                    append(it.id).append('@').append(it.completed).append('=').append(it.reminderMinutes).append(',')
+                    append(it.id).append('@').append(it.completed).append(':').append(it.dueDate)
+                        .append(':').append(it.updatedAt).append('=').append(it.reminderMinutes).append(',')
                 }
             }
 

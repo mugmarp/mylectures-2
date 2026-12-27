@@ -859,7 +859,7 @@ fun TasksScreen(
             title = { Text("Delete Task?", fontWeight = FontWeight.Bold, color = textPrimary) },
             text = {
                 Text(
-                    "Are you sure you want to delete '${task.title}'? Any scheduled AlarmManager reminders for this task will be cancelled.",
+                    "Are you sure you want to delete '${task.title}'? Any scheduled reminders for this task will be cancelled.",
                     color = textSecondary
                 )
             },

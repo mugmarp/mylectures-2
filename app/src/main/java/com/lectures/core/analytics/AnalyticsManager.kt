@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.util.UUID
 
@@ -110,10 +111,12 @@ class AnalyticsManager(private val context: Context) {
     }
 
     fun getInstallId(): String {
-        if (!isTelemetryEnabled()) {
-            return ""
+        synchronized(featureLock) {
+            if (!isTelemetryEnabled()) {
+                return ""
+            }
+            return ensureInstallId()
         }
-        return ensureInstallId()
     }
 
     private fun ensureInstallId(): String {
@@ -125,7 +128,7 @@ class AnalyticsManager(private val context: Context) {
                 .putString(KEY_INSTALL_ID, id)
                 .putLong(KEY_FIRST_LAUNCH, now)
                 .putLong(KEY_LAST_ACTIVE, now)
-                .putInt(KEY_LAUNCH_COUNT, 1)
+                .putInt(KEY_LAUNCH_COUNT, 0)
                 .apply()
         }
         return id
@@ -211,6 +214,7 @@ class AnalyticsManager(private val context: Context) {
         val features = _featureStats.value
 
         scope.launch(Dispatchers.IO) {
+            if (!isTelemetryEnabled()) return@launch
             try {
                 val telemetryDoc = mutableMapOf<String, Any>(
                     "install_id" to installId,
@@ -225,11 +229,12 @@ class AnalyticsManager(private val context: Context) {
                     "features_used" to features
                 )
 
-                val task = store.collection("user_telemetry")
+                store.collection("user_telemetry")
                     .document(installId)
                     .set(telemetryDoc, SetOptions.merge())
-                com.google.android.gms.tasks.Tasks.await(task)
-            } catch (_: Exception) {
+                    .await()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 // Safely handles offline mode / unprovisioned backend
             }
         }

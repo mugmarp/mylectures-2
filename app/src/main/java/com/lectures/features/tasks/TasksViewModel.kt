@@ -52,23 +52,37 @@ class TasksViewModel(
 
     fun toggleComplete(task: Assignment) {
         val newCompleted = !task.completed
+        val previousTasks = _uiState.value.assignments
         // Instant optimistic in-memory update for 0ms UI response
-        val updatedTasks = _uiState.value.assignments.map {
+        val updatedTasks = previousTasks.map {
             if (it.id == task.id) it.copy(completed = newCompleted) else it
         }
         _uiState.value = _uiState.value.copy(assignments = updatedTasks)
 
         viewModelScope.launch {
-            repository.updateAssignmentCompletion(task.id, newCompleted)
+            try {
+                repository.updateAssignmentCompletion(task.id, newCompleted)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _uiState.value = _uiState.value.copy(
+                    assignments = previousTasks,
+                    messageSnackbar = "Could not update task. Please try again."
+                )
+                return@launch
+            }
             if (newCompleted) {
                 alarmScheduler?.cancelTaskReminder(task.id)
-                _uiState.value = _uiState.value.copy(messageSnackbar = "Task completed • Alarm reminder removed")
+                _uiState.value = _uiState.value.copy(messageSnackbar = "Task completed • Reminder removed")
             } else if (task.reminderMinutes != null) {
                 if (repository.etagStore.isNotificationsEnabled()) {
                     val scheduled = alarmScheduler?.scheduleTaskReminder(task.copy(completed = false)) == true
-                    if (scheduled) {
-                        _uiState.value = _uiState.value.copy(messageSnackbar = "Task reactivated • Alarm reminder restored")
-                    }
+                    _uiState.value = _uiState.value.copy(
+                        messageSnackbar = if (scheduled) {
+                            "Task reactivated • Reminder restored"
+                        } else {
+                            "Task reactivated • Due time has already passed"
+                        }
+                    )
                 } else {
                     _uiState.value = _uiState.value.copy(messageSnackbar = "Task reactivated (Quiet Mode active — alert paused)")
                 }
@@ -141,7 +155,7 @@ class TasksViewModel(
     fun triggerTestReminder(task: Assignment, delaySeconds: Int = 3) {
         alarmScheduler?.scheduleTestReminder(task, delaySeconds)
         _uiState.value = _uiState.value.copy(
-            messageSnackbar = "AlarmManager will trigger notification in ${delaySeconds}s!"
+            messageSnackbar = "Test reminder scheduled for ${delaySeconds}s from now!"
         )
     }
 
@@ -153,6 +167,9 @@ class TasksViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    require(modelClass.isAssignableFrom(TasksViewModel::class.java)) {
+                        "Unknown ViewModel class: ${modelClass.name}"
+                    }
                     return TasksViewModel(repository, alarmScheduler) as T
                 }
             }

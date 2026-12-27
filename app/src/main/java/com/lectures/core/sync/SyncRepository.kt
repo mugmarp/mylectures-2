@@ -1475,6 +1475,14 @@ private fun com.google.firebase.firestore.DocumentSnapshot.toTimetableEntry(): T
     } catch (e: Exception) { null }
 }
 
+private fun sanitizeRelativeAttachmentPath(raw: String?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 512 } ?: return null
+    if (trimmed.contains("..") || trimmed.startsWith("/") || trimmed.startsWith("\\")) {
+        return null
+    }
+    return trimmed
+}
+
 private fun com.google.firebase.firestore.DocumentSnapshot.toLectureNote(fallbackOwnerId: String? = null): LectureNote? {
     return try {
         LectureNote(
@@ -1487,7 +1495,7 @@ private fun com.google.firebase.firestore.DocumentSnapshot.toLectureNote(fallbac
             tag = getString("tag"),
             attachedClass = getString("attached_class"),
             attachmentName = getString("attachment_name"),
-            attachmentPath = getString("attachment_path"),
+            attachmentPath = sanitizeRelativeAttachmentPath(getString("attachment_path")),
             isPinned = getBoolean("is_pinned") ?: false,
             isDeleted = getBoolean("is_deleted") ?: false,
             ownerId = getString("owner_id") ?: fallbackOwnerId,
@@ -1528,7 +1536,7 @@ private fun com.google.firebase.firestore.DocumentSnapshot.toCustomEvent(fallbac
             alarmMinutes = getLong("alarm_minutes")?.toInt(),
             category = getString("category") ?: "Study",
             colorTag = getString("color_tag") ?: "#2563EB",
-            updatedAt = getLong("updated_at") ?: System.currentTimeMillis(),
+            updatedAt = getLong("updated_at") ?: getTimestamp("updated_at")?.toDate()?.time ?: System.currentTimeMillis(),
             isDeleted = getBoolean("is_deleted") ?: false,
             ownerId = getString("owner_id") ?: fallbackOwnerId
         )
@@ -1546,7 +1554,7 @@ private fun com.google.firebase.firestore.DocumentSnapshot.toAssignment(fallback
             priority = getString("priority") ?: "Medium",
             notes = getString("notes") ?: "",
             completed = getBoolean("completed") ?: false,
-            updatedAt = getLong("updated_at") ?: System.currentTimeMillis(),
+            updatedAt = getLong("updated_at") ?: getTimestamp("updated_at")?.toDate()?.time ?: System.currentTimeMillis(),
             isDeleted = getBoolean("is_deleted") ?: false,
             ownerId = getString("owner_id") ?: fallbackOwnerId
         )

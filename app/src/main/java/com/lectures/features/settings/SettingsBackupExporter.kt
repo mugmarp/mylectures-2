@@ -172,13 +172,13 @@ internal object SettingsBackupExporter {
                     notes.add(
                         LectureNote(
                             naturalKey = key,
-                            title = obj.optString("title", "").ifBlank { null },
-                            content = obj.optString("content", ""),
+                            title = obj.optString("title", "").take(300).ifBlank { null },
+                            content = obj.optString("content", "").take(100_000),
                             updatedAt = obj.optLong("updatedAt", fallbackTime).takeIf { it > 0L } ?: fallbackTime,
-                            colourTag = obj.optString("colourTag", "").ifBlank { null },
+                            colourTag = obj.optString("colourTag", "").take(32).ifBlank { null },
                             alarmMinutes = alarmMinutes,
-                            tag = obj.optString("tag", "").ifBlank { null },
-                            attachedClass = obj.optString("attachedClass", "").ifBlank { null },
+                            tag = obj.optString("tag", "").take(64).ifBlank { null },
+                            attachedClass = obj.optString("attachedClass", "").take(256).ifBlank { null },
                             isPinned = obj.optBoolean("isPinned", false),
                             folderId = folderId,
                             isDeleted = false
@@ -192,17 +192,17 @@ internal object SettingsBackupExporter {
             if (eventsArray != null) {
                 for (i in 0 until eventsArray.length()) {
                     val obj = eventsArray.optJSONObject(i) ?: continue
-                    val title = obj.optString("title", "").trim()
+                    val title = obj.optString("title", "").trim().take(300)
                     if (title.isBlank()) continue
-                    val dayOfWeek = obj.optString("dayOfWeek", "Monday").ifBlank { "Monday" }
-                    val startTime = obj.optString("startTime", "08:00").ifBlank { "08:00" }
-                    val endTime = obj.optString("endTime", "09:00").ifBlank { "09:00" }
+                    val dayOfWeek = obj.optString("dayOfWeek", "Monday").ifBlank { "Monday" }.take(32)
+                    val startTime = obj.optString("startTime", "08:00").ifBlank { "08:00" }.take(32)
+                    val endTime = obj.optString("endTime", "09:00").ifBlank { "09:00" }.take(32)
                     val rawUuid = obj.optString("clientUuid", "").trim()
-                    val resolvedUuid = rawUuid.ifBlank {
-                        UUID.nameUUIDFromBytes(
+                    val resolvedUuid = rawUuid
+                        .takeIf { it.isNotBlank() && it.length <= 128 && !it.contains('/') }
+                        ?: UUID.nameUUIDFromBytes(
                             "event|$title|$dayOfWeek|$startTime|$endTime".toByteArray(StandardCharsets.UTF_8)
                         ).toString()
-                    }
                     val alarmMinutes = if (obj.isNull("alarmMinutes") || !obj.has("alarmMinutes")) {
                         null
                     } else {
@@ -216,12 +216,12 @@ internal object SettingsBackupExporter {
                             dayOfWeek = dayOfWeek,
                             startTime = startTime,
                             endTime = endTime,
-                            location = obj.optString("location", ""),
-                            notes = obj.optString("notes", ""),
+                            location = obj.optString("location", "").take(200),
+                            notes = obj.optString("notes", "").take(10_000),
                             repeatWeekly = obj.optBoolean("repeatWeekly", true),
                             alarmMinutes = alarmMinutes,
-                            category = obj.optString("category", "Study").ifBlank { "Study" },
-                            colorTag = obj.optString("colorTag", "#2563EB").ifBlank { "#2563EB" },
+                            category = obj.optString("category", "Study").ifBlank { "Study" }.take(64),
+                            colorTag = obj.optString("colorTag", "#2563EB").ifBlank { "#2563EB" }.take(32),
                             updatedAt = obj.optLong("updatedAt", fallbackTime).takeIf { it > 0L } ?: fallbackTime,
                             isDeleted = false
                         )
@@ -234,16 +234,16 @@ internal object SettingsBackupExporter {
             if (tasksArray != null) {
                 for (i in 0 until tasksArray.length()) {
                     val obj = tasksArray.optJSONObject(i) ?: continue
-                    val title = obj.optString("title", "").trim()
+                    val title = obj.optString("title", "").trim().take(300)
                     if (title.isBlank()) continue
-                    val courseCode = obj.optString("courseCode", "")
-                    val dueDate = obj.optString("dueDate", "")
+                    val courseCode = obj.optString("courseCode", "").take(64)
+                    val dueDate = obj.optString("dueDate", "").take(64)
                     val rawUuid = obj.optString("clientUuid", "").trim()
-                    val resolvedUuid = rawUuid.ifBlank {
-                        UUID.nameUUIDFromBytes(
+                    val resolvedUuid = rawUuid
+                        .takeIf { it.isNotBlank() && it.length <= 128 && !it.contains('/') }
+                        ?: UUID.nameUUIDFromBytes(
                             "assignment|$title|$courseCode|$dueDate".toByteArray(StandardCharsets.UTF_8)
                         ).toString()
-                    }
                     val reminderMinutes = if (obj.isNull("reminderMinutes") || !obj.has("reminderMinutes")) {
                         null
                     } else {
@@ -257,8 +257,8 @@ internal object SettingsBackupExporter {
                             courseCode = courseCode,
                             dueDate = dueDate,
                             reminderMinutes = reminderMinutes,
-                            priority = obj.optString("priority", "Medium").ifBlank { "Medium" },
-                            notes = obj.optString("notes", ""),
+                            priority = obj.optString("priority", "Medium").ifBlank { "Medium" }.take(32),
+                            notes = obj.optString("notes", "").take(10_000),
                             completed = obj.optBoolean("completed", false),
                             updatedAt = obj.optLong("updatedAt", fallbackTime).takeIf { it > 0L } ?: fallbackTime,
                             isDeleted = false

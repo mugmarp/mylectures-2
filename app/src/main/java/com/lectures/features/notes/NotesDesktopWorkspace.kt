@@ -1253,10 +1253,15 @@ internal fun NotesDesktopWorkspace(
                                 onToggleChecklist = { lineIdx -> onToggleChecklist(activePreviewNote, lineIdx) },
                                 onWikiLinkClick = onWikiLinkClick,
                                 onUrlClick = { url ->
-                                    try {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                                    val safeUrl = MarkdownUtils.sanitizeWebUrl(url)
+                                    if (safeUrl == null) {
+                                        Toast.makeText(context, "Unsupported or invalid link", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        try {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             )

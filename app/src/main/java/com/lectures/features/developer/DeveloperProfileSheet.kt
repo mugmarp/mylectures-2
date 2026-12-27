@@ -283,14 +283,19 @@ private fun DeveloperLinkRow(
 }
 
 private fun openBrowser(context: Context, url: String) {
+    val safeUrl = com.lectures.features.notes.MarkdownUtils.sanitizeWebUrl(url)
+    if (safeUrl == null) {
+        Toast.makeText(context, "Unsupported or invalid link", Toast.LENGTH_SHORT).show()
+        return
+    }
     try {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
         context.startActivity(intent)
     } catch (_: Exception) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("URL", url))
-            Toast.makeText(context, "Link copied to clipboard: $url", Toast.LENGTH_SHORT).show()
+            clipboard.setPrimaryClip(ClipData.newPlainText("URL", safeUrl))
+            Toast.makeText(context, "Link copied to clipboard: $safeUrl", Toast.LENGTH_SHORT).show()
         }
     }
 }

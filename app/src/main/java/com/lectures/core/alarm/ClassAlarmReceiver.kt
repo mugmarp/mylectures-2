@@ -165,12 +165,9 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                         if (isRecurring && !isSnoozed && event.repeatWeekly) {
                             scheduler.scheduleCustomEventAlarm(event, minLeadMs = 60_000L)
                         } else if (!event.repeatWeekly && !isSnoozed) {
-                            // One-time activity fired: disarm alarmMinutes in Room so reboot/resync won't re-arm it
-                            app.database.customEventDao().upsert(
-                                event.copy(
-                                    alarmMinutes = null,
-                                    updatedAt = System.currentTimeMillis()
-                                )
+                            // One-time activity fired: disarm alarmMinutes through repository so reboot/resync and cloud sync stay consistent
+                            app.repository.saveCustomEvent(
+                                event.copy(alarmMinutes = null)
                             )
                             scheduler.cancelCustomEventAlarm(customEventId)
                         }

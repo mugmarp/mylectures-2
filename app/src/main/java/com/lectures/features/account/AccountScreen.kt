@@ -236,7 +236,11 @@ fun AccountScreen(
                                         }
                                     },
                                     onFailure = { err ->
-                                        errorMessage = "Sign-in issue: ${err.localizedMessage ?: "User cancelled or Google Play services unavailable"}"
+                                        if (err is androidx.credentials.exceptions.GetCredentialCancellationException) {
+                                            errorMessage = null
+                                        } else {
+                                            errorMessage = "Sign-in issue: ${err.localizedMessage ?: "Google Play services unavailable"}"
+                                        }
                                     }
                                 )
                             }
@@ -471,6 +475,10 @@ fun AccountScreen(
                         return@launch
                     }
 
+                    val settingsMgr = UserSettingsSyncManager(
+                        application.etagStore,
+                        application.onboardingDataStore
+                    )
                     application.syncRepository.stopUserSync()
                     val deleteResult = withContext(application.applicationScope.coroutineContext) {
                         application.syncRepository.deleteAllCloudUserData(activeUid)
@@ -478,45 +486,49 @@ fun AccountScreen(
 
                     deleteResult.fold(
                         onSuccess = { deletedDocsCount ->
-                            if (alsoClearLocalOnCloudDelete) {
-                                withContext(Dispatchers.IO) {
-                                    val classScheduler = AlarmScheduler(context)
-                                    val taskScheduler = TaskAlarmScheduler(context)
-                                    application.repository.getNotesWithAlarms().forEach { note ->
-                                        classScheduler.cancelClassAlarm(note.naturalKey)
+                            withContext(kotlinx.coroutines.NonCancellable) {
+                                if (alsoClearLocalOnCloudDelete) {
+                                    withContext(Dispatchers.IO) {
+                                        val classScheduler = AlarmScheduler(context)
+                                        val taskScheduler = TaskAlarmScheduler(context)
+                                        application.repository.getNotesWithAlarms().forEach { note ->
+                                            classScheduler.cancelClassAlarm(note.naturalKey)
+                                        }
+                                        classScheduler.cancelAllCustomEventAlarms(
+                                            application.repository.getCustomEventsSync()
+                                        )
+                                        taskScheduler.cancelAllTaskReminders(
+                                            application.repository.getAssignmentsSync()
+                                        )
+                                        AttachmentStore.deleteAll(context)
+                                        com.lectures.features.notes.NoteDraftStore.clearAll(context.applicationContext)
+                                        application.syncRepository.purgeUserDataOnSignOut(activeUid, context.applicationContext)
+                                        application.database.timetableDao().deleteAllNotes()
+                                        application.database.noteFolderDao().deleteAll()
+                                        application.database.customEventDao().deleteAll()
+                                        application.database.assignmentDao().deleteAll()
                                     }
-                                    classScheduler.cancelAllCustomEventAlarms(
-                                        application.repository.getCustomEventsSync()
+                                    AlarmSyncCoordinator.resyncAll(
+                                        context = context,
+                                        repository = application.repository,
+                                        force = true,
+                                        dispatcher = Dispatchers.IO,
+                                        reason = "account_delete_cloud_and_local"
                                     )
-                                    taskScheduler.cancelAllTaskReminders(
-                                        application.repository.getAssignmentsSync()
-                                    )
-                                    AttachmentStore.deleteAll(context)
-                                    application.syncRepository.purgeUserDataOnSignOut(activeUid)
-                                    application.database.timetableDao().deleteAllNotes()
-                                    application.database.customEventDao().deleteAll()
-                                    application.database.assignmentDao().deleteAll()
+                                    application.etagStore.setLastCloudSyncLabel(null)
+                                    authRepo.signOut(context)
+                                    syncMessage = "Cloud backup ($deletedDocsCount records) and local copies deleted. Switched to guest mode."
+                                } else {
+                                    application.syncRepository.demoteUserToGuestOnCloudDelete(activeUid)
+                                    application.etagStore.setLastCloudSyncLabel(null)
+                                    authRepo.signOut(context)
+                                    syncMessage = "Cloud backup ($deletedDocsCount records) deleted. Your local data remains saved in guest mode."
                                 }
-                                AlarmSyncCoordinator.resyncAll(
-                                    context = context,
-                                    repository = application.repository,
-                                    force = true,
-                                    dispatcher = Dispatchers.IO,
-                                    reason = "account_delete_cloud_and_local"
-                                )
-                                application.etagStore.setLastCloudSyncLabel(null)
-                                authRepo.signOut(context)
-                                syncMessage = "Cloud backup ($deletedDocsCount records) and local copies deleted. Switched to guest mode."
-                            } else {
-                                application.syncRepository.demoteUserToGuestOnCloudDelete(activeUid)
-                                application.etagStore.setLastCloudSyncLabel(null)
-                                authRepo.signOut(context)
-                                syncMessage = "Cloud backup ($deletedDocsCount records) deleted. Your local data remains saved in guest mode."
                             }
                             showDeleteCloudDataDialog = false
                         },
                         onFailure = { err ->
-                            application.syncRepository.startAllSync(activeUid, application.applicationScope)
+                            application.syncRepository.startAllSync(activeUid, application.applicationScope, settingsMgr)
                             errorMessage = err.localizedMessage ?: "Failed to delete cloud backup data."
                             showDeleteCloudDataDialog = false
                         }
@@ -534,6 +546,7 @@ private fun formatCloudSyncSummary(
     stats: com.lectures.core.sync.SyncMergeStats
 ): String {
     val notes = if (stats.notesCount == 1) "1 note" else "${stats.notesCount} notes"
+    val folders = if (stats.foldersCount == 1) "1 folder" else "${stats.foldersCount} folders"
     val tasks = if (stats.assignmentsCount == 1) "1 task" else "${stats.assignmentsCount} tasks"
     val events = if (stats.eventsCount == 1) "1 event" else "${stats.eventsCount} events"
     val transfer = when {
@@ -546,5 +559,8 @@ private fun formatCloudSyncSummary(
         else ->
             " (up to date)"
     }
-    return "$prefix$transfer · $notes, $tasks, $events."
+    val repaired = if (stats.cyclesBrokenCount > 0) {
+        " · ${stats.cyclesBrokenCount} folder link(s) repaired"
+    } else ""
+    return "$prefix$transfer · $notes, $folders, $tasks, $events$repaired."
 }

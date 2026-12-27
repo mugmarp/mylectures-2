@@ -74,7 +74,7 @@ service cloud.firestore {
         && d.first_launch_timestamp is int && d.first_launch_timestamp >= 0
         && d.last_active_at == request.time
         && d.total_launches is int && d.total_launches >= 0 && d.total_launches <= 1000000
-        && d.features_used is map && d.features_used.size() <= 100;
+        && d.features_used is map && d.features_used.size() <= 50;
     }
 
     // ---------------------------------------------------------------------

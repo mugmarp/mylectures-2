@@ -415,7 +415,7 @@ fun NoteEditorScreen(
                     attachmentPath = copiedPath
                     stagedNewPaths.add(copiedPath)
                 } else {
-                    onAttachmentError?.invoke("Could not read the selected photo")
+                    onAttachmentError?.invoke("Could not attach photo (file unreadable or over 25 MB)")
                 }
             }
         }
@@ -439,7 +439,7 @@ fun NoteEditorScreen(
                     attachmentPath = copiedPath
                     stagedNewPaths.add(copiedPath)
                 } else {
-                    onAttachmentError?.invoke("Could not read the selected file")
+                    onAttachmentError?.invoke("Could not attach file (file unreadable or over 25 MB)")
                 }
             }
         }
