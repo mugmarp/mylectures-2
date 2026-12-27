@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lectures.core.notification.InAppNotificationItem
 import com.lectures.core.notification.InAppNotificationStore
 import com.lectures.core.notification.NotificationHelper
@@ -74,7 +75,7 @@ fun NotificationCenterSheet(
     val cardBorder = ext.borderSubtle
 
     val notifStore = remember(context) { InAppNotificationStore.getInstance(context) }
-    val notificationHistory by notifStore.notifications.collectAsState()
+    val notificationHistory by notifStore.notifications.collectAsStateWithLifecycle()
 
     var selectedSection by remember { mutableIntStateOf(0) } // 0 = Scheduled Alarms, 1 = Notification History
 

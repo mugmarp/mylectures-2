@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -237,7 +238,7 @@ fun TimetableScreen(
         }
     }
 
-    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsState()
+    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsStateWithLifecycle()
     val academicContext = remember(todayName, clockPulse, calendarVersion) {
         com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
     }
@@ -904,7 +905,7 @@ fun TimetableScreen(
     if (showQuickAddSheet) {
         val appInstance = context.applicationContext as? TimetableApplication
         val defaultTaskLeadHours by (appInstance?.repository?.taskReminderLeadPref
-            ?.collectAsState(initial = appInstance.repository.getTaskReminderLeadHours())
+            ?.collectAsStateWithLifecycle(initialValue = appInstance.repository.getTaskReminderLeadHours())
             ?: remember { mutableIntStateOf(2) })
         val courseDetailsList = remember(entries) {
             entries.map { it.courseCode to it.courseTitle }.distinctBy { it.first }

@@ -31,7 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,7 +82,7 @@ fun AccountScreen(
     val scrollState = rememberScrollState()
 
     val authRepo = remember { AuthRepository.getInstance() }
-    val currentUser by authRepo.currentUser.collectAsState()
+    val currentUser by authRepo.currentUser.collectAsStateWithLifecycle()
 
     val ext = LocalExtendedColors.current
     val reducedMotion = rememberPrefersReducedMotion()
@@ -93,18 +93,18 @@ fun AccountScreen(
     var isSyncing by remember { mutableStateOf(false) }
     var isDeletingCloudData by remember { mutableStateOf(false) }
     var syncMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    val lastCloudSyncLabel by (app?.etagStore?.lastCloudSyncLabelPref?.collectAsState()
+    val lastCloudSyncLabel by (app?.etagStore?.lastCloudSyncLabelPref?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<String?>(null) })
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteCloudDataDialog by rememberSaveable { mutableStateOf(false) }
     var alsoClearLocalOnCloudDelete by rememberSaveable { mutableStateOf(false) }
 
-    val notesCount by (app?.database?.timetableDao()?.getAllNotes()?.collectAsState(initial = emptyList())
+    val notesCount by (app?.database?.timetableDao()?.getAllNotes()?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList()) })
-    val eventsCount by (app?.database?.customEventDao()?.getAll()?.collectAsState(initial = emptyList())
+    val eventsCount by (app?.database?.customEventDao()?.getAll()?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList()) })
-    val tasksCount by (app?.database?.assignmentDao()?.getAll()?.collectAsState(initial = emptyList())
+    val tasksCount by (app?.database?.assignmentDao()?.getAll()?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList()) })
 
     val windowInfo = rememberLecturesWindow()

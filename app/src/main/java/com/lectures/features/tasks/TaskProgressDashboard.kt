@@ -391,8 +391,8 @@ fun TaskProgressDashboard(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isDark) Color(0xFF7F1D1D).copy(alpha = 0.4f) else Color(0xFFFEF2F2),
-                                border = BorderStroke(1.dp, if (isDark) Color(0xFF991B1B) else Color(0xFFFCA5A5))
+                                color = ext.dangerBg,
+                                border = BorderStroke(1.dp, ext.dangerBorder)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -401,7 +401,7 @@ fun TaskProgressDashboard(
                                     Icon(
                                         Icons.Default.WarningAmber,
                                         contentDescription = null,
-                                        tint = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626),
+                                        tint = ext.dangerIcon,
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
@@ -409,7 +409,7 @@ fun TaskProgressDashboard(
                                         "${metrics.highPriorityPending} High",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
+                                        color = ext.dangerText
                                     )
                                 }
                             }
@@ -419,7 +419,7 @@ fun TaskProgressDashboard(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (metrics.completionPercentage >= 75) {
-                            if (isDark) Color(0xFF064E3B).copy(alpha = 0.5f) else Color(0xFFDCFCE7)
+                            ext.successBg
                         } else {
                             MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.1f)
                         }
@@ -429,7 +429,7 @@ fun TaskProgressDashboard(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (metrics.completionPercentage >= 75) {
-                                if (isDark) Color(0xFF6EE7B7) else Color(0xFF15803D)
+                                ext.successText
                             } else {
                                 MaterialTheme.colorScheme.primary
                             },
@@ -449,15 +449,15 @@ fun TaskProgressDashboard(
                     .clip(RoundedCornerShape(5.dp))
                     .background(
                         if (metrics.pendingCount > 0) {
-                            if (isDark) Color(0xFF1E3A8A).copy(alpha = 0.6f) else Color(0xFFDBEAFE)
+                            ext.infoBorder
                         } else {
-                            if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
+                            ext.borderSubtle
                         }
                     )
                     .testTag("tasks_completed_vs_pending_progress_bar")
             ) {
                 if (metrics.totalCount > 0 && animatedProgress > 0f) {
-                    // Completed foreground fill is ALWAYS emerald green
+                    // Completed foreground fill is semantic emerald green
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
@@ -468,7 +468,7 @@ fun TaskProgressDashboard(
                             )
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(Color(0xFF10B981), Color(0xFF059669))
+                                    listOf(ext.successIcon, ext.successIcon.copy(alpha = 0.78f))
                                 )
                             )
                     )
@@ -510,14 +510,14 @@ fun TaskProgressDashboard(
                     Box(
                         modifier = Modifier
                             .size(10.dp)
-                            .background(Color(0xFF10B981), CircleShape)
+                            .background(ext.successIcon, CircleShape)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = completedLabel,
                         fontSize = 12.sp,
                         fontWeight = if (currentFilter == "Completed") FontWeight.Bold else FontWeight.Medium,
-                        color = if (currentFilter == "Completed") Color(0xFF10B981) else textSecondary
+                        color = if (currentFilter == "Completed") ext.successText else textSecondary
                     )
                 }
 
@@ -534,14 +534,14 @@ fun TaskProgressDashboard(
                     Box(
                         modifier = Modifier
                             .size(10.dp)
-                            .background(Color(0xFF3B82F6), CircleShape)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = pendingLabel,
                         fontSize = 12.sp,
                         fontWeight = if (currentFilter == "Pending") FontWeight.Bold else FontWeight.Medium,
-                        color = if (currentFilter == "Pending") Color(0xFF60A5FA) else textSecondary
+                        color = if (currentFilter == "Pending") ext.infoText else textSecondary
                     )
                 }
             }
@@ -609,6 +609,10 @@ private fun DayColumnItem(
 ) {
     val isDark = LocalAppTheme.current.isDark
     val ext = LocalExtendedColors.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val trackColor = ext.surfaceElevated
+    val completedBarColor = ext.successIcon
+    val emptyDashColor = ext.borderStrong
     val reducedMotion = rememberPrefersReducedMotion()
     val total = day.completedCount + day.pendingCount
 
@@ -629,11 +633,7 @@ private fun DayColumnItem(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(
-                if (day.isToday) {
-                    if (isDark) Color(0xFF1E3A8A).copy(alpha = 0.4f) else Color(0xFFEFF6FF)
-                } else Color.Transparent
-            )
+            .background(if (day.isToday) ext.infoBg else Color.Transparent)
             .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom
@@ -644,7 +644,7 @@ private fun DayColumnItem(
                 text = "$total",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (day.isToday) Color(0xFF60A5FA) else ext.textSecondary
+                color = if (day.isToday) ext.infoText else ext.textSecondary
             )
         } else {
             Spacer(modifier = Modifier.height(12.dp))
@@ -663,7 +663,7 @@ private fun DayColumnItem(
 
             // Background baseline slot
             drawRoundRect(
-                color = if (isDark) Color(0xFF334155) else Color(0xFFF1F5F9),
+                color = trackColor,
                 topLeft = Offset(0f, 0f),
                 size = Size(canvasW, canvasH),
                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
@@ -676,20 +676,20 @@ private fun DayColumnItem(
                 val completedH = barTotalH * animatedCompletedFraction
                 val pendingH = (barTotalH - completedH).coerceAtLeast(0f)
 
-                // Pending segment (Blue - on top)
+                // Pending segment (Primary - on top)
                 if (pendingH > 0.5f) {
                     drawRoundRect(
-                        color = Color(0xFF3B82F6),
+                        color = primaryColor,
                         topLeft = Offset(0f, barTopY),
                         size = Size(canvasW, pendingH),
                         cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
                     )
                 }
 
-                // Completed segment (Green - on bottom)
+                // Completed segment (Emerald - on bottom)
                 if (completedH > 0.5f) {
                     drawRoundRect(
-                        color = Color(0xFF10B981),
+                        color = completedBarColor,
                         topLeft = Offset(0f, canvasH - completedH),
                         size = Size(canvasW, completedH),
                         cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
@@ -698,7 +698,7 @@ private fun DayColumnItem(
             } else {
                 // Subtle dash for zero tasks on that day
                 drawRoundRect(
-                    color = if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1),
+                    color = emptyDashColor,
                     topLeft = Offset(canvasW * 0.2f, canvasH - 6.dp.toPx()),
                     size = Size(canvasW * 0.6f, 3.dp.toPx()),
                     cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
@@ -713,7 +713,7 @@ private fun DayColumnItem(
             text = day.dayLabel,
             fontSize = 11.sp,
             fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium,
-            color = if (day.isToday) Color(0xFF60A5FA) else (if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B))
+            color = if (day.isToday) ext.infoText else ext.textMuted
         )
 
         // Today indicator dot
@@ -721,7 +721,7 @@ private fun DayColumnItem(
             Box(
                 modifier = Modifier
                     .size(4.dp)
-                    .background(Color(0xFF3B82F6), CircleShape)
+                    .background(primaryColor, CircleShape)
             )
         } else {
             Spacer(modifier = Modifier.height(4.dp))

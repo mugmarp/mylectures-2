@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -178,11 +179,11 @@ fun MainScaffold(
     val initialProg = remember { repository.getInitialProgramme() }
     val savedProgramme by remember(repository, initialProg) {
         if (!initialProg.isNullOrBlank()) repository.etagStore.programmePref else repository.programmePref
-    }.collectAsState(initial = initialProg)
+    }.collectAsStateWithLifecycle(initialValue = initialProg)
     val initialOnboarding = remember { repository.isOnboardingCompleted() }
     val onboardingCompleted by remember(repository, initialOnboarding) {
         if (initialOnboarding) repository.etagStore.onboardingCompletedPref else repository.onboardingCompletedPref
-    }.collectAsState(initial = initialOnboarding)
+    }.collectAsStateWithLifecycle(initialValue = initialOnboarding)
 
     var navState by rememberSaveable(stateSaver = AppNavStateSaver) {
         mutableStateOf<AppNavState>(
@@ -352,8 +353,8 @@ fun MainScaffold(
                 BackHandler {
                     goBackFromGroups()
                 }
-                val allEntries by repository.getAllEntries().collectAsState(initial = emptyList())
-                val liveCohortCounts by repository.getCohortCounts(state.programme.code).collectAsState(initial = emptyMap())
+                val allEntries by repository.getAllEntries().collectAsStateWithLifecycle(initialValue = emptyList())
+                val liveCohortCounts by repository.getCohortCounts(state.programme.code).collectAsStateWithLifecycle(initialValue = emptyMap())
                 val sampleEntriesByGroup = remember(state.programme, allEntries) {
                     if (allEntries.isEmpty()) {
                         emptyMap()
@@ -499,7 +500,7 @@ fun MainScaffold(
                 )
             )
 
-            val timetableUiState by timetableViewModel.uiState.collectAsState()
+            val timetableUiState by timetableViewModel.uiState.collectAsStateWithLifecycle()
             val activeProgramme = timetableUiState.programme.ifBlank { savedProgramme ?: "" }
             val enrolledProgramme = timetableUiState.enrolledProgramme.ifBlank { savedProgramme ?: "" }
             val isPeekingProgramme = timetableUiState.isPeeking

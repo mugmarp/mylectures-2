@@ -7,7 +7,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -55,8 +55,8 @@ fun TimetableRoute(
         )
     }
 
-    val uiState by viewModel.uiState.collectAsState()
-    val userMessage by viewModel.userMessage.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     androidx.activity.compose.ReportDrawnWhen { !uiState.isLoading }
 

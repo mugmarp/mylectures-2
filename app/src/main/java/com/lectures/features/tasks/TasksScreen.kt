@@ -66,7 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,7 +152,7 @@ fun TasksScreen(
     val borderColor = ext.borderSubtle
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    val savedProgramme by repository.programmePref.collectAsState(initial = repository.getInitialProgramme())
+    val savedProgramme by repository.programmePref.collectAsStateWithLifecycle(initialValue = repository.getInitialProgramme())
     val effectiveProgramme = savedProgramme ?: repository.getInitialProgramme() ?: ""
     val studentSchedule by remember(effectiveProgramme) {
         if (effectiveProgramme.isNotBlank()) {
@@ -160,7 +160,7 @@ fun TasksScreen(
         } else {
             flowOf(emptyList())
         }
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val availableCoursePairs = remember(studentSchedule) {
         studentSchedule
@@ -174,7 +174,7 @@ fun TasksScreen(
         factory = TasksViewModel.provideFactory(repository, alarmScheduler)
     )
 
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val assignments = uiState.assignments
 
     LaunchedEffect(uiState.messageSnackbar) {
@@ -227,8 +227,8 @@ fun TasksScreen(
         }
     }
 
-    val defaultTaskLeadHours by repository.taskReminderLeadPref.collectAsState(
-        initial = repository.getTaskReminderLeadHours()
+    val defaultTaskLeadHours by repository.taskReminderLeadPref.collectAsStateWithLifecycle(
+        initialValue = repository.getTaskReminderLeadHours()
     )
 
     val permissionLauncher = rememberLauncherForActivityResult(

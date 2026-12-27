@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lectures.TimetableApplication
 import com.lectures.core.alarm.AlarmScheduler
@@ -111,7 +112,7 @@ fun NotesScreen(
         factory = NotesViewModel.provideFactory(repository, classAlarmScheduler)
     )
 
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     var isEditing by rememberSaveable { mutableStateOf(false) }
     var editingNoteKey by rememberSaveable { mutableStateOf<String?>(null) }

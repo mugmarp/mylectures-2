@@ -74,7 +74,13 @@ fun WelcomeScreen(
     val bgGradient = if (isDark) {
         Brush.verticalGradient(listOf(ext.surfaceBase, ext.surfaceSubtle, ext.surfaceCard))
     } else {
-        Brush.verticalGradient(listOf(Color(0xFFE0E7FF), Color(0xFFEEF2FF), Color(0xFFF8FAFC)))
+        Brush.verticalGradient(
+            listOf(
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                ext.infoBg,
+                ext.surfaceBase
+            )
+        )
     }
     val cardBg = ext.surfaceCard
     val textPrimary = ext.textPrimary
@@ -282,9 +288,9 @@ fun WelcomeScreen(
             Surface(
                 modifier = Modifier.size(logoSize),
                 shape = RoundedCornerShape(26.dp),
-                color = if (isDark) Color(0xFFF1F5F9) else Color.White,
+                color = if (isDark) ext.textPrimary else ext.surfaceCard,
                 shadowElevation = 6.dp,
-                border = BorderStroke(1.5.dp, if (isDark) ext.borderSubtle else Color(0xFFDBEAFE))
+                border = BorderStroke(1.5.dp, if (isDark) ext.borderSubtle else ext.infoBorder)
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -322,7 +328,7 @@ fun WelcomeScreen(
                     )
                     .border(
                         1.dp,
-                        if (isDark) ext.borderSubtle else Color(0xFFE2E8F0),
+                        ext.borderSubtle,
                         RoundedCornerShape(20.dp)
                     )
                     .padding(horizontal = 12.dp, vertical = 4.dp)
@@ -374,7 +380,7 @@ fun WelcomeScreen(
                 WelcomeBentoCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.CalendarToday,
-                    iconBg = if (isDark) Color(0xFF1E3A8A).copy(alpha = 0.45f) else Color(0xFFDBEAFE),
+                    iconBg = ext.infoBg,
                     iconTint = primaryBlue,
                     tag = "Timetable",
                     title = "Your Lectures",
@@ -388,8 +394,8 @@ fun WelcomeScreen(
                 WelcomeBentoCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.MeetingRoom,
-                    iconBg = if (isDark) Color(0xFF064E3B).copy(alpha = 0.45f) else Color(0xFFDCFCE7),
-                    iconTint = if (isDark) Color(0xFF34D399) else Color(0xFF047857),
+                    iconBg = ext.successBg,
+                    iconTint = ext.successIcon,
                     tag = "Campus",
                     title = "Free Rooms",
                     description = "Locate empty halls for revision",
@@ -407,8 +413,8 @@ fun WelcomeScreen(
                 WelcomeBentoCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.TaskAlt,
-                    iconBg = if (isDark) Color(0xFF78350F).copy(alpha = 0.4f) else Color(0xFFFEF3C7),
-                    iconTint = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+                    iconBg = ext.warningBg,
+                    iconTint = ext.warningIcon,
                     tag = "Tasks",
                     title = "Coursework",
                     description = "Track assignments, tests & deadlines",
@@ -421,8 +427,8 @@ fun WelcomeScreen(
                 WelcomeBentoCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.School,
-                    iconBg = if (isDark) Color(0xFF581C87).copy(alpha = 0.4f) else Color(0xFFF3E8FF),
-                    iconTint = if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED),
+                    iconBg = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.55f else 0.9f),
+                    iconTint = MaterialTheme.colorScheme.tertiary,
                     tag = "100% Local",
                     title = "Study Notes",
                     description = "Write summaries linked to courses",

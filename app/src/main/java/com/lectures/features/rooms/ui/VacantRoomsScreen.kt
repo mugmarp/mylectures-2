@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.lectures.TimetableApplication
 import com.lectures.core.util.TimeUtil
@@ -76,7 +77,7 @@ fun VacantRoomsScreen(
     val repository = app?.repository
 
     val customEvents by (repository?.getCustomEvents() ?: kotlinx.coroutines.flow.flowOf(emptyList()))
-        .collectAsState(initial = emptyList())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val isDark = LocalAppTheme.current.isDark
     val ext = LocalExtendedColors.current
@@ -118,7 +119,7 @@ fun VacantRoomsScreen(
         }
     }
 
-    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsState()
+    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsStateWithLifecycle()
     val roomAcademicContext = remember(queryDay, calendarVersion) {
         com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
     }
@@ -126,7 +127,7 @@ fun VacantRoomsScreen(
     val allEntries by remember(queryDay) {
         app?.database?.timetableDao()?.getScheduleForDay(queryDay)
             ?: kotlinx.coroutines.flow.flowOf(emptyList())
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val activeProgramme = enrolledProgramme ?: repository?.getInitialProgramme()
     val defaultScope = remember(activeProgramme) {

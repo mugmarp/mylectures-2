@@ -18,6 +18,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -122,20 +126,43 @@ class TimetableViewModel(
         }
         viewModelScope.launch {
             withTimeoutOrNull(500L) { primaryScheduleLoaded.await() }
-            repository.getAllNotes().collect { noteList ->
-                _uiState.value = _uiState.value.copy(notes = noteList.associateBy { it.naturalKey })
+            val activeKeysFlow = _uiState
+                .map { state -> state.entries.mapTo(HashSet()) { it.naturalKey } }
+                .distinctUntilChanged()
+            combine(activeKeysFlow, repository.getAllNotes()) { activeKeys, noteList ->
+                if (activeKeys.isEmpty()) {
+                    emptyMap()
+                } else {
+                    noteList
+                        .filter { !it.isDeleted && it.naturalKey in activeKeys }
+                        .associateBy { it.naturalKey }
+                }
             }
+                .distinctUntilChanged { oldMap, newMap ->
+                    oldMap.size == newMap.size && oldMap.all { (key, oldNote) ->
+                        val newNote = newMap[key] ?: return@all false
+                        oldNote.content == newNote.content &&
+                            oldNote.alarmMinutes == newNote.alarmMinutes &&
+                            oldNote.colourTag == newNote.colourTag &&
+                            oldNote.title == newNote.title &&
+                            oldNote.tag == newNote.tag &&
+                            oldNote.attachedClass == newNote.attachedClass
+                    }
+                }
+                .collect { relevantNotes ->
+                    _uiState.update { it.copy(notes = relevantNotes) }
+                }
         }
         viewModelScope.launch {
             withTimeoutOrNull(500L) { primaryScheduleLoaded.await() }
             repository.getCustomEvents().collect { events ->
-                _uiState.value = _uiState.value.copy(customEvents = events)
+                _uiState.update { it.copy(customEvents = events) }
             }
         }
         viewModelScope.launch {
             withTimeoutOrNull(500L) { primaryScheduleLoaded.await() }
             repository.getAssignments().collect { assignmentList ->
-                _uiState.value = _uiState.value.copy(assignments = assignmentList)
+                _uiState.update { it.copy(assignments = assignmentList) }
             }
         }
     }
@@ -143,20 +170,24 @@ class TimetableViewModel(
     private fun loadSchedule(programme: String) {
         val progToLoad = programme.trim()
         if (progToLoad.isEmpty()) {
-            _uiState.value = _uiState.value.copy(
-                entries = emptyList(),
-                isLoading = false
-            )
+            _uiState.update {
+                it.copy(
+                    entries = emptyList(),
+                    isLoading = false
+                )
+            }
             primaryScheduleLoaded.complete(Unit)
             return
         }
         scheduleJob?.cancel()
         scheduleJob = viewModelScope.launch {
             repository.getLocalSchedule(progToLoad).collect { entries ->
-                _uiState.value = _uiState.value.copy(
-                    entries = entries,
-                    isLoading = false
-                )
+                _uiState.update {
+                    it.copy(
+                        entries = entries,
+                        isLoading = false
+                    )
+                }
                 primaryScheduleLoaded.complete(Unit)
                 // Reconcile enrolled class reminders off the main thread only when the active schedule,
                 // lead preference, or note overrides actually change (avoids main-thread AlarmManager IPC churn).

@@ -13,7 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -170,8 +170,8 @@ class MainActivity : ComponentActivity() {
             val repo = app?.repository
             val initialThemeModeStr = remember { repo?.getThemeMode() ?: "LIGHT" }
             val initialAccentIndex = remember { repo?.etagStore?.getThemeAccent() ?: 0 }
-            val themeModeStr by (repo?.themeModePref ?: flowOf(initialThemeModeStr)).collectAsState(initial = initialThemeModeStr)
-            val accentIndex by (repo?.themeAccentPref ?: flowOf(initialAccentIndex)).collectAsState(initial = initialAccentIndex)
+            val themeModeStr by (repo?.themeModePref ?: flowOf(initialThemeModeStr)).collectAsStateWithLifecycle(initialValue = initialThemeModeStr)
+            val accentIndex by (repo?.themeAccentPref ?: flowOf(initialAccentIndex)).collectAsStateWithLifecycle(initialValue = initialAccentIndex)
 
             val themeMode = remember(themeModeStr) {
                 try {

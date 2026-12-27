@@ -48,7 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -102,7 +102,7 @@ internal fun NotificationSettingsView(
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = clockPulse }
         com.lectures.features.calendar.AcademicCalendarEngine.todayYmd(cal)
     }
-    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsState()
+    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsStateWithLifecycle()
     val academicContext = remember(todayYmd, calendarVersion) {
         com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext(
             java.util.Calendar.getInstance().apply { timeInMillis = clockPulse }

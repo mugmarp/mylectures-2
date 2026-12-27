@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,27 +57,27 @@ fun AcademicProfileSheet(
     val repository = app?.repository
 
     val savedProg by (repository?.programmePref ?: flowOf(null))
-        .collectAsState(initial = repository?.getSavedProgramme() ?: repository?.getInitialProgramme())
+        .collectAsStateWithLifecycle(initialValue = repository?.getSavedProgramme() ?: repository?.getInitialProgramme())
     val effectiveEnrolled = enrolledProgramme.ifBlank { savedProg ?: repository?.getInitialProgramme() ?: "" }
     val effectiveProgramme = programme.ifBlank { effectiveEnrolled }
 
     val savedYear by (repository?.academicYearPref ?: flowOf(com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR))
-        .collectAsState(initial = repository?.getAcademicYear() ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR)
+        .collectAsStateWithLifecycle(initialValue = repository?.getAcademicYear() ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR)
     val savedSem by (repository?.semesterPref ?: flowOf(com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER))
-        .collectAsState(initial = repository?.getSemester() ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER)
+        .collectAsStateWithLifecycle(initialValue = repository?.getSemester() ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER)
     val currentTimetableVersion by (repository?.timetableVersion ?: flowOf("Final Timetable"))
-        .collectAsState(initial = "Final Timetable")
+        .collectAsStateWithLifecycle(initialValue = "Final Timetable")
     val currentTimetableStatus by (repository?.timetableStatus ?: flowOf("Official Final"))
-        .collectAsState(initial = "Official Final")
+        .collectAsStateWithLifecycle(initialValue = "Official Final")
     val dbMetadata by (repository?.timetableMetadata ?: flowOf(null))
-        .collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = null)
 
     var showChangeProgrammeDialog by remember { mutableStateOf(false) }
 
     val effectiveAcademicYear = academicYear.ifBlank { dbMetadata?.academicYear ?: savedYear }
     val effectiveSemester = semester.ifBlank { dbMetadata?.semester ?: savedSem }
     val clockPulse = com.lectures.core.util.rememberLiveClockPulse()
-    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsState()
+    val calendarVersion by com.lectures.features.calendar.AcademicCalendarEngine.configVersion.collectAsStateWithLifecycle()
     val academicContext = remember(clockPulse, calendarVersion) {
         com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
     }

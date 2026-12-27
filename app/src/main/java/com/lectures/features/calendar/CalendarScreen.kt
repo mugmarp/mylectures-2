@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lectures.TimetableApplication
 import com.lectures.core.alarm.AlarmScheduler
@@ -103,8 +104,8 @@ fun CalendarScreen(
         factory = CalendarViewModel.provideFactory(repository, classAlarmScheduler, taskAlarmScheduler)
     )
 
-    val uiState by viewModel.uiState.collectAsState()
-    val userMessage by viewModel.userMessage.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     LaunchedEffect(userMessage) {
         userMessage?.let {
@@ -151,8 +152,8 @@ fun CalendarScreen(
             .map { it.courseCode to it.courseTitle }
             .distinctBy { it.first }
     }
-    val defaultTaskLeadHours by repository.taskReminderLeadPref.collectAsState(
-        initial = repository.getTaskReminderLeadHours()
+    val defaultTaskLeadHours by repository.taskReminderLeadPref.collectAsStateWithLifecycle(
+        initialValue = repository.getTaskReminderLeadHours()
     )
 
     val isDark = LocalAppTheme.current.isDark
