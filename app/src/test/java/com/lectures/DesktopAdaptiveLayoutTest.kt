@@ -343,28 +343,35 @@ class DesktopAdaptiveLayoutTest {
             composeRule.onAllNodesWithTag("note_editor_split_tab").fetchSemanticsNodes().isNotEmpty()
         }
 
+        // Obsidian-style calm default: single-pane WRITE mode with inspector collapsed by default
         composeRule.onNodeWithTag("note_editor_split_tab").assertIsDisplayed()
         composeRule.onNodeWithTag("note_content_editor").assertIsDisplayed()
-        composeRule.onNodeWithTag("note_live_preview_pane").assertIsDisplayed()
-        composeRule.onNodeWithTag("note_editor_inspector").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("note_live_preview_pane").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("note_editor_inspector").fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("note_editor_copy_md_btn")
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("note_save_button").assertIsDisplayed()
 
-        // Collapse and restore right inspector drawer
+        // Opt-in Split view reveals live preview side-by-side
+        composeRule.onNodeWithTag("note_editor_split_tab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("note_live_preview_pane").assertIsDisplayed()
+
+        // Open and collapse right inspector drawer (now includes Outline tab)
         composeRule.onNodeWithTag("note_editor_inspector_toggle")
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
             .performClick()
         composeRule.waitForIdle()
-        assertEquals(0, composeRule.onAllNodesWithTag("note_editor_inspector").fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("note_editor_inspector").assertIsDisplayed()
+        composeRule.onNodeWithText("Outline").assertIsDisplayed()
 
         composeRule.onNodeWithTag("note_editor_inspector_toggle").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("note_editor_inspector").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("note_editor_inspector").fetchSemanticsNodes().size)
 
         // Typing content displays Unsaved badge and protects WikiLink clicks with a Save/Discard dialog
         composeRule.onNodeWithTag("note_content_editor").performTextInput("[[Algorithms]]")

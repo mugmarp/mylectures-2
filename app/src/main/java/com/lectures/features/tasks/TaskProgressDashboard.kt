@@ -564,7 +564,7 @@ fun TaskProgressDashboard(
                 days = metrics.days,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(96.dp)
+                    .heightIn(min = 116.dp)
             )
         }
     }

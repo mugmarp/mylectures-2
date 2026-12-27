@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
+import android.provider.Settings
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,10 +63,21 @@ class SettingsReorganizationAndAdaptiveTest {
 
     private lateinit var app: TimetableApplication
     private lateinit var notificationManager: NotificationManager
+    private var previousAnimatorScale: Float = 1.0f
 
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        previousAnimatorScale = Settings.Global.getFloat(
+            app.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1.0f
+        )
+        Settings.Global.putFloat(
+            app.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            0f
+        )
         notificationManager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
@@ -82,6 +94,11 @@ class SettingsReorganizationAndAdaptiveTest {
 
     @After
     fun tearDown() {
+        Settings.Global.putFloat(
+            app.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            previousAnimatorScale
+        )
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         resetReminderChannelsToDefault()

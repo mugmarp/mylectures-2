@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
+import android.provider.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.CompositionLocalProvider
@@ -73,6 +74,7 @@ class ThemeAndDarkModeTest {
     val composeRule = createComposeRule()
 
     private val testDispatcher = StandardTestDispatcher()
+    private var previousAnimatorScale: Float = 1.0f
     private lateinit var app: TimetableApplication
     private lateinit var context: Context
     private lateinit var db: AppDatabase
@@ -80,9 +82,18 @@ class ThemeAndDarkModeTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         app = ApplicationProvider.getApplicationContext()
         context = app.applicationContext
+        previousAnimatorScale = Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1.0f
+        )
+        Settings.Global.putFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            0f
+        )
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -96,7 +107,11 @@ class ThemeAndDarkModeTest {
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        Settings.Global.putFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            previousAnimatorScale
+        )
         db.close()
     }
 
@@ -110,16 +125,17 @@ class ThemeAndDarkModeTest {
 
     @Test
     fun settingsViewModel_switchingDarkToSystemAndLightUpdatesDarkModeFlagAccurately() = runTest(testDispatcher) {
+        Dispatchers.setMain(testDispatcher)
         val store = androidx.lifecycle.ViewModelStore()
-        val vm = SettingsViewModel(
-            repository = repository,
-            dataLoader = DataLoader(context, db),
-            alarmScheduler = TaskAlarmScheduler(context),
-            ioDispatcher = testDispatcher,
-            application = app as Application
-        )
-        store.put("settings", vm)
         try {
+            val vm = SettingsViewModel(
+                repository = repository,
+                dataLoader = DataLoader(context, db),
+                alarmScheduler = TaskAlarmScheduler(context),
+                ioDispatcher = testDispatcher,
+                application = app as Application
+            )
+            store.put("settings", vm)
             testScheduler.advanceUntilIdle()
             assertEquals(ThemeMode.LIGHT, vm.uiState.value.themeMode)
             assertFalse(vm.uiState.value.darkMode)
@@ -143,6 +159,7 @@ class ThemeAndDarkModeTest {
             assertFalse(vm.uiState.value.darkMode)
         } finally {
             store.clear()
+            Dispatchers.resetMain()
         }
     }
 

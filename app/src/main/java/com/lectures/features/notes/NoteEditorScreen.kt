@@ -147,6 +147,7 @@ enum class NoteEditorTab {
 }
 
 private enum class DesktopInspectorDrawer {
+    OUTLINE,
     DETAILS,
     TEMPLATES,
     GUIDE
@@ -328,17 +329,16 @@ fun NoteEditorScreen(
     val windowInfo = rememberLecturesWindow()
     val useDesktopSplitWorkspace = windowInfo.isDualPane
     var currentTab by rememberSaveable(noteKey, initialTab) {
-        mutableStateOf(if (useDesktopSplitWorkspace) NoteEditorTab.SPLIT else initialTab)
+        mutableStateOf(if (!useDesktopSplitWorkspace && initialTab == NoteEditorTab.SPLIT) NoteEditorTab.WRITE else initialTab)
     }
     LaunchedEffect(useDesktopSplitWorkspace) {
-        if (useDesktopSplitWorkspace && currentTab == NoteEditorTab.WRITE) {
-            currentTab = NoteEditorTab.SPLIT
-        } else if (!useDesktopSplitWorkspace && currentTab == NoteEditorTab.SPLIT) {
+        if (!useDesktopSplitWorkspace && currentTab == NoteEditorTab.SPLIT) {
             currentTab = NoteEditorTab.WRITE
         }
     }
     var desktopDrawer by rememberSaveable(noteKey) { mutableStateOf(DesktopInspectorDrawer.DETAILS) }
-    var showDesktopInspector by rememberSaveable(noteKey) { mutableStateOf(windowInfo.isWideWorkspace) }
+    var showDesktopInspector by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var showDesktopFormattingBar by rememberSaveable(noteKey) { mutableStateOf(false) }
     val editorFocusRequester = remember { FocusRequester() }
 
     val isDark = LocalAppTheme.current.isDark
@@ -849,14 +849,37 @@ fun NoteEditorScreen(
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
                             }
                             Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = if (initialNote == null) "New Note" else "Edit Note",
-                                fontSize = if (windowInfo.isNarrow) 15.sp else 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (useDesktopSplitWorkspace) {
+                                Text(
+                                    text = selectedCourse.ifBlank { "Notes" },
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = " / ",
+                                    fontSize = 13.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                )
+                                Text(
+                                    text = title.ifBlank { if (initialNote == null) "Untitled Note" else "Edit Note" },
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(
+                                    text = if (initialNote == null) "New Note" else "Edit Note",
+                                    fontSize = if (windowInfo.isNarrow) 15.sp else 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             if (isModified) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 if (windowInfo.isTablet) {
@@ -1189,9 +1212,9 @@ fun NoteEditorScreen(
             ) {
                 Row(
                     modifier = Modifier
-                        .widthIn(max = 1520.dp)
+                        .widthIn(max = if (effectiveTab == NoteEditorTab.SPLIT || showDesktopInspector) 1520.dp else 860.dp)
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // LEFT/CENTER EDITOR PANE
@@ -1295,6 +1318,14 @@ fun NoteEditorScreen(
                                     modifier = Modifier.desktopHandCursor()
                                 )
                             }
+                            if (effectiveTab != NoteEditorTab.PREVIEW) {
+                                FilterChip(
+                                    selected = showDesktopFormattingBar,
+                                    onClick = { showDesktopFormattingBar = !showDesktopFormattingBar },
+                                    label = { Text("Format", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                                    modifier = Modifier.desktopHandCursor().testTag("note_editor_format_toggle")
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
@@ -1303,24 +1334,26 @@ fun NoteEditorScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         ) {
-                            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                                if (effectiveTab != NoteEditorTab.PREVIEW) {
-                                    MarkdownFormattingToolbar(
-                                        isDark = isDark,
-                                        applyMarkdown = applyMarkdown,
-                                        insertLinePrefix = insertLinePrefix,
-                                        insertSnippet = insertSnippet,
-                                        insertDateStamp = insertDateStamp,
-                                        canUndo = undoStack.isNotEmpty(),
-                                        canRedo = redoStack.isNotEmpty(),
-                                        onUndo = performUndo,
-                                        onRedo = performRedo
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                                AnimatedVisibility(visible = effectiveTab != NoteEditorTab.PREVIEW && showDesktopFormattingBar) {
+                                    Column {
+                                        MarkdownFormattingToolbar(
+                                            isDark = isDark,
+                                            applyMarkdown = applyMarkdown,
+                                            insertLinePrefix = insertLinePrefix,
+                                            insertSnippet = insertSnippet,
+                                            insertDateStamp = insertDateStamp,
+                                            canUndo = undoStack.isNotEmpty(),
+                                            canRedo = redoStack.isNotEmpty(),
+                                            onUndo = performUndo,
+                                            onRedo = performRedo
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                    }
                                 }
 
                                 val liveTransformation = remember(isDark, primaryColor) {
@@ -1456,6 +1489,7 @@ fun NoteEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf(
+                                    DesktopInspectorDrawer.OUTLINE to "Outline",
                                     DesktopInspectorDrawer.DETAILS to "Details",
                                     DesktopInspectorDrawer.TEMPLATES to "Templates",
                                     DesktopInspectorDrawer.GUIDE to "Guide"
@@ -1467,7 +1501,7 @@ fun NoteEditorScreen(
                                         label = {
                                             Text(
                                                 label,
-                                                fontSize = 11.5.sp,
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -1486,6 +1520,50 @@ fun NoteEditorScreen(
                                 label = "note_inspector_drawer_switch"
                             ) { activeDrawer ->
                                 when (activeDrawer) {
+                                    DesktopInspectorDrawer.OUTLINE -> {
+                                        val headings = remember(contentValue.text) { extractMarkdownHeadings(contentValue.text) }
+                                        val links = remember(contentValue.text) { extractWikiLinkTargets(contentValue.text) }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Text("OUTLINE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.6.sp)
+                                            if (headings.isEmpty()) {
+                                                Text("Add # headings to build an outline.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            } else {
+                                                headings.forEach { heading ->
+                                                    Text(
+                                                        text = heading.title,
+                                                        fontSize = if (heading.level == 1) 13.sp else 12.sp,
+                                                        fontWeight = if (heading.level == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (heading.level == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(start = ((heading.level - 1) * 10).dp)
+                                                    )
+                                                }
+                                            }
+                                            if (links.isNotEmpty()) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                                Text("WIKI LINKS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.6.sp)
+                                                links.forEach { link ->
+                                                    Text(
+                                                        text = "[[$link]]",
+                                                        fontSize = 12.sp,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable { handleWikiLinkRequest(link) }
+                                                            .padding(vertical = 4.dp)
+                                                            .desktopHandCursor()
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                     DesktopInspectorDrawer.DETAILS -> {
                                         Column(
                                             modifier = Modifier

@@ -155,7 +155,7 @@ fun NotesScreen(
         focusManager.clearFocus()
         keyboardController?.hide()
         editingNoteKey = null
-        editingInitialTab = if (windowInfo.isDualPane) NoteEditorTab.SPLIT else NoteEditorTab.WRITE
+        editingInitialTab = NoteEditorTab.WRITE
         isEditing = true
     }
 
@@ -163,8 +163,8 @@ fun NotesScreen(
         focusManager.clearFocus()
         keyboardController?.hide()
         editingNoteKey = target.naturalKey
-        editingInitialTab = tabOverride ?: if (windowInfo.isDualPane) {
-            NoteEditorTab.SPLIT
+        editingInitialTab = tabOverride ?: if (windowInfo.isWideWorkspace) {
+            NoteEditorTab.WRITE
         } else if (target.content.isNotBlank()) {
             NoteEditorTab.PREVIEW
         } else {
@@ -214,8 +214,8 @@ fun NotesScreen(
                     val target = viewModel.findNoteByTitle(linkTitle)
                     if (target != null) {
                         editingNoteKey = target.naturalKey
-                        editingInitialTab = if (windowInfo.isDualPane) {
-                            NoteEditorTab.SPLIT
+                        editingInitialTab = if (windowInfo.isWideWorkspace) {
+                            NoteEditorTab.WRITE
                         } else if (target.content.isNotBlank()) {
                             NoteEditorTab.PREVIEW
                         } else {
@@ -271,7 +271,7 @@ fun NotesScreen(
                         true
                     }
                     !hasOverlayOpen && cmd && event.key == Key.E && activePreviewNote != null -> {
-                        openNoteInEditor(activePreviewNote, NoteEditorTab.SPLIT)
+                        openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
                         true
                     }
                     !hasOverlayOpen && event.key == Key.Escape && uiState.searchQuery.isNotEmpty() -> {
@@ -284,7 +284,9 @@ fun NotesScreen(
             } else false
         },
         floatingActionButton = {
-            if (windowInfo.collapseFab) {
+            if (windowInfo.isWideWorkspace) {
+                // Desktop uses the quiet + button in the explorer sidebar header instead of an overlapping FAB
+            } else if (windowInfo.collapseFab) {
                 FloatingActionButton(
                     onClick = startCreateNote,
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -319,87 +321,89 @@ fun NotesScreen(
             }
         },
         topBar = {
-            FloatingIslandTopBar {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            if (!windowInfo.isWideWorkspace) {
+                FloatingIslandTopBar {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                Icons.Default.School,
-                                contentDescription = null,
-                                tint = contrastOnColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "Academic Notes",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.School,
+                                    contentDescription = null,
+                                    tint = contrastOnColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "${uiState.filteredNotes.size} active",
-                                        fontSize = 11.sp,
+                                        "Academic Notes",
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 17.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
-                                        softWrap = false
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            "${uiState.filteredNotes.size} active",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                if (uiState.userProgramme.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        uiState.userProgramme,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            if (uiState.userProgramme.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    uiState.userProgramme,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
-                    }
 
-                    IconButton(
-                        onClick = { showProfileSheet = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .desktopHandCursor()
-                            .testTag("topbar_academic_info_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Menu,
-                            contentDescription = "Academic Info",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        IconButton(
+                            onClick = { showProfileSheet = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor()
+                                .testTag("topbar_academic_info_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Menu,
+                                contentDescription = "Academic Info",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -412,6 +416,97 @@ fun NotesScreen(
                 .padding(top = innerPadding.calculateTopPadding()),
             contentAlignment = Alignment.TopCenter
         ) {
+            val filterChips = remember(uiState.notes, uiState.availableCourses, uiState.availableInlineTags) {
+                val base = mutableListOf("All Notes" to uiState.notes.size)
+                val pinnedCount = uiState.notes.count { it.isPinned }
+                if (pinnedCount > 0) base.add("Pinned" to pinnedCount)
+                val checklistCount = uiState.notes.count { MarkdownUtils.countChecklistProgress(it.content) != null }
+                if (checklistCount > 0) base.add("Checklists" to checklistCount)
+                val alertCount = uiState.notes.count { it.alarmMinutes != null }
+                if (alertCount > 0) base.add("Alerts" to alertCount)
+
+                val notesByCourse = uiState.notes.groupingBy {
+                    it.naturalKey.split("|").firstOrNull()?.trim().orEmpty()
+                }.eachCount()
+                uiState.availableCourses.forEach { course ->
+                    val count = notesByCourse[course.code] ?: 0
+                    if (count > 0) {
+                        base.add(course.code to count)
+                    }
+                }
+
+                uiState.availableInlineTags.forEach { inlineTag ->
+                    val tagCount = uiState.notes.count { note ->
+                        MarkdownUtils.extractInlineTags(note.content).any { it.equals(inlineTag, ignoreCase = true) }
+                    }
+                    if (tagCount > 0) {
+                        base.add(inlineTag to tagCount)
+                    }
+                }
+                base
+            }
+
+            val grouped = remember(uiState.filteredNotes) {
+                uiState.filteredNotes.groupBy { note ->
+                    note.naturalKey.split("|").firstOrNull()?.ifBlank { "General" } ?: "General"
+                }
+            }
+
+            if (windowInfo.isWideWorkspace && !uiState.isLoading) {
+                NotesDesktopWorkspace(
+                    uiState = uiState,
+                    grouped = grouped,
+                    filterChips = filterChips,
+                    activePreviewNote = activePreviewNote,
+                    previewDismissed = desktopPreviewDismissed,
+                    listState = listState,
+                    searchFocusRequester = searchFocusRequester,
+                    isDark = isDark,
+                    onSearchQueryChange = { viewModel.onSearchQueryChanged(it) },
+                    onClearSearch = {
+                        viewModel.onSearchQueryChanged("")
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    },
+                    onFilterSelected = { viewModel.onFilterSelected(it) },
+                    onSortOrderSelected = { viewModel.onSortOrderSelected(it) },
+                    onCreateNote = startCreateNote,
+                    onSelectNote = { note ->
+                        desktopPreviewKey = note.naturalKey
+                        desktopPreviewDismissed = false
+                    },
+                    onEditNote = { note -> openNoteInEditor(note, NoteEditorTab.WRITE) },
+                    onTogglePin = { note -> viewModel.togglePin(note.naturalKey) },
+                    onDeleteNote = { note -> deleteNoteKey = note.naturalKey },
+                    onToggleChecklist = { note, lineIndex -> viewModel.toggleChecklist(note.naturalKey, lineIndex) },
+                    onClearSelection = {
+                        desktopPreviewKey = null
+                        desktopPreviewDismissed = true
+                    },
+                    onRestoreSelection = {
+                        desktopPreviewDismissed = false
+                        desktopPreviewKey = uiState.filteredNotes.firstOrNull()?.naturalKey
+                    },
+                    onWikiLinkClick = { linkTitle ->
+                        val target = viewModel.findNoteByTitle(linkTitle)
+                        if (target != null) {
+                            desktopPreviewKey = target.naturalKey
+                            desktopPreviewDismissed = false
+                        } else {
+                            Toast.makeText(context, "Linked note \"$linkTitle\" not found", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onOpenAcademicInfo = { showProfileSheet = true },
+                    onClearFilters = {
+                        viewModel.onSearchQueryChanged("")
+                        viewModel.onFilterSelected("All Notes")
+                    },
+                    onClearFeedback = { viewModel.clearFeedback() },
+                    onUndoDelete = if (uiState.lastDeletedNote != null) {
+                        { viewModel.undoDeleteNote() }
+                    } else null
+                )
+            } else {
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -441,36 +536,6 @@ fun NotesScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val filterChips = remember(uiState.notes, uiState.availableCourses, uiState.availableInlineTags) {
-                    val base = mutableListOf("All Notes" to uiState.notes.size)
-                    val pinnedCount = uiState.notes.count { it.isPinned }
-                    if (pinnedCount > 0) base.add("Pinned" to pinnedCount)
-                    val checklistCount = uiState.notes.count { MarkdownUtils.countChecklistProgress(it.content) != null }
-                    if (checklistCount > 0) base.add("Checklists" to checklistCount)
-                    val alertCount = uiState.notes.count { it.alarmMinutes != null }
-                    if (alertCount > 0) base.add("Alerts" to alertCount)
-
-                    val notesByCourse = uiState.notes.groupingBy {
-                        it.naturalKey.split("|").firstOrNull()?.trim().orEmpty()
-                    }.eachCount()
-                    uiState.availableCourses.forEach { course ->
-                        val count = notesByCourse[course.code] ?: 0
-                        if (count > 0) {
-                            base.add(course.code to count)
-                        }
-                    }
-
-                    uiState.availableInlineTags.forEach { inlineTag ->
-                        val tagCount = uiState.notes.count { note ->
-                            MarkdownUtils.extractInlineTags(note.content).any { it.equals(inlineTag, ignoreCase = true) }
-                        }
-                        if (tagCount > 0) {
-                            base.add(inlineTag to tagCount)
-                        }
-                    }
-                    base
-                }
-
                 if (filterChips.size > 1 || windowInfo.isTablet) {
                     NotesFilterChipsStrip(
                         filterChips = filterChips,
@@ -494,12 +559,6 @@ fun NotesScreen(
                     onDismiss = { viewModel.clearFeedback() }
                 )
 
-                val grouped = remember(uiState.filteredNotes) {
-                    uiState.filteredNotes.groupBy { note ->
-                        note.naturalKey.split("|").firstOrNull()?.ifBlank { "General" } ?: "General"
-                    }
-                }
-
                 if (uiState.isLoading) {
                     Box(
                         modifier = Modifier
@@ -519,93 +578,6 @@ fun NotesScreen(
                         },
                         onCreateNote = startCreateNote
                     )
-                } else if (windowInfo.isWideWorkspace) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        LazyVerticalGrid(
-                            state = desktopGridState,
-                            columns = GridCells.Adaptive(minSize = 290.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .testTag("notes_desktop_grid"),
-                            contentPadding = PaddingValues(bottom = listBottomPadding),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            grouped.forEach { (courseCode, notes) ->
-                                item(key = "grid_header_$courseCode", span = { GridItemSpan(maxLineSpan) }) {
-                                    NotesCourseGroupHeader(
-                                        courseCode = courseCode,
-                                        notesCount = notes.size,
-                                        availableCourses = uiState.availableCourses,
-                                        isDark = isDark,
-                                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                                    )
-                                }
-
-                                items(notes, key = { it.naturalKey }) { note ->
-                                    val isSelected = activePreviewNote?.naturalKey == note.naturalKey
-                                    NoteCardItem(
-                                        note = note,
-                                        courseCode = courseCode,
-                                        isDark = isDark,
-                                        isSelected = isSelected,
-                                        enableDoubleClickEdit = true,
-                                        modifier = Modifier.animateItem(),
-                                        onOpen = {
-                                            desktopPreviewKey = note.naturalKey
-                                            desktopPreviewDismissed = false
-                                        },
-                                        onEdit = { openNoteInEditor(note, NoteEditorTab.SPLIT) },
-                                        onTogglePin = { viewModel.togglePin(note.naturalKey) },
-                                        onDelete = { deleteNoteKey = note.naturalKey }
-                                    )
-                                }
-                            }
-                        }
-
-                        val readerWidth = if (windowInfo.isExtraLargeWidth) 460.dp else 390.dp
-                        NotesDesktopPreviewPane(
-                            note = activePreviewNote,
-                            onEdit = { selected -> openNoteInEditor(selected, NoteEditorTab.SPLIT) },
-                            onTogglePin = { selected -> viewModel.togglePin(selected.naturalKey) },
-                            onDelete = { selected -> deleteNoteKey = selected.naturalKey },
-                            onToggleChecklist = { selected, lineIndex ->
-                                viewModel.toggleChecklist(selected.naturalKey, lineIndex)
-                            },
-                            onClearSelection = if (activePreviewNote != null) {
-                                {
-                                    desktopPreviewKey = null
-                                    desktopPreviewDismissed = true
-                                }
-                            } else null,
-                            onRestoreSelection = if (desktopPreviewDismissed && uiState.filteredNotes.isNotEmpty()) {
-                                {
-                                    desktopPreviewDismissed = false
-                                    desktopPreviewKey = uiState.filteredNotes.first().naturalKey
-                                }
-                            } else null,
-                            onWikiLinkClick = { linkTitle ->
-                                val target = viewModel.findNoteByTitle(linkTitle)
-                                if (target != null) {
-                                    desktopPreviewKey = target.naturalKey
-                                    desktopPreviewDismissed = false
-                                } else {
-                                    Toast.makeText(context, "Linked note \"$linkTitle\" not found", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier
-                                .width(readerWidth)
-                                .fillMaxHeight()
-                                .padding(bottom = Chrome.listBottomPadding(0.dp, useNavigationRail = true))
-                        )
-                    }
                 } else if (windowInfo.isTablet) {
                     LazyVerticalGrid(
                         state = tabletGridState,
@@ -675,6 +647,7 @@ fun NotesScreen(
                     }
                 }
             }
+        }
         }
         }
     }

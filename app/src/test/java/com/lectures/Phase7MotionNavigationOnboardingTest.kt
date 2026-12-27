@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -62,6 +64,11 @@ class Phase7MotionNavigationOnboardingTest {
             app.contentResolver,
             Settings.Global.ANIMATOR_DURATION_SCALE,
             1.0f
+        )
+        Settings.Global.putFloat(
+            app.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            0f
         )
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         app.getSharedPreferences("mustime_notification_prefs", Context.MODE_PRIVATE)
@@ -224,10 +231,10 @@ class Phase7MotionNavigationOnboardingTest {
         }
         composeRule.onNodeWithText("Leave Note Editor?").assertIsDisplayed()
 
-        // Staying keeps the dirty note intact
+        // Staying keeps the dirty note intact (title appears in both breadcrumb and editable field)
         composeRule.onNodeWithTag("stay_in_note_editor_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Unsaved Graph Theory Draft").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction() and hasText("Unsaved Graph Theory Draft")).assertIsDisplayed()
 
         // Confirming discard switches cleanly to Timetable
         composeRule.onNodeWithTag("nav_timetable").performClick()
