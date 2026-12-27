@@ -119,12 +119,28 @@ class TimetableRepository(
         settingsAutoPushScope.launch {
             try {
                 delay(AUTO_PUSH_DEBOUNCE_MS + 100L)
+                // Wait for any in-flight folder push (e.g. Undo restore rescheduled after delete)
+                // so notes never arrive on the cloud referencing a still-tombstoned folder.
+                var initialNotes = naturalKeys.distinct().mapNotNull { key ->
+                    val n = dao.getNoteRawDirect(key) ?: return@mapNotNull null
+                    if (n.ownerId != null && n.ownerId != scheduledUid) return@mapNotNull null
+                    n
+                }
+                val referencedFolderIds = initialNotes.mapNotNull { it.folderId }.distinct()
+                val pendingFolderJobs = referencedFolderIds.mapNotNull { folderPushJobs[it] }
+                if (pendingFolderJobs.isNotEmpty()) {
+                    pendingFolderJobs.forEach { it.join() }
+                }
                 val currentUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return@launch
                 if (currentUid != scheduledUid) return@launch
-                val notes = naturalKeys.distinct().mapNotNull { key ->
-                    val n = dao.getNoteRawDirect(key) ?: return@mapNotNull null
-                    if (n.ownerId != null && n.ownerId != currentUid) return@mapNotNull null
-                    n.copy(ownerId = currentUid)
+                val notes = if (pendingFolderJobs.isNotEmpty()) {
+                    naturalKeys.distinct().mapNotNull { key ->
+                        val n = dao.getNoteRawDirect(key) ?: return@mapNotNull null
+                        if (n.ownerId != null && n.ownerId != currentUid) return@mapNotNull null
+                        n.copy(ownerId = currentUid)
+                    }
+                } else {
+                    initialNotes.map { it.copy(ownerId = currentUid) }
                 }
                 if (notes.isNotEmpty()) {
                     sync.pushNotesBatchToCloud(notes, currentUid)
@@ -581,9 +597,20 @@ class TimetableRepository(
                     }
 
                 val incomingIds = incomingSanitized.map { it.id }.toSet()
-                val toUpsert = repairedMap.values.filter { it.id in incomingIds }
+                val toUpsert = repairedMap.values.filter { folder ->
+                    if (folder.id in incomingIds) {
+                        true
+                    } else {
+                        val original = existingActive[folder.id]
+                        original != null && (
+                            folder.parentId != original.parentId ||
+                                folder.name != original.name ||
+                                folder.updatedAt != original.updatedAt
+                            )
+                    }
+                }
                 fDao.upsertAll(toUpsert)
-                importedFoldersCount = toUpsert.size
+                importedFoldersCount = repairedMap.values.count { it.id in incomingIds }
                 repairedMap.values.filter { !it.isDeleted }.map { it.id }.toSet()
             } else {
                 existingActive.keys
@@ -592,7 +619,9 @@ class TimetableRepository(
             emptySet()
         }
 
-        val resolvedNotes = notes.distinctBy { it.naturalKey }.map { note ->
+        val resolvedNotes = notes.distinctBy { it.naturalKey }
+            .filter { it.naturalKey.isNotBlank() && it.naturalKey.length <= 256 && !it.naturalKey.contains('/') }
+            .map { note ->
             val existing = dao.getNoteRawDirect(note.naturalKey)
             val candidateFolderId = note.folderId ?: existing?.folderId
             val validFolderId = if (fDao == null) {
@@ -851,7 +880,8 @@ class TimetableRepository(
 
     suspend fun restoreDeletedFolder(snapshot: DeletedFolderUndoSnapshot) {
         val fDao = folderDao ?: return
-        val now = System.currentTimeMillis()
+        val existingRawUpdatedAt = fDao.getRawById(snapshot.folder.id)?.updatedAt ?: 0L
+        val now = maxOf(System.currentTimeMillis(), existingRawUpdatedAt + 1L)
         val activeFolders = fDao.getAllActiveSync().filter { it.id != snapshot.folder.id }
         val activeById = activeFolders.associateBy { it.id }
 

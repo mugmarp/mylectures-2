@@ -394,4 +394,69 @@ class NoteFoldersTest {
         assertTrue(loadedUnfiled!!.hasFolderOverride)
         assertNull(loadedUnfiled.folderId)
     }
+
+    @Test
+    fun applyFolderSnapshotChangesPreservesSubfolderWhoseParentLivesInRoom() = runBlocking {
+        val syncRepo = SyncRepository(db)
+        val parent = NoteFolder(id = "parent_1", name = "OOP", parentId = null, updatedAt = 100L, ownerId = "userA")
+        val existingChild = NoteFolder(id = "child_1", name = "Old Labs", parentId = "parent_1", updatedAt = 150L, ownerId = "userA")
+        db.noteFolderDao().upsertAll(listOf(parent, existingChild))
+
+        // Remote updates child_1 only (parent_1 is NOT in this snapshot change batch).
+        val remoteChildUpdate = existingChild.copy(name = "New Labs", updatedAt = 200L)
+        syncRepo.applyFolderSnapshotChanges("userA", listOf(remoteChildUpdate to false))
+
+        val savedChild = db.noteFolderDao().getActiveById("child_1")
+        assertNotNull(savedChild)
+        assertEquals("New Labs", savedChild?.name)
+        assertEquals("Valid subfolder must NOT be flattened to root", "parent_1", savedChild?.parentId)
+        assertEquals(200L, savedChild?.updatedAt)
+
+        // New remote subfolder referencing existing Room parent must also retain parentId.
+        val remoteNewChild = NoteFolder(id = "child_2", name = "Exams", parentId = "parent_1", updatedAt = 250L, ownerId = "userA")
+        syncRepo.applyFolderSnapshotChanges("userA", listOf(remoteNewChild to false))
+        assertEquals("parent_1", db.noteFolderDao().getActiveById("child_2")?.parentId)
+    }
+
+    @Test
+    fun signOutClearsDraftsAndImportPersistsExistingRepairsAndRestoreBeatsTombstone() = runBlocking {
+        val syncRepo = SyncRepository(db)
+        NoteDraftStore.save(
+            context,
+            "__new__",
+            NoteDraft("CSC101", "Secret", "Private text", "Lecture", "", null, "", null, 1000L, folderId = "f1", hasFolderOverride = true)
+        )
+        assertNotNull(NoteDraftStore.load(context, "__new__"))
+        syncRepo.purgeUserDataOnSignOut("userA", context)
+        assertNull("Sign-out must clear unsaved drafts to avoid cross-account leak", NoteDraftStore.load(context, "__new__"))
+
+        // Existing folder subtree depth becomes > MAX_DEPTH when backup reparents its parent -> must persist repair
+        val p = NoteFolder(id = "p", name = "P", parentId = null, updatedAt = 100L)
+        val c1 = NoteFolder(id = "c1", name = "C1", parentId = "p", updatedAt = 100L)
+        val c2 = NoteFolder(id = "c2", name = "C2", parentId = "c1", updatedAt = 100L)
+        db.noteFolderDao().upsertAll(listOf(p, c1, c2))
+
+        val incomingParent = NoteFolder(id = "new_root", name = "NewRoot", parentId = null, updatedAt = 200L)
+        val incomingMovedP = p.copy(parentId = "new_root", updatedAt = 300L)
+        val result = repo.importBackupData(
+            notes = listOf(
+                LectureNote(naturalKey = "bad/key", content = "Drop me", updatedAt = 100L),
+                LectureNote(naturalKey = "CSC101|Good", content = "Keep me", updatedAt = 100L)
+            ),
+            events = emptyList(),
+            assignments = emptyList(),
+            folders = listOf(incomingParent, incomingMovedP)
+        )
+        assertEquals(1, result.notesCount)
+        assertEquals(2, result.foldersCount)
+        // c2 would have become depth 4 (new_root -> p -> c1 -> c2), so c2 must be promoted and persisted to Room!
+        assertNull("Existing folder repaired for MAX_DEPTH must be persisted to Room", db.noteFolderDao().getActiveById("c2")?.parentId)
+
+        // Restore must strictly exceed tombstone updatedAt even inside the same millisecond
+        val snap = repo.deleteFolderSafely("new_root")!!
+        val tombUpdatedAt = db.noteFolderDao().getRawById("new_root")!!.updatedAt
+        repo.restoreDeletedFolder(snap)
+        val restoredUpdatedAt = db.noteFolderDao().getActiveById("new_root")!!.updatedAt
+        assertTrue("Restored folder updatedAt must strictly exceed tombstone updatedAt", restoredUpdatedAt > tombUpdatedAt)
+    }
 }

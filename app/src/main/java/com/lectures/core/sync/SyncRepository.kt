@@ -675,6 +675,8 @@ class SyncRepository(
         val existingById = allLocal.associateBy { it.id }.toMutableMap()
         val toPush = linkedMapOf<String, NoteFolder>()
 
+        // Perform pure LWW comparison per incoming doc WITHOUT isolated graph repair,
+        // so valid subfolders whose parent already lives in Room are never flattened to root.
         changes.forEach { (remoteFolder, isRemoved) ->
             val existing = existingById[remoteFolder.id]
             if (isRemoved) {
@@ -686,23 +688,24 @@ class SyncRepository(
                     )
                     existingById[remoteFolder.id] = tomb
                 }
+            } else if (existing == null) {
+                existingById[remoteFolder.id] = remoteFolder.copy(ownerId = remoteFolder.ownerId ?: userId)
             } else {
-                val merge = SyncConflictResolver.mergeFolders(
-                    localFolders = existing?.let { listOf(it) } ?: emptyList(),
-                    remoteFolders = listOf(remoteFolder)
-                )
-                merge.mergedList.firstOrNull()?.let { resolved ->
-                    existingById[resolved.id] = resolved.copy(ownerId = resolved.ownerId ?: userId)
-                }
-                merge.toPushToRemote.forEach { pushItem ->
-                    if (pushItem.updatedAt > remoteFolder.updatedAt) {
-                        toPush[pushItem.id] = pushItem.copy(ownerId = pushItem.ownerId ?: userId)
+                when {
+                    remoteFolder.updatedAt > existing.updatedAt -> {
+                        existingById[remoteFolder.id] = remoteFolder.copy(ownerId = existing.ownerId ?: userId)
+                    }
+                    existing.updatedAt > remoteFolder.updatedAt -> {
+                        toPush[existing.id] = existing.copy(ownerId = existing.ownerId ?: userId)
+                    }
+                    else -> {
+                        existingById[remoteFolder.id] = existing.copy(ownerId = existing.ownerId ?: userId)
                     }
                 }
             }
         }
 
-        // Re-run cycle & depth repair over full folder graph, pushing only newly repaired nodes.
+        // Run cycle, dangling-parent, and MAX_DEPTH repair once over the FULL folder graph.
         val beforeRepair = existingById.toMap()
         val finalMerge = SyncConflictResolver.mergeFolders(
             localFolders = beforeRepair.values.toList(),
@@ -911,6 +914,9 @@ class SyncRepository(
 
     suspend fun pushFolderToCloud(folder: NoteFolder, userId: String): Result<Unit> {
         val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        if (!isValidFolderForCloud(folder)) {
+            return Result.failure(IllegalArgumentException("Invalid folder document key or name"))
+        }
         return try {
             store.collection("users").document(userId)
                 .collection("folders").document(folder.id)
@@ -926,21 +932,29 @@ class SyncRepository(
     suspend fun pushFoldersBatchToCloud(folders: List<NoteFolder>, userId: String): Result<Int> {
         if (folders.isEmpty()) return Result.success(0)
         val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val validFolders = folders.distinctBy { it.id }.filter(::isValidFolderForCloud)
+        if (validFolders.isEmpty()) return Result.success(0)
         return try {
             val foldersRef = store.collection("users").document(userId).collection("folders")
-            folders.distinctBy { it.id }.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+            validFolders.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
                 val batch = store.batch()
                 chunk.forEach { folder ->
                     batch.set(foldersRef.document(folder.id), folder.toFirestoreMap(userId), SetOptions.merge())
                 }
                 batch.commit().await()
             }
-            Result.success(folders.size)
+            Result.success(validFolders.size)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
+
+    private fun isValidFolderForCloud(folder: NoteFolder): Boolean =
+        folder.id.isNotBlank() &&
+            folder.id.length <= 128 &&
+            !folder.id.contains('/') &&
+            folder.name.trim().isNotEmpty()
 
     suspend fun pushEventToCloud(event: CustomEvent, userId: String): Result<Unit> {
         val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
@@ -1280,12 +1294,15 @@ class SyncRepository(
         db.noteFolderDao().purgeUserFolders(userId)
         db.customEventDao().purgeUserData(userId)
         db.assignmentDao().purgeUserData(userId)
-        if (context != null && userAttachmentPaths.isNotEmpty()) {
-            val remainingPaths = db.timetableDao().getAllNotesRawSync()
-                .mapNotNull { it.attachmentPath?.takeIf { path -> path.isNotBlank() } }
-                .toSet()
-            (userAttachmentPaths - remainingPaths).forEach { orphanPath ->
-                com.lectures.core.storage.AttachmentStore.delete(context.applicationContext, orphanPath)
+        if (context != null) {
+            com.lectures.features.notes.NoteDraftStore.clearAll(context.applicationContext)
+            if (userAttachmentPaths.isNotEmpty()) {
+                val remainingPaths = db.timetableDao().getAllNotesRawSync()
+                    .mapNotNull { it.attachmentPath?.takeIf { path -> path.isNotBlank() } }
+                    .toSet()
+                (userAttachmentPaths - remainingPaths).forEach { orphanPath ->
+                    com.lectures.core.storage.AttachmentStore.delete(context.applicationContext, orphanPath)
+                }
             }
         }
     }
@@ -1390,7 +1407,7 @@ private fun LectureNote.toFirestoreMap(userId: String): Map<String, Any?> = mapO
 
 private fun NoteFolder.toFirestoreMap(userId: String): Map<String, Any?> = mapOf(
     "id" to id,
-    "name" to name.take(NoteFolder.MAX_NAME_LENGTH),
+    "name" to name.trim().take(NoteFolder.MAX_NAME_LENGTH),
     "parent_id" to parentId?.takeIf { it.isNotBlank() && it != id }?.take(128),
     "color_hex" to colorHex?.takeIf { it.isNotBlank() }?.take(16),
     "sort_order" to sortOrder.coerceIn(0, 100000),

@@ -294,10 +294,17 @@ fun NoteEditorScreen(
     var attachmentPath by remember(noteKey) {
         mutableStateOf(if (restoredDraft != null) restoredDraft.attachmentPath else initialAttachmentPath)
     }
-    var selectedFolderId by rememberSaveable(noteKey, initialFolderId) {
+    var selectedFolderId by rememberSaveable(noteKey) {
         mutableStateOf(
             if (restoredDraft != null && restoredDraft.hasFolderOverride) restoredDraft.folderId else initialFolderId
         )
+    }
+    var lastObservedInitialFolderId by rememberSaveable(noteKey) { mutableStateOf(initialFolderId) }
+    LaunchedEffect(initialFolderId) {
+        if (initialFolderId != lastObservedInitialFolderId) {
+            lastObservedInitialFolderId = initialFolderId
+            selectedFolderId = initialFolderId
+        }
     }
     val selectedFolderBreadcrumb = remember(selectedFolderId, foldersById) {
         NoteFolderTreeHelper.folderPathString(selectedFolderId, foldersById).ifBlank { null }

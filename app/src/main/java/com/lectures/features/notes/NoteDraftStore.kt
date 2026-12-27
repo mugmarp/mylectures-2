@@ -111,4 +111,17 @@ object NoteDraftStore {
             Log.w(TAG, "Failed to clear note draft", e)
         }
     }
+
+    fun clearAll(context: Context) {
+        try {
+            val dir = File(context.filesDir, DIR_NAME)
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { file ->
+                    if (file.isFile) file.delete()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to clear all note drafts", e)
+        }
+    }
 }
