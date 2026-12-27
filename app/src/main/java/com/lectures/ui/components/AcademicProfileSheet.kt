@@ -500,7 +500,8 @@ private fun ProfileItemRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(0.46f, fill = false)
         ) {
             Icon(
                 imageVector = icon,
@@ -513,6 +514,7 @@ private fun ProfileItemRow(
                 text = label,
                 fontSize = 13.sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = ext.textMuted
             )
         }
@@ -526,7 +528,7 @@ private fun ProfileItemRow(
             textAlign = TextAlign.End,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(0.54f, fill = true)
         )
     }
 }

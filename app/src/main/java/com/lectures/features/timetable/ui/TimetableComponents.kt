@@ -70,8 +70,8 @@ fun TimetableTopAppBar(
                     .defaultMinSize(minHeight = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .desktopHandCursor()
-                    .clickable { onProfileClick() }
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .clickable(onClickLabel = "Open academic info") { onProfileClick() }
+                    .padding(end = 6.dp, top = 4.dp, bottom = 4.dp)
                     .testTag("topbar_timetable_identity_btn")
             ) {
                 Box(

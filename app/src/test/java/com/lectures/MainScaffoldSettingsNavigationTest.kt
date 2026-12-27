@@ -180,4 +180,26 @@ class MainScaffoldSettingsNavigationTest {
         }
         composeRule.onNodeWithTag("settings_category_rail").assertIsDisplayed()
     }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun timetableTopBarIdentityCluster_opensAcademicInfoSheet() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides configuredCopy(360, 800)) {
+                AppTheme(themeMode = ThemeMode.LIGHT) {
+                    MainScaffold()
+                }
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("topbar_timetable_identity_btn").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("topbar_timetable_identity_btn").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("academic_sheet_settings_btn").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("academic_sheet_settings_btn").assertIsDisplayed()
+    }
 }

@@ -516,6 +516,7 @@ fun WelcomeScreen(
                     scope.launch {
                         isRestoringCloud = true
                         restoreFeedback = null
+                        app?.awaitFirebaseReady()
                         val authRepo = AuthRepository.getInstance()
                         val signInResult = authRepo.signInWithGoogle(context)
                         signInResult.fold(
@@ -611,7 +612,7 @@ fun WelcomeScreen(
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(
-                    0.dp,
+                    8.dp,
                     if (horizontalAlign == Alignment.Start) Alignment.Start else Alignment.CenterHorizontally
                 ),
                 verticalArrangement = Arrangement.Center,
@@ -623,7 +624,7 @@ fun WelcomeScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .desktopHandCursor()
                         .clickable { showTermsDialog = true }
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = 8.dp)
                         .testTag("welcome_terms_button"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -634,19 +635,13 @@ fun WelcomeScreen(
                         color = textSecondary
                     )
                 }
-                Text(
-                    text = "·",
-                    fontSize = 11.5.sp,
-                    color = textMuted,
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .desktopHandCursor()
                         .clickable { showPrivacyDialog = true }
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = 8.dp)
                         .testTag("welcome_privacy_button"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -657,19 +652,13 @@ fun WelcomeScreen(
                         color = textSecondary
                     )
                 }
-                Text(
-                    text = "·",
-                    fontSize = 11.5.sp,
-                    color = textMuted,
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .desktopHandCursor()
                         .clickable { showDisclaimerDialog = true }
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = 8.dp)
                         .testTag("welcome_disclaimer_button"),
                     contentAlignment = Alignment.Center
                 ) {

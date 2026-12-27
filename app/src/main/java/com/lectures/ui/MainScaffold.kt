@@ -377,26 +377,34 @@ fun MainScaffold(
                         }
                     }
                 }
+                var isConfirmingGroup by remember(state.programme) { mutableStateOf(false) }
                 ClassGroupSelectionScreen(
                     programme = state.programme,
                     faculty = state.faculty,
                     entryCounts = calculatedCounts,
                     onConfirm = { chosenGroup ->
+                        if (isConfirmingGroup) return@ClassGroupSelectionScreen
+                        isConfirmingGroup = true
                         scope.launch {
-                            repository.setProgrammePref(chosenGroup)
-                            repository.setOnboardingCompleted(true)
-                            com.lectures.core.alarm.AlarmSyncCoordinator.resyncAll(
-                                context = context,
-                                repository = repository,
-                                force = true,
-                                reason = "onboarding_group_selected"
-                            )
-                            hasAutoEnteredMainApp = true
-                            reconfiguringFromInApp = false
-                            currentDestination = MainScreenDestination.TABS
-                            selectedTab = 0
-                            navHistory.clear()
-                            navState = AppNavState.MainApp
+                            try {
+                                repository.setProgrammePref(chosenGroup)
+                                repository.setOnboardingCompleted(true)
+                                com.lectures.core.alarm.AlarmSyncCoordinator.resyncAll(
+                                    context = context,
+                                    repository = repository,
+                                    force = true,
+                                    reason = "onboarding_group_selected"
+                                )
+                                hasAutoEnteredMainApp = true
+                                reconfiguringFromInApp = false
+                                currentDestination = MainScreenDestination.TABS
+                                selectedTab = 0
+                                navHistory.clear()
+                                navState = AppNavState.MainApp
+                            } catch (e: Exception) {
+                                isConfirmingGroup = false
+                                throw e
+                            }
                         }
                     },
                     onBack = goBackFromGroups,

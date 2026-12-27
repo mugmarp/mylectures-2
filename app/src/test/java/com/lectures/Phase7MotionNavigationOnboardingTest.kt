@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -41,6 +42,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -317,16 +320,61 @@ class Phase7MotionNavigationOnboardingTest {
 
         assertEquals(0, composeRule.onAllNodesWithTag("onboarding_schedule_preview").fetchSemanticsNodes().size)
         composeRule.onNodeWithText("Continue with BCS II").assertIsDisplayed()
+        composeRule.onNodeWithText("Tap again to continue").assertIsDisplayed()
 
-        // Tapping the already-selected card must NOT skip confirmation prematurely
-        composeRule.onNodeWithTag("onboarding_group_BCS_II").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        // Confirm via the explicit bottom Continue button (re-tap timing guard is tested deterministically below)
         composeRule.onNodeWithTag("onboarding_continue_button").assertIsDisplayed().performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("topbar_academic_info_btn").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals("BCS II", app.repository.getSavedProgramme())
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun classGroupSelection_reTapAfterGuardConfirmsOnce() {
+        val computingFaculty = FACULTIES.first { f -> f.programmes.any { it.code == "BCS" } }
+        val bcsProg = computingFaculty.programmes.first { it.code == "BCS" }
+        var confirmCount = 0
+        var confirmedGroup: String? = null
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides configuredCopy(360, 800)) {
+                AppTheme(themeMode = ThemeMode.LIGHT) {
+                    ClassGroupSelectionScreen(
+                        programme = bcsProg,
+                        faculty = computingFaculty,
+                        initialSelectedGroup = "BCS I",
+                        onConfirm = { group ->
+                            confirmCount += 1
+                            confirmedGroup = group
+                        },
+                        onBack = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Select a different cohort first; immediate re-tap within 350ms must NOT confirm
+        composeRule.onNodeWithTag("onboarding_group_BCS_II").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("onboarding_group_BCS_II").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Immediate re-tap inside 350ms guard must be ignored", 0, confirmCount)
+
+        // After advancing past the 350ms guard, deliberate re-tap confirms exactly once
+        ShadowSystemClock.advanceBy(Duration.ofMillis(400))
+        composeRule.onNodeWithTag("onboarding_group_BCS_II").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Deliberate re-tap after 350ms should confirm cohort", 1, confirmCount)
+        assertEquals("BCS II", confirmedGroup)
+
+        // Both cohort card and Continue button must be disabled after confirm (single-shot guard)
+        composeRule.onNodeWithTag("onboarding_group_BCS_II").assertIsNotEnabled()
+        composeRule.onNodeWithTag("onboarding_continue_button").assertIsNotEnabled()
+        assertEquals("Single-shot guard must keep confirmCount at 1", 1, confirmCount)
     }
 
     @Test

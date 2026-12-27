@@ -693,6 +693,7 @@ fun ClassGroupSelectionScreen(
     var selectedAtMs by remember(programme, initialSelectedGroup) {
         mutableStateOf(android.os.SystemClock.elapsedRealtime())
     }
+    var isConfirming by remember(programme, initialSelectedGroup) { mutableStateOf(false) }
     var yearFilter by remember(programme) { mutableStateOf<String?>(null) }
 
     val showYearFilter = programme.tracks.isNotEmpty() && programme.defaultYears.size > 1
@@ -769,11 +770,17 @@ fun ClassGroupSelectionScreen(
                         modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth()
                     ) {
                         Button(
-                            onClick = { onConfirm(selectedGroup) },
+                            onClick = {
+                                if (!isConfirming) {
+                                    isConfirming = true
+                                    onConfirm(selectedGroup)
+                                }
+                            },
+                            enabled = !isConfirming,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(54.dp)
-                                .desktopHandCursor()
+                                .desktopHandCursor(enabled = !isConfirming)
                                 .testTag("onboarding_continue_button"),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -900,11 +907,15 @@ fun ClassGroupSelectionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .desktopHandCursor()
-                        .clickable {
+                        .desktopHandCursor(enabled = !isConfirming)
+                        .clickable(
+                            enabled = !isConfirming,
+                            onClickLabel = if (isSelected) "Continue with $group" else "Select $group"
+                        ) {
                             val now = android.os.SystemClock.elapsedRealtime()
                             if (group == selectedGroup) {
                                 if (now - selectedAtMs >= 350L) {
+                                    isConfirming = true
                                     onConfirm(group)
                                 }
                             } else {
@@ -959,13 +970,13 @@ fun ClassGroupSelectionScreen(
                                 fontSize = 13.5.sp,
                                 color = subtitleColor
                             )
-                            if (isSelected) {
-                                Spacer(modifier = Modifier.height(3.dp))
+                            androidx.compose.animation.AnimatedVisibility(visible = isSelected) {
                                 Text(
                                     text = "Tap again to continue",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(top = 3.dp)
                                 )
                             }
                         }
