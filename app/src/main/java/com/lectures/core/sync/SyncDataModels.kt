@@ -29,6 +29,8 @@ data class SyncMergeStats(
     val pulledCount: Int = 0,
     val conflictsResolvedCount: Int = 0,
     val notesCount: Int = 0,
+    val foldersCount: Int = 0,
+    val cyclesBrokenCount: Int = 0,
     val eventsCount: Int = 0,
     val assignmentsCount: Int = 0,
     val status: SyncState = SyncState.SUCCESS,

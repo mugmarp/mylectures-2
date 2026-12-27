@@ -184,35 +184,6 @@ fun NoteCardItem(
                             )
                         }
                     }
-
-                    if (!folderPathLabel.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accent.copy(alpha = if (isDark) 0.16f else 0.08f))
-                                .padding(horizontal = 7.dp, vertical = 4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = folderPathLabel,
-                                    fontSize = 10.5.sp,
-                                    color = accent,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -305,7 +276,38 @@ fun NoteCardItem(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            if (!folderPathLabel.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accent.copy(alpha = if (isDark) 0.16f else 0.08f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Folder,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = folderPathLabel,
+                            fontSize = 11.sp,
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            } else {
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             // Note Title
             Text(

@@ -619,7 +619,7 @@ private fun DesktopFolderTreeRow(
             .desktopHoverable(enabled = !selected && !isDragOver)
             .desktopHandCursor()
             .defaultMinSize(minHeight = 40.dp)
-            .padding(start = (4 + (row.depth - 1) * 14).dp, end = 2.dp)
+            .padding(start = (2 + (row.depth - 1) * 10).dp, end = 2.dp)
             .testTag("desktop_folder_row_${row.folder.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -631,7 +631,7 @@ private fun DesktopFolderTreeRow(
                     .height(22.dp)
                     .background(ext.borderSubtle)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
         }
 
         if (row.hasChildren) {
@@ -647,7 +647,7 @@ private fun DesktopFolderTreeRow(
                 )
             }
         } else {
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(6.dp))
         }
 
         Icon(
@@ -656,7 +656,7 @@ private fun DesktopFolderTreeRow(
             tint = folderAccent,
             modifier = Modifier.size(17.dp)
         )
-        Spacer(modifier = Modifier.width(7.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = row.folder.name,
             fontSize = 12.5.sp,
@@ -758,7 +758,7 @@ internal fun DesktopSidebarNoteRow(
             .desktopHoverable(enabled = !isSelected && !isMultiSelected)
             .desktopHandCursor()
             .defaultMinSize(minHeight = 44.dp)
-            .padding(start = 8.dp, end = 2.dp, top = 5.dp, bottom = 5.dp)
+            .padding(start = 2.dp, end = 0.dp, top = 4.dp, bottom = 4.dp)
             .testTag("note_card_${note.naturalKey}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -812,7 +812,6 @@ internal fun DesktopSidebarNoteRow(
             }
         }
 
-        Spacer(modifier = Modifier.width(6.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = noteTitle,

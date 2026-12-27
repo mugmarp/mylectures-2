@@ -460,6 +460,8 @@ class SyncRepository(
                 pulledCount = totalPulled,
                 conflictsResolvedCount = noteMerge.conflictsForkedCount,
                 notesCount = noteMerge.mergedList.count { !it.isDeleted },
+                foldersCount = folderMerge.mergedList.count { !it.isDeleted },
+                cyclesBrokenCount = folderMerge.cyclesBrokenCount,
                 eventsCount = eventMerge.mergedList.count { !it.isDeleted },
                 assignmentsCount = assignmentMerge.mergedList.count { !it.isDeleted },
                 status = finalStatus,
@@ -473,6 +475,7 @@ class SyncRepository(
             Log.w(TAG, "performFullUserSync failed: $errMsg", e)
             SyncMergeStats(
                 notesCount = localNotes.count { !it.isDeleted },
+                foldersCount = localFolders.count { !it.isDeleted },
                 eventsCount = localEvents.count { !it.isDeleted },
                 assignmentsCount = localAssignments.count { !it.isDeleted },
                 status = SyncState.ERROR,

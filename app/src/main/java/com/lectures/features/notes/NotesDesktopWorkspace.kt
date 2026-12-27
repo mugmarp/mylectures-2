@@ -116,9 +116,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.launch
+
 internal data class MarkdownHeading(
     val level: Int,
-    val title: String
+    val title: String,
+    val lineIndex: Int
 )
 
 private val HEADING_LINE_REGEX = Regex("^(#{1,3})\\s+(.+?)\\s*$")
@@ -128,15 +135,21 @@ internal fun extractMarkdownHeadings(markdown: String): List<MarkdownHeading> {
     if (markdown.isBlank()) return emptyList()
     var inCodeFence = false
     val result = mutableListOf<MarkdownHeading>()
-    markdown.lineSequence().forEach { line ->
+    markdown.lineSequence().forEachIndexed { index, line ->
         val trimmed = line.trim()
         if (trimmed.startsWith("```")) {
             inCodeFence = !inCodeFence
-            return@forEach
+            return@forEachIndexed
         }
-        if (inCodeFence) return@forEach
-        val match = HEADING_LINE_REGEX.matchEntire(trimmed) ?: return@forEach
-        result.add(MarkdownHeading(level = match.groupValues[1].length, title = match.groupValues[2].trim()))
+        if (inCodeFence) return@forEachIndexed
+        val match = HEADING_LINE_REGEX.matchEntire(trimmed) ?: return@forEachIndexed
+        result.add(
+            MarkdownHeading(
+                level = match.groupValues[1].length,
+                title = match.groupValues[2].trim(),
+                lineIndex = index
+            )
+        )
     }
     return result
 }
@@ -209,11 +222,19 @@ internal fun NotesDesktopWorkspace(
     onToggleNoteMultiSelect: (LectureNote) -> Unit = {},
     onBulkPinSelected: () -> Unit = {},
     onClearMultiSelect: () -> Unit = {},
+    onSearchFocusChanged: (Boolean) -> Unit = {},
+    onOpenShortcuts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val ext = LocalExtendedColors.current
     val reducedMotion = rememberPrefersReducedMotion()
+    val coroutineScope = rememberCoroutineScope()
+    val readingScrollState = rememberScrollState()
+
+    LaunchedEffect(activePreviewNote?.naturalKey) {
+        readingScrollState.scrollTo(0)
+    }
 
     var showSidebar by rememberSaveable { mutableStateOf(true) }
     var showOutline by rememberSaveable { mutableStateOf(false) }
@@ -261,7 +282,7 @@ internal fun NotesDesktopWorkspace(
             Surface(
                 color = ext.surfaceCard,
                 modifier = Modifier
-                    .width(296.dp)
+                    .width(320.dp)
                     .fillMaxHeight()
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -270,7 +291,7 @@ internal fun NotesDesktopWorkspace(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
-                            .padding(start = 14.dp, end = 4.dp),
+                            .padding(start = 12.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -420,8 +441,8 @@ internal fun NotesDesktopWorkspace(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightInAtLeast(40.dp)
-                                .padding(horizontal = 10.dp)
+                                .heightInAtLeast(48.dp)
+                                .padding(start = 10.dp, end = 0.dp)
                         ) {
                             Icon(
                                 Icons.Default.Search,
@@ -451,6 +472,7 @@ internal fun NotesDesktopWorkspace(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .focusRequester(searchFocusRequester)
+                                        .onFocusChanged { onSearchFocusChanged(it.isFocused) }
                                         .onPreviewKeyEvent { event ->
                                             if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && uiState.searchQuery.isNotEmpty()) {
                                                 onClearSearch()
@@ -461,22 +483,32 @@ internal fun NotesDesktopWorkspace(
                                 )
                             }
                             if (uiState.searchQuery.isNotBlank()) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Clear search",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                IconButton(
+                                    onClick = onClearSearch,
                                     modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable(onClick = onClearSearch)
+                                        .size(48.dp)
                                         .desktopHandCursor()
-                                )
+                                        .testTag("notes_search_clear_btn")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Clear search",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             } else {
-                                Text(
-                                    text = "^F",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ext.textMuted
-                                )
+                                Box(
+                                    modifier = Modifier.size(48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "^F",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ext.textMuted
+                                    )
+                                }
                             }
                         }
                     }
@@ -528,8 +560,21 @@ internal fun NotesDesktopWorkspace(
 
                     HorizontalDivider(color = ext.borderSubtle)
 
-                    // Explorer body: First-Class Folder Tree OR Automatic Course Tree
-                    if (uiState.explorerMode == NotesExplorerMode.FOLDERS) {
+                    // Explorer body: Loading indicator, First-Class Folder Tree, OR Automatic Course Tree
+                    if (uiState.isLoading) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp),
+                                strokeWidth = 2.5.dp
+                            )
+                        }
+                    } else if (uiState.explorerMode == NotesExplorerMode.FOLDERS) {
                         DesktopFolderTreeSidebarBody(
                             uiState = uiState,
                             activePreviewNote = activePreviewNote,
@@ -655,75 +700,23 @@ internal fun NotesDesktopWorkspace(
                                 if (!isCollapsed) {
                                     items(notes, key = { it.naturalKey }) { note ->
                                         val isSelected = activePreviewNote?.naturalKey == note.naturalKey
-                                        val checklist = MarkdownUtils.countChecklistProgress(note.content)
-                                        val noteTitle = note.title?.takeIf { it.isNotBlank() } ?: "Untitled Note"
-
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 18.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.7f)
-                                                    else Color.Transparent
-                                                )
-                                                .combinedClickable(
-                                                    onClick = { onSelectNote(note) },
-                                                    onDoubleClick = { onEditNote(note) }
-                                                )
-                                                .desktopHoverable(enabled = !isSelected)
-                                                .desktopHandCursor()
-                                                .defaultMinSize(minHeight = 44.dp)
-                                                .padding(horizontal = 10.dp, vertical = 7.dp)
-                                                .testTag("note_card_${note.naturalKey}"),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Description,
-                                                contentDescription = null,
-                                                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(15.dp)
+                                        val isMultiSelected = note.naturalKey in uiState.selectedNoteKeys
+                                        val folderLabel = remember(note.folderId, uiState.foldersById) {
+                                            note.folderId?.let { uiState.foldersById[it]?.name }
+                                        }
+                                        Box(modifier = Modifier.padding(start = 10.dp)) {
+                                            DesktopSidebarNoteRow(
+                                                note = note,
+                                                isSelected = isSelected,
+                                                isMultiSelected = isMultiSelected,
+                                                inSelectionMode = uiState.selectedNoteKeys.isNotEmpty(),
+                                                isDark = isDark,
+                                                folderLabel = folderLabel,
+                                                onClick = { onSelectNote(note) },
+                                                onDoubleClick = { onEditNote(note) },
+                                                onToggleSelect = { onToggleNoteMultiSelect(note) },
+                                                onMoveToFolder = { onRequestMoveNote(note) }
                                             )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = noteTitle,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                if (checklist != null || note.alarmMinutes != null) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        if (checklist != null) {
-                                                            Text(
-                                                                text = "${checklist.first}/${checklist.second} tasks",
-                                                                fontSize = 10.5.sp,
-                                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else ext.textMuted
-                                                            )
-                                                        }
-                                                        if (note.alarmMinutes != null) {
-                                                            Text(
-                                                                text = "${note.alarmMinutes}m alert",
-                                                                fontSize = 10.5.sp,
-                                                                color = MaterialTheme.colorScheme.primary
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            if (note.isPinned) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PushPin,
-                                                    contentDescription = "Pinned",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -787,7 +780,10 @@ internal fun NotesDesktopWorkspace(
                 ) {
                     IconButton(
                         onClick = { showSidebar = !showSidebar },
-                        modifier = Modifier.desktopHandCursor()
+                        modifier = Modifier
+                            .size(48.dp)
+                            .desktopHandCursor()
+                            .testTag("desktop_sidebar_toggle_btn")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.MenuOpen,
@@ -805,18 +801,23 @@ internal fun NotesDesktopWorkspace(
                             if (activeFolderSegments.isNotEmpty()) {
                                 activeFolderSegments.forEach { seg ->
                                     val segColor = NoteFolderTreeHelper.parseFolderColor(seg.colorHex, MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        text = seg.name,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = segColor,
-                                        maxLines = 1,
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .clickable { onFilterSelected(NoteFilterKeys.forFolder(seg.id)) }
                                             .desktopHandCursor()
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .padding(horizontal = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = seg.name,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = segColor,
+                                            maxLines = 1
+                                        )
+                                    }
                                     Text(
                                         text = " / ",
                                         fontSize = 12.5.sp,
@@ -987,7 +988,16 @@ internal fun NotesDesktopWorkspace(
             )
 
             // Centered document body
-            if (activePreviewNote == null) {
+            if (uiState.isLoading && activePreviewNote == null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            } else if (activePreviewNote == null) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1052,7 +1062,7 @@ internal fun NotesDesktopWorkspace(
                             .widthIn(max = 760.dp)
                             .fillMaxWidth()
                             .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(readingScrollState)
                             .padding(horizontal = 36.dp, vertical = 28.dp)
                     ) {
                         Text(
@@ -1241,19 +1251,26 @@ internal fun NotesDesktopWorkspace(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(32.dp)
+                    .height(34.dp)
                     .background(ext.surfaceCard)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Ctrl+N New · Ctrl+F Search · Ctrl+E Edit",
+                    text = "Ctrl+K Switcher · Ctrl+N New · Ctrl+F Search · Ctrl+E Edit · Ctrl+/ Shortcuts",
                     fontSize = 11.sp,
                     color = ext.textMuted,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = onOpenShortcuts)
+                        .desktopHandCursor()
+                        .padding(vertical = 4.dp)
                 )
+                Spacer(modifier = Modifier.width(12.dp))
                 if (activePreviewNote != null) {
                     Text(
                         text = "${backlinks.size} backlinks · $wordCount words · $charCount chars",
@@ -1300,17 +1317,38 @@ internal fun NotesDesktopWorkspace(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val totalLines = remember(activePreviewNote?.content) {
+                                activePreviewNote?.content?.lineSequence()?.count()?.coerceAtLeast(1) ?: 1
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 activeHeadings.forEach { heading ->
-                                    Text(
-                                        text = heading.title,
-                                        fontSize = if (heading.level == 1) 12.5.sp else 12.sp,
-                                        fontWeight = if (heading.level == 1) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (heading.level == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(start = ((heading.level - 1) * 10).dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                val fraction = (heading.lineIndex.toFloat() / totalLines.toFloat()).coerceIn(0f, 1f)
+                                                coroutineScope.launch {
+                                                    readingScrollState.animateScrollTo(
+                                                        (readingScrollState.maxValue * fraction).toInt()
+                                                    )
+                                                }
+                                            }
+                                            .desktopHoverable()
+                                            .desktopHandCursor()
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .padding(start = (6 + (heading.level - 1) * 10).dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = heading.title,
+                                            fontSize = if (heading.level == 1) 12.5.sp else 12.sp,
+                                            fontWeight = if (heading.level == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (heading.level == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

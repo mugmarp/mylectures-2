@@ -7,16 +7,31 @@ import com.lectures.core.database.AppDatabase
 import com.lectures.features.timetable.data.ETagStore
 import com.lectures.core.sync.SyncConflictResolver
 import com.lectures.core.sync.SyncRepository
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.lectures.core.sync.SyncMergeStats
 import com.lectures.features.notes.NoteDraft
 import com.lectures.features.notes.NoteDraftStore
+import com.lectures.features.notes.NoteFilterKeys
 import com.lectures.features.notes.NoteFolderTreeHelper
+import com.lectures.features.notes.NotesViewModel
+import com.lectures.features.notes.extractMarkdownHeadings
+import com.lectures.features.notes.parseNoteSearchQuery
+import com.lectures.features.onboarding.OnboardingDataStore
 import com.lectures.features.settings.SettingsBackupExporter
 import com.lectures.features.timetable.data.TimetableRepository
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.NoteFolder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -458,5 +473,165 @@ class NoteFoldersTest {
         repo.restoreDeletedFolder(snap)
         val restoredUpdatedAt = db.noteFolderDao().getActiveById("new_root")!!.updatedAt
         assertTrue("Restored folder updatedAt must strictly exceed tombstone updatedAt", restoredUpdatedAt > tombUpdatedAt)
+    }
+
+    @Test
+    fun parseNoteSearchQuerySupportsQuotedAndMultipleFolderTokens() {
+        val parsed = parseNoteSearchQuery("""  folder:"OOP Labs"   recursion  folder:unfiled  folder:'DSA Notes'  """)
+        assertEquals(listOf("OOP Labs", "unfiled", "DSA Notes"), parsed.folderTokens)
+        assertEquals("recursion", parsed.cleanTextQuery)
+
+        val single = parseNoteSearchQuery("folder:Exams midterm")
+        assertEquals(listOf("Exams"), single.folderTokens)
+        assertEquals("midterm", single.cleanTextQuery)
+
+        val plain = parseNoteSearchQuery("  binary   search ")
+        assertTrue(plain.folderTokens.isEmpty())
+        assertEquals("binary search", plain.cleanTextQuery)
+    }
+
+    @Test
+    fun extractMarkdownHeadingsTracksLineIndicesAndSkipsCodeFences() {
+        val md = """
+            # Intro
+            Some paragraph
+            ```md
+            # Not a heading
+            ```
+            ## Trees
+            body
+            ### AVL
+        """.trimIndent()
+
+        val headings = extractMarkdownHeadings(md)
+        assertEquals(3, headings.size)
+        assertEquals(0, headings[0].lineIndex)
+        assertEquals("Intro", headings[0].title)
+        assertEquals(5, headings[1].lineIndex)
+        assertEquals("Trees", headings[1].title)
+        assertEquals(7, headings[2].lineIndex)
+        assertEquals("AVL", headings[2].title)
+    }
+
+    @Test
+    fun syncMergeStatsCarriesFolderAndCycleMetrics() {
+        val stats = SyncMergeStats(
+            pushedCount = 2,
+            pulledCount = 3,
+            notesCount = 10,
+            foldersCount = 4,
+            cyclesBrokenCount = 1
+        )
+        assertEquals(4, stats.foldersCount)
+        assertEquals(1, stats.cyclesBrokenCount)
+        assertEquals(0, SyncMergeStats().foldersCount)
+        assertEquals(0, SyncMergeStats().cyclesBrokenCount)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun viewModelPersistsActiveFolderFilterFallsBackWhenMissingAndCountsBulkPinChanges() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dsFile = java.io.File(context.cacheDir, "test_active_folder_${System.nanoTime()}.preferences_pb")
+        val vmDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .build()
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)) { dsFile }
+            val onboarding = OnboardingDataStore(context, customDataStore = dataStore)
+            val localRepo = TimetableRepository(
+                dao = vmDb.timetableDao(),
+                eventDao = vmDb.customEventDao(),
+                assignmentDao = vmDb.assignmentDao(),
+                etagStore = ETagStore(context, "vm_prefs_${System.nanoTime()}"),
+                onboardingDataStore = onboarding,
+                folderDao = vmDb.noteFolderDao()
+            )
+
+            // Seed two notes: one already pinned, one unpinned
+            val folder = localRepo.createFolder("OOP Labs").getOrThrow()
+            localRepo.saveNote(
+                naturalKey = "CSC101|Note|1",
+                content = "First note",
+                title = "Note 1",
+                isPinned = true,
+                folderId = folder.id,
+                preserveExistingFolder = false
+            )
+            localRepo.saveNote(
+                naturalKey = "CSC101|Note|2",
+                content = "Second note",
+                title = "Note 2",
+                isPinned = false,
+                folderId = null,
+                preserveExistingFolder = false
+            )
+
+            // Persist a valid folder filter, then boot ViewModel and confirm it restores
+            onboarding.setActiveFolderFilter(NoteFilterKeys.forFolder(folder.id))
+            val vm = NotesViewModel(localRepo, computeDispatcher = dispatcher)
+            awaitCondition(testScheduler) {
+                !vm.uiState.value.isLoading && vm.uiState.value.selectedFilter == NoteFilterKeys.forFolder(folder.id)
+            }
+            assertEquals(NoteFilterKeys.forFolder(folder.id), vm.uiState.value.selectedFilter)
+
+            // Quoted multi-word folder search matches the OOP Labs note
+            vm.onFilterSelected(NoteFilterKeys.ALL)
+            vm.onSearchQueryChanged("""folder:"OOP Labs"""")
+            awaitCondition(testScheduler) {
+                vm.uiState.value.filteredNotes.map { it.naturalKey } == listOf("CSC101|Note|1")
+            }
+            assertEquals(listOf("CSC101|Note|1"), vm.uiState.value.filteredNotes.map { it.naturalKey })
+            vm.onSearchQueryChanged("")
+            awaitCondition(testScheduler) { vm.uiState.value.filteredNotes.size == 2 }
+
+            // Bulk pin when 1 of 2 is already pinned must report only 1 changed note
+            vm.toggleNoteSelection("CSC101|Note|1")
+            vm.toggleNoteSelection("CSC101|Note|2")
+            vm.bulkPinSelected(pinned = true)
+            awaitCondition(testScheduler) { vm.uiState.value.userMessage == "Pinned 1 note(s)" }
+            assertEquals("Pinned 1 note(s)", vm.uiState.value.userMessage)
+            assertTrue(vm.uiState.value.selectedNoteKeys.isEmpty())
+
+            // Calling bulk pin again when all are pinned reports already pinned
+            awaitCondition(testScheduler) {
+                vm.uiState.value.notes.firstOrNull { it.naturalKey == "CSC101|Note|2" }?.isPinned == true
+            }
+            vm.toggleNoteSelection("CSC101|Note|1")
+            vm.toggleNoteSelection("CSC101|Note|2")
+            vm.bulkPinSelected(pinned = true)
+            awaitCondition(testScheduler) { vm.uiState.value.userMessage == "Selected notes are already pinned" }
+            assertEquals("Selected notes are already pinned", vm.uiState.value.userMessage)
+
+            // Missing saved folder falls back to All Notes and clears persisted pref
+            onboarding.setActiveFolderFilter(NoteFilterKeys.forFolder("deleted_missing_folder"))
+            val vmFallback = NotesViewModel(localRepo, computeDispatcher = dispatcher)
+            awaitCondition(testScheduler) {
+                !vmFallback.uiState.value.isLoading && onboarding.activeFolderFilterFlow.first() == null
+            }
+            assertEquals(NoteFilterKeys.ALL, vmFallback.uiState.value.selectedFilter)
+            assertNull(onboarding.activeFolderFilterFlow.first())
+        } finally {
+            Dispatchers.resetMain()
+            vmDb.close()
+            dsFile.delete()
+        }
+    }
+
+    private suspend fun awaitCondition(
+        testScheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
+        timeoutMs: Long = 3_000L,
+        predicate: suspend () -> Boolean
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            testScheduler.advanceUntilIdle()
+            if (predicate()) return
+            Thread.sleep(20)
+        }
+        testScheduler.advanceUntilIdle()
     }
 }

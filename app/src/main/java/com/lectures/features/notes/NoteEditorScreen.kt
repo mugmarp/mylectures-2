@@ -923,22 +923,36 @@ fun NoteEditorScreen(
                             Spacer(modifier = Modifier.width(2.dp))
                             if (useDesktopSplitWorkspace) {
                                 val rootCrumb = selectedFolderBreadcrumb ?: selectedCourse.ifBlank { "Notes" }
-                                Text(
-                                    text = rootCrumb,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = if (showFolderPickerControl) {
-                                        Modifier
+                                if (showFolderPickerControl) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(6.dp))
                                             .clickable { showFolderPicker = true }
                                             .desktopHandCursor()
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
                                             .testTag("editor_breadcrumb_folder_btn")
-                                    } else Modifier
-                                )
+                                    ) {
+                                        Text(
+                                            text = rootCrumb,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = rootCrumb,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = " / ",
                                     fontSize = 13.5.sp,
