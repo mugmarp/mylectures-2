@@ -118,13 +118,16 @@ class TimetableRepository(
         val sync = syncRepository ?: return
         settingsAutoPushScope.launch {
             try {
+                delay(AUTO_PUSH_DEBOUNCE_MS + 100L)
+                val currentUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return@launch
+                if (currentUid != scheduledUid) return@launch
                 val notes = naturalKeys.distinct().mapNotNull { key ->
                     val n = dao.getNoteRawDirect(key) ?: return@mapNotNull null
-                    if (n.ownerId != null && n.ownerId != scheduledUid) return@mapNotNull null
-                    n.copy(ownerId = scheduledUid)
+                    if (n.ownerId != null && n.ownerId != currentUid) return@mapNotNull null
+                    n.copy(ownerId = currentUid)
                 }
                 if (notes.isNotEmpty()) {
-                    sync.pushNotesBatchToCloud(notes, scheduledUid)
+                    sync.pushNotesBatchToCloud(notes, currentUid)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -328,10 +331,14 @@ class TimetableRepository(
     suspend fun resetAllNotesCloudAware(): ResetSyncStatus {
         val now = System.currentTimeMillis()
         dao.softDeleteAllNotes(now)
+        folderDao?.softDeleteAll(now)
         val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return ResetSyncStatus.LOCAL_ONLY
         val sync = syncRepository ?: return ResetSyncStatus.QUEUED_OFFLINE
         dao.promoteGuestNotes(uid)
-        return if (sync.resetCloudNotes(uid, now).isSuccess) {
+        folderDao?.promoteGuestFolders(uid)
+        val notesRes = sync.resetCloudNotes(uid, now)
+        val foldersRes = sync.resetCloudFolders(uid, now)
+        return if (notesRes.isSuccess && foldersRes.isSuccess) {
             ResetSyncStatus.CLOUD_SYNCED
         } else {
             ResetSyncStatus.QUEUED_OFFLINE
@@ -749,22 +756,51 @@ class TimetableRepository(
     suspend fun restoreDeletedFolder(snapshot: DeletedFolderUndoSnapshot) {
         val fDao = folderDao ?: return
         val now = System.currentTimeMillis()
-        fDao.upsert(
-            snapshot.folder.copy(
-                isDeleted = false,
-                updatedAt = now,
-                ownerId = snapshot.folder.ownerId ?: currentUserIdProvider()
-            )
-        )
-        if (snapshot.previousNoteKeys.isNotEmpty()) {
-            dao.updateNotesFolderBatch(snapshot.previousNoteKeys, snapshot.folder.id, now)
+        val activeFolders = fDao.getAllActiveSync().filter { it.id != snapshot.folder.id }
+        val activeById = activeFolders.associateBy { it.id }
+
+        val candidateParentId = snapshot.folder.parentId?.takeIf { parentId ->
+            parentId in activeById && computeFolderDepth(parentId, activeFolders) < NoteFolder.MAX_DEPTH
         }
+
+        val siblingNames = activeFolders
+            .filter { it.parentId == candidateParentId }
+            .map { it.name.trim().lowercase() }
+            .toSet()
+        var restoredName = snapshot.folder.name.trim().ifBlank { "Restored Folder" }
+        if (restoredName.lowercase() in siblingNames) {
+            val base = restoredName.take((NoteFolder.MAX_NAME_LENGTH - 14).coerceAtLeast(1))
+            var suffix = "$base (Restored)"
+            var counter = 2
+            while (suffix.lowercase() in siblingNames) {
+                suffix = "$base (Restored $counter)"
+                counter++
+            }
+            restoredName = suffix.take(NoteFolder.MAX_NAME_LENGTH)
+        }
+
+        val restoredFolder = snapshot.folder.copy(
+            name = restoredName,
+            parentId = candidateParentId,
+            isDeleted = false,
+            updatedAt = now,
+            ownerId = snapshot.folder.ownerId ?: currentUserIdProvider()
+        )
+        fDao.upsert(restoredFolder)
+        if (snapshot.previousNoteKeys.isNotEmpty()) {
+            dao.updateNotesFolderBatch(snapshot.previousNoteKeys, restoredFolder.id, now)
+        }
+        val graphWithRestored = activeFolders + restoredFolder
+        val restoredDepth = computeFolderDepth(restoredFolder.id, graphWithRestored)
         snapshot.previousChildIds.forEach { childId ->
             val child = fDao.getActiveById(childId) ?: return@forEach
-            fDao.upsert(child.copy(parentId = snapshot.folder.id, updatedAt = now))
+            if (child.parentId != snapshot.folder.parentId) return@forEach
+            val childSubtreeHeight = computeSubtreeHeight(childId, graphWithRestored)
+            if (restoredDepth + childSubtreeHeight > NoteFolder.MAX_DEPTH) return@forEach
+            fDao.upsert(child.copy(parentId = restoredFolder.id, updatedAt = now))
             scheduleFolderAutoPush(childId)
         }
-        scheduleFolderAutoPush(snapshot.folder.id)
+        scheduleFolderAutoPush(restoredFolder.id)
         scheduleNotesBatchAutoPush(snapshot.previousNoteKeys)
     }
 

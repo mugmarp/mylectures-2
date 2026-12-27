@@ -671,8 +671,9 @@ class SyncRepository(
         userId: String,
         changes: List<Pair<NoteFolder, Boolean>>
     ) {
-        val allLocal = db.noteFolderDao().getAllRawSyncForUser(userId).toMutableList()
+        val allLocal = db.noteFolderDao().getAllRawSyncForUser(userId)
         val existingById = allLocal.associateBy { it.id }.toMutableMap()
+        val toPush = linkedMapOf<String, NoteFolder>()
 
         changes.forEach { (remoteFolder, isRemoved) ->
             val existing = existingById[remoteFolder.id]
@@ -693,26 +694,38 @@ class SyncRepository(
                 merge.mergedList.firstOrNull()?.let { resolved ->
                     existingById[resolved.id] = resolved.copy(ownerId = resolved.ownerId ?: userId)
                 }
+                merge.toPushToRemote.forEach { pushItem ->
+                    if (pushItem.updatedAt > remoteFolder.updatedAt) {
+                        toPush[pushItem.id] = pushItem.copy(ownerId = pushItem.ownerId ?: userId)
+                    }
+                }
             }
         }
 
-        // Re-run cycle repair over full folder graph
+        // Re-run cycle & depth repair over full folder graph, pushing only newly repaired nodes.
+        val beforeRepair = existingById.toMap()
         val finalMerge = SyncConflictResolver.mergeFolders(
-            localFolders = existingById.values.toList(),
+            localFolders = beforeRepair.values.toList(),
             remoteFolders = emptyList()
         )
+        val localBeforeById = allLocal.associateBy { it.id }
         val changed = finalMerge.mergedList.filter { resolved ->
-            val prev = allLocal.firstOrNull { it.id == resolved.id }
+            val prev = localBeforeById[resolved.id]
             prev == null || prev != resolved
         }
         if (changed.isNotEmpty()) {
             db.noteFolderDao().upsertAll(changed.map { it.copy(ownerId = it.ownerId ?: userId) })
         }
-        if (finalMerge.cyclesBrokenCount > 0 && resolvedFirestore != null) {
-            pushFoldersBatchToCloud(
-                finalMerge.toPushToRemote.filter { it.parentId == null },
-                userId
-            )
+        if (finalMerge.cyclesBrokenCount > 0) {
+            finalMerge.mergedList.forEach { resolved ->
+                val prior = beforeRepair[resolved.id]
+                if (prior != null && (resolved.parentId != prior.parentId || resolved.updatedAt != prior.updatedAt)) {
+                    toPush[resolved.id] = resolved.copy(ownerId = resolved.ownerId ?: userId)
+                }
+            }
+        }
+        if (toPush.isNotEmpty() && resolvedFirestore != null) {
+            pushFoldersBatchToCloud(toPush.values.toList(), userId)
         }
     }
 
@@ -858,6 +871,9 @@ class SyncRepository(
 
     suspend fun pushNoteToCloud(note: LectureNote, userId: String): Result<Unit> {
         val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        if (note.naturalKey.isBlank() || note.naturalKey.contains('/') || note.naturalKey.length > 256) {
+            return Result.failure(IllegalArgumentException("Invalid note document key"))
+        }
         return try {
             store.collection("users").document(userId)
                 .collection("notes").document(note.naturalKey)
@@ -873,16 +889,20 @@ class SyncRepository(
     suspend fun pushNotesBatchToCloud(notes: List<LectureNote>, userId: String): Result<Int> {
         if (notes.isEmpty()) return Result.success(0)
         val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val validNotes = notes.distinctBy { it.naturalKey }.filter {
+            it.naturalKey.isNotBlank() && !it.naturalKey.contains('/') && it.naturalKey.length <= 256
+        }
+        if (validNotes.isEmpty()) return Result.success(0)
         return try {
             val notesRef = store.collection("users").document(userId).collection("notes")
-            notes.distinctBy { it.naturalKey }.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+            validNotes.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
                 val batch = store.batch()
                 chunk.forEach { note ->
                     batch.set(notesRef.document(note.naturalKey), note.toFirestoreMap(userId), SetOptions.merge())
                 }
                 batch.commit().await()
             }
-            Result.success(notes.size)
+            Result.success(validNotes.size)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
@@ -1231,6 +1251,8 @@ class SyncRepository(
         stopUserSync()
         db.timetableDao().purgeUserDeletedNotes(userId)
         db.timetableDao().demoteUserNotesToGuest(userId)
+        db.noteFolderDao().purgeUserDeletedFolders(userId)
+        db.noteFolderDao().demoteUserFoldersToGuest(userId)
         db.customEventDao().purgeUserDeletedTombstones(userId)
         db.customEventDao().demoteUserDataToGuest(userId)
         db.assignmentDao().purgeUserDeletedTombstones(userId)
@@ -1255,6 +1277,7 @@ class SyncRepository(
             emptySet()
         }
         db.timetableDao().purgeUserNotes(userId)
+        db.noteFolderDao().purgeUserFolders(userId)
         db.customEventDao().purgeUserData(userId)
         db.assignmentDao().purgeUserData(userId)
         if (context != null && userAttachmentPaths.isNotEmpty()) {
@@ -1358,7 +1381,7 @@ private fun LectureNote.toFirestoreMap(userId: String): Map<String, Any?> = mapO
     "attached_class" to attachedClass,
     "attachment_name" to attachmentName,
     "attachment_path" to attachmentPath,
-    "folder_id" to folderId,
+    "folder_id" to folderId?.takeIf { it.isNotBlank() }?.take(128),
     "is_pinned" to isPinned,
     "is_deleted" to isDeleted,
     "owner_id" to (ownerId ?: userId),
@@ -1368,8 +1391,8 @@ private fun LectureNote.toFirestoreMap(userId: String): Map<String, Any?> = mapO
 private fun NoteFolder.toFirestoreMap(userId: String): Map<String, Any?> = mapOf(
     "id" to id,
     "name" to name.take(NoteFolder.MAX_NAME_LENGTH),
-    "parent_id" to parentId,
-    "color_hex" to colorHex?.take(16),
+    "parent_id" to parentId?.takeIf { it.isNotBlank() && it != id }?.take(128),
+    "color_hex" to colorHex?.takeIf { it.isNotBlank() }?.take(16),
     "sort_order" to sortOrder.coerceIn(0, 100000),
     "is_deleted" to isDeleted,
     "owner_id" to (ownerId ?: userId),

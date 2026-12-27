@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.lectures.core.database.AppDatabase
 import com.lectures.features.timetable.data.ETagStore
 import com.lectures.core.sync.SyncConflictResolver
+import com.lectures.core.sync.SyncRepository
 import com.lectures.features.notes.NoteFolderTreeHelper
 import com.lectures.features.settings.SettingsBackupExporter
 import com.lectures.features.timetable.data.TimetableRepository
@@ -235,5 +236,93 @@ class NoteFoldersTest {
         assertTrue(legacyParsed.folders.isEmpty())
         assertEquals(1, legacyParsed.notes.size)
         assertNull(legacyParsed.notes.single().folderId)
+    }
+
+    @Test
+    fun syncRepositoryIsolatesFoldersOnSignOutAndCloudDelete() = runBlocking {
+        val syncRepo = SyncRepository(db)
+        db.noteFolderDao().upsertAll(
+            listOf(
+                NoteFolder(id = "fa_active", name = "UserA Active", updatedAt = 100L, ownerId = "userA"),
+                NoteFolder(id = "fa_deleted", name = "UserA Deleted", updatedAt = 200L, isDeleted = true, ownerId = "userA"),
+                NoteFolder(id = "fb_active", name = "UserB Active", updatedAt = 300L, ownerId = "userB")
+            )
+        )
+
+        syncRepo.demoteUserToGuestOnCloudDelete("userA")
+        assertNull(db.noteFolderDao().getActiveById("fa_active")?.ownerId)
+        assertNull(db.noteFolderDao().getRawById("fa_deleted"))
+        assertEquals("userB", db.noteFolderDao().getActiveById("fb_active")?.ownerId)
+
+        // Re-seed userA folder and verify explicit sign-out purges only userA
+        db.noteFolderDao().upsert(
+            NoteFolder(id = "fa_signout", name = "UserA Private", updatedAt = 400L, ownerId = "userA")
+        )
+        syncRepo.purgeUserDataOnSignOut("userA")
+        assertNull(db.noteFolderDao().getRawById("fa_signout"))
+        assertNotNull(db.noteFolderDao().getActiveById("fb_active"))
+    }
+
+    @Test
+    fun resetAllNotesSoftDeletesFoldersAndFolderMovesSkipDeletedNotes() = runBlocking {
+        val folder = repo.createFolder("Algorithms").getOrThrow()
+        repo.saveNote(
+            naturalKey = "CSC2101|Active",
+            content = "Active note",
+            title = "Active",
+            folderId = folder.id,
+            preserveExistingFolder = false
+        )
+        repo.saveNote(
+            naturalKey = "CSC2101|Deleted",
+            content = "Deleted note",
+            title = "Deleted",
+            folderId = null,
+            preserveExistingFolder = false
+        )
+        db.timetableDao().softDeleteNote("CSC2101|Deleted", 500L)
+
+        // Moving a deleted note must not mutate it
+        db.timetableDao().updateNoteFolder("CSC2101|Deleted", folder.id, 600L)
+        assertNull(db.timetableDao().getNoteRawDirect("CSC2101|Deleted")?.folderId)
+        assertEquals(500L, db.timetableDao().getNoteRawDirect("CSC2101|Deleted")?.updatedAt)
+
+        // Batch update must also ignore soft-deleted notes
+        db.timetableDao().updateNotesFolderBatch(listOf("CSC2101|Active", "CSC2101|Deleted"), folder.id, 700L)
+        assertNull(db.timetableDao().getNoteRawDirect("CSC2101|Deleted")?.folderId)
+
+        // Reset all notes also soft-deletes folders
+        repo.resetAllNotesCloudAware()
+        assertTrue(db.timetableDao().getAllNotesSync().isEmpty())
+        assertTrue(db.noteFolderDao().getAllActiveSync().isEmpty())
+        assertTrue(db.noteFolderDao().getRawById(folder.id)?.isDeleted == true)
+    }
+
+    @Test
+    fun cycleRepairUsesMaxVisitedUpdatedAtAndRestoreHandlesDeletedParentAndDuplicateName() = runBlocking {
+        val cycleMerge = SyncConflictResolver.mergeFolders(
+            localFolders = listOf(
+                NoteFolder(id = "n1", name = "A", parentId = "n2", updatedAt = 100L),
+                NoteFolder(id = "n2", name = "B", parentId = "n1", updatedAt = 900L)
+            ),
+            remoteFolders = emptyList()
+        )
+        assertTrue(cycleMerge.cyclesBrokenCount >= 1)
+        val repaired = cycleMerge.toPushToRemote.first()
+        assertNull(repaired.parentId)
+        assertEquals(901L, repaired.updatedAt)
+
+        // Delete parent + child, create conflicting root folder with same name, then restore child
+        val parent = repo.createFolder("Parent").getOrThrow()
+        val child = repo.createFolder("Labs", parentId = parent.id).getOrThrow()
+        val childSnap = repo.deleteFolderSafely(child.id)!!
+        repo.deleteFolderSafely(parent.id)
+        repo.createFolder("Labs", parentId = null).getOrThrow()
+
+        repo.restoreDeletedFolder(childSnap)
+        val restored = db.noteFolderDao().getActiveById(child.id)
+        assertNotNull(restored)
+        assertNull("Deleted parent must fall back to root", restored?.parentId)
+        assertEquals("Labs (Restored)", restored?.name)
     }
 }

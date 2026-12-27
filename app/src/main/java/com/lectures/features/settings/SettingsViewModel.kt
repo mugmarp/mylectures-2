@@ -903,9 +903,9 @@ class SettingsViewModel(
                     status
                 }
                 val msg = when (syncStatus) {
-                    ResetSyncStatus.CLOUD_SYNCED -> "All lecture notes, attachments, and note alerts reset locally and in Cloud Sync."
-                    ResetSyncStatus.QUEUED_OFFLINE -> "All lecture notes and attachments cleared locally. Cloud reset queued until next sync."
-                    ResetSyncStatus.LOCAL_ONLY -> "All lecture notes, attachments, and note alerts have been reset."
+                    ResetSyncStatus.CLOUD_SYNCED -> "All lecture notes, folders, attachments, and note alerts reset locally and in Cloud Sync."
+                    ResetSyncStatus.QUEUED_OFFLINE -> "All lecture notes, folders, and attachments cleared locally. Cloud reset queued until next sync."
+                    ResetSyncStatus.LOCAL_ONLY -> "All lecture notes, folders, attachments, and note alerts have been reset."
                 }
                 _uiState.value = _uiState.value.copy(
                     isResetting = false,

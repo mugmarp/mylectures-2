@@ -271,8 +271,12 @@ object SyncConflictResolver {
             var cursor = folder.parentId
             var depth = 1
             var broken = false
+            var maxVisitedUpdatedAt = folder.updatedAt
             while (cursor != null) {
                 val parent = mergedMap[cursor]
+                if (parent != null) {
+                    maxVisitedUpdatedAt = maxOf(maxVisitedUpdatedAt, parent.updatedAt)
+                }
                 if (parent == null || parent.isDeleted || !visited.add(cursor) || depth >= NoteFolder.MAX_DEPTH) {
                     broken = true
                     break
@@ -283,7 +287,7 @@ object SyncConflictResolver {
             if (broken) {
                 mergedMap[id] = folder.copy(
                     parentId = null,
-                    updatedAt = folder.updatedAt + 1L
+                    updatedAt = maxVisitedUpdatedAt + 1L
                 )
                 toPushIds.add(id)
                 cyclesBroken++

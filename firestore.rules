@@ -209,7 +209,7 @@ service cloud.firestore {
         ])
         && d.id is string && d.id == folderId && d.id.size() > 0 && d.id.size() <= 128
         && d.name is string && d.name.size() > 0 && d.name.size() <= 80
-        && (!('parent_id' in d) || isOptString(d.parent_id, 128))
+        && (!('parent_id' in d) || d.parent_id == null || (d.parent_id is string && d.parent_id.size() > 0 && d.parent_id.size() <= 128 && d.parent_id != folderId))
         && (!('color_hex' in d) || isOptString(d.color_hex, 16))
         && d.sort_order is int && d.sort_order >= 0 && d.sort_order <= 100000
         && d.is_deleted is bool
