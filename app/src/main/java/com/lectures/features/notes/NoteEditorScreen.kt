@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.School
@@ -118,6 +119,7 @@ import androidx.compose.ui.unit.sp
 import com.lectures.TimetableApplication
 import com.lectures.core.storage.AttachmentStore
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.ui.Chrome
 import com.lectures.ui.LocalAppTheme
@@ -209,6 +211,12 @@ fun NoteEditorScreen(
     initialTab: NoteEditorTab = NoteEditorTab.WRITE,
     availableCourses: List<CourseOption>,
     timetableClasses: List<TimetableEntry>,
+    initialFolderId: String? = initialNote?.folderId,
+    availableFolders: List<NoteFolder> = emptyList(),
+    foldersById: Map<String, NoteFolder> = emptyMap(),
+    folderTree: List<FolderTreeNode> = emptyList(),
+    onFolderChanged: ((String?) -> Unit)? = null,
+    onCreateFolderQuick: ((name: String, parentId: String?, colorHex: String?) -> Unit)? = null,
     onAttachmentError: ((String) -> Unit)? = null,
     onWikiLinkExists: ((String) -> Boolean)? = null,
     onWikiLinkClick: ((String) -> Unit)? = null,
@@ -286,6 +294,14 @@ fun NoteEditorScreen(
     var attachmentPath by remember(noteKey) {
         mutableStateOf(if (restoredDraft != null) restoredDraft.attachmentPath else initialAttachmentPath)
     }
+    var selectedFolderId by remember(noteKey, initialFolderId) { mutableStateOf(initialFolderId) }
+    val selectedFolderBreadcrumb = remember(selectedFolderId, foldersById) {
+        NoteFolderTreeHelper.folderPathString(selectedFolderId, foldersById).ifBlank { null }
+    }
+    val selectedFolderLabel = remember(selectedFolderBreadcrumb) {
+        selectedFolderBreadcrumb?.substringAfterLast(" / ") ?: "Unfiled"
+    }
+    val showFolderPickerControl = availableFolders.isNotEmpty() || onFolderChanged != null
     val hasLocalAttachmentFile = remember(attachmentPath, context) {
         !attachmentPath.isNullOrBlank() && AttachmentStore.resolveFile(context, attachmentPath) != null
     }
@@ -421,6 +437,8 @@ fun NoteEditorScreen(
     var showClassPicker by rememberSaveable(noteKey) { mutableStateOf(false) }
     var showCoursePickerModal by rememberSaveable(noteKey) { mutableStateOf(false) }
     var showTagPicker by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var showFolderPicker by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var showQuickCreateFolderDialog by rememberSaveable(noteKey) { mutableStateOf(false) }
     var showTemplatesSheet by rememberSaveable(noteKey) { mutableStateOf(false) }
     var pendingTemplate by remember { mutableStateOf<NoteTemplate?>(null) }
     var pendingWikiLink by remember { mutableStateOf<String?>(null) }
@@ -438,7 +456,8 @@ fun NoteEditorScreen(
         tag != initialTag ||
         attachedClassText != initialClassText ||
         attachmentName != initialAttachment ||
-        attachmentPath != initialAttachmentPath
+        attachmentPath != initialAttachmentPath ||
+        selectedFolderId != initialFolderId
 
     val latestIsModified by rememberUpdatedState(isModified)
     val latestCourse by rememberUpdatedState(selectedCourse)
@@ -693,6 +712,39 @@ fun NoteEditorScreen(
         )
     }
 
+    if (showFolderPicker) {
+        MoveToFolderSheet(
+            title = "Move Note to Folder",
+            currentFolderId = selectedFolderId,
+            allFolders = availableFolders,
+            folderTree = folderTree,
+            onDismiss = { showFolderPicker = false },
+            onSelectFolder = { destId ->
+                selectedFolderId = destId
+                showFolderPicker = false
+            },
+            onCreateNewFolder = {
+                showFolderPicker = false
+                if (onCreateFolderQuick != null) {
+                    showQuickCreateFolderDialog = true
+                }
+            }
+        )
+    }
+
+    if (showQuickCreateFolderDialog && onCreateFolderQuick != null) {
+        CreateOrEditFolderDialog(
+            existingFolder = null,
+            initialParentId = selectedFolderId,
+            allFolders = availableFolders,
+            onDismiss = { showQuickCreateFolderDialog = false },
+            onConfirm = { name, parentId, colorHex ->
+                showQuickCreateFolderDialog = false
+                onCreateFolderQuick(name, parentId, colorHex)
+            }
+        )
+    }
+
     val saveNoteAction: () -> Unit = {
         if (!isCopyingAttachment) {
             focusManager.clearFocus()
@@ -700,6 +752,7 @@ fun NoteEditorScreen(
             val finalAttachmentPath = attachmentPath
             draftSettled[0] = true
             NoteDraftStore.clear(context, noteKey)
+            onFolderChanged?.invoke(selectedFolderId)
             onSave(
                 initialNote?.naturalKey,
                 selectedCourse,
@@ -809,7 +862,7 @@ fun NoteEditorScreen(
                                 desktopDrawer = DesktopInspectorDrawer.DETAILS
                                 true
                             }
-                            !showTemplatesSheet && !showHelpSheet && !showCoursePickerModal && !showTagPicker && !showClassPicker && !showCustomReminderDialog && !showDiscardConfirmDialog -> {
+                            !showTemplatesSheet && !showHelpSheet && !showCoursePickerModal && !showTagPicker && !showFolderPicker && !showQuickCreateFolderDialog && !showClassPicker && !showCustomReminderDialog && !showDiscardConfirmDialog -> {
                                 handleBackPress()
                                 true
                             }
@@ -850,12 +903,22 @@ fun NoteEditorScreen(
                             }
                             Spacer(modifier = Modifier.width(2.dp))
                             if (useDesktopSplitWorkspace) {
+                                val rootCrumb = selectedFolderBreadcrumb ?: selectedCourse.ifBlank { "Notes" }
                                 Text(
-                                    text = selectedCourse.ifBlank { "Notes" },
+                                    text = rootCrumb,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = if (showFolderPickerControl) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { showFolderPicker = true }
+                                            .desktopHandCursor()
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .testTag("editor_breadcrumb_folder_btn")
+                                    } else Modifier
                                 )
                                 Text(
                                     text = " / ",
@@ -1259,6 +1322,16 @@ fun NoteEditorScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.desktopHandCursor()
                             )
+                            if (showFolderPickerControl) {
+                                AssistChip(
+                                    onClick = { showFolderPicker = true },
+                                    leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                    label = { Text(selectedFolderLabel, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.desktopHandCursor().testTag("editor_folder_chip")
+                                )
+                            }
                             AssistChip(
                                 onClick = { showTagPicker = true },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null, modifier = Modifier.size(15.dp)) },
@@ -1738,6 +1811,26 @@ fun NoteEditorScreen(
                             trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             shape = RoundedCornerShape(12.dp)
                         )
+                    }
+                    if (showFolderPickerControl) {
+                        item {
+                            AssistChip(
+                                onClick = { showFolderPicker = true },
+                                leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                label = {
+                                    Text(
+                                        text = selectedFolderLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("editor_folder_chip_mobile")
+                            )
+                        }
                     }
                     item {
                         AssistChip(

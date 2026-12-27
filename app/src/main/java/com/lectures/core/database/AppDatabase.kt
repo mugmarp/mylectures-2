@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMetadata
 
@@ -14,16 +15,18 @@ import com.lectures.features.timetable.domain.TimetableMetadata
     entities = [
         TimetableEntry::class,
         LectureNote::class,
+        NoteFolder::class,
         CustomEvent::class,
         Assignment::class,
         TimetableMetadata::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 @androidx.room.TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun timetableDao(): TimetableDao
+    abstract fun noteFolderDao(): NoteFolderDao
     abstract fun customEventDao(): CustomEventDao
     abstract fun assignmentDao(): AssignmentDao
 
@@ -208,6 +211,31 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_custom_events_ownerId ON custom_events (ownerId)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_assignments_ownerId ON assignments (ownerId)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_lecture_notes_ownerId ON lecture_notes (ownerId)")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // First-class nested note folders + nullable folderId link on lecture_notes
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS note_folders (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        parentId TEXT DEFAULT NULL,
+                        colorHex TEXT DEFAULT NULL,
+                        sortOrder INTEGER NOT NULL DEFAULT 0,
+                        updatedAt INTEGER NOT NULL,
+                        isDeleted INTEGER NOT NULL DEFAULT 0,
+                        ownerId TEXT DEFAULT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_parentId ON note_folders (parentId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_isDeleted ON note_folders (isDeleted)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_ownerId ON note_folders (ownerId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_folders_updatedAt ON note_folders (updatedAt)")
+
+                db.execSQL("ALTER TABLE lecture_notes ADD COLUMN folderId TEXT DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_lecture_notes_folderId ON lecture_notes (folderId)")
             }
         }
     }

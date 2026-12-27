@@ -11,6 +11,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,10 +46,12 @@ fun NoteCardItem(
     isDark: Boolean = false,
     isSelected: Boolean = false,
     enableDoubleClickEdit: Boolean = false,
+    folderPathLabel: String? = null,
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onEdit: () -> Unit = onOpen,
     onTogglePin: () -> Unit,
+    onMoveToFolder: (() -> Unit)? = null,
     onDelete: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -180,6 +184,35 @@ fun NoteCardItem(
                             )
                         }
                     }
+
+                    if (!folderPathLabel.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent.copy(alpha = if (isDark) 0.16f else 0.08f))
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = folderPathLabel,
+                                    fontSize = 10.5.sp,
+                                    color = accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -239,6 +272,19 @@ fun NoteCardItem(
                                 },
                                 modifier = Modifier.desktopHandCursor()
                             )
+                            if (onMoveToFolder != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Move to Folder…") },
+                                    onClick = {
+                                        showMenu = false
+                                        onMoveToFolder()
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.DriveFileMove, contentDescription = null)
+                                    },
+                                    modifier = Modifier.desktopHandCursor()
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Delete Note", color = MaterialTheme.colorScheme.error) },
                                 onClick = {

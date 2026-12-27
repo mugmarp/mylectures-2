@@ -4,6 +4,7 @@ import com.lectures.BuildConfig
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
@@ -15,7 +16,8 @@ internal data class ParsedBackupData(
     val programme: String,
     val notes: List<LectureNote>,
     val events: List<CustomEvent>,
-    val assignments: List<Assignment>
+    val assignments: List<Assignment>,
+    val folders: List<NoteFolder> = emptyList()
 )
 
 internal object SettingsBackupExporter {
@@ -25,12 +27,25 @@ internal object SettingsBackupExporter {
         notes: List<LectureNote>,
         events: List<CustomEvent>,
         tasks: List<Assignment>,
+        folders: List<NoteFolder> = emptyList(),
         exportedAtMillis: Long = System.currentTimeMillis()
     ): String {
         val root = JSONObject().apply {
             put("appVersion", BuildConfig.VERSION_NAME)
             put("exportedAt", exportedAtMillis)
             put("programme", programme)
+            put("folders", JSONArray().apply {
+                folders.forEach { f ->
+                    put(JSONObject().apply {
+                        put("id", f.id)
+                        put("name", f.name)
+                        put("parentId", f.parentId ?: JSONObject.NULL)
+                        put("colorHex", f.colorHex ?: JSONObject.NULL)
+                        put("sortOrder", f.sortOrder)
+                        put("updatedAt", f.updatedAt)
+                    })
+                }
+            })
             put("notes", JSONArray().apply {
                 notes.forEach { n ->
                     put(JSONObject().apply {
@@ -42,6 +57,7 @@ internal object SettingsBackupExporter {
                         put("colourTag", n.colourTag ?: "")
                         put("alarmMinutes", n.alarmMinutes ?: JSONObject.NULL)
                         put("isPinned", n.isPinned)
+                        put("folderId", n.folderId ?: JSONObject.NULL)
                         put("updatedAt", n.updatedAt)
                     })
                 }
@@ -95,7 +111,8 @@ internal object SettingsBackupExporter {
             val hasNotes = root.has("notes") && root.optJSONArray("notes") != null
             val hasEvents = root.has("customEvents") && root.optJSONArray("customEvents") != null
             val hasAssignments = root.has("assignments") && root.optJSONArray("assignments") != null
-            if (!hasNotes && !hasEvents && !hasAssignments) {
+            val hasFolders = root.has("folders") && root.optJSONArray("folders") != null
+            if (!hasNotes && !hasEvents && !hasAssignments && !hasFolders) {
                 return Result.failure(
                     IllegalArgumentException("Unrecognized backup file format. Expected Lectures JSON backup data.")
                 )
@@ -105,6 +122,32 @@ internal object SettingsBackupExporter {
                 .takeIf { it > 0L } ?: System.currentTimeMillis()
             val appVersion = root.optString("appVersion", "")
             val programme = root.optString("programme", "")
+
+            val folders = mutableListOf<NoteFolder>()
+            val foldersArray = root.optJSONArray("folders")
+            if (foldersArray != null) {
+                for (i in 0 until foldersArray.length()) {
+                    val obj = foldersArray.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "").trim()
+                    val name = obj.optString("name", "").trim()
+                    if (id.isBlank() || name.isBlank()) continue
+                    val parentId = if (obj.isNull("parentId") || !obj.has("parentId")) null
+                    else obj.optString("parentId", "").trim().ifBlank { null }
+                    val colorHex = if (obj.isNull("colorHex") || !obj.has("colorHex")) null
+                    else obj.optString("colorHex", "").trim().ifBlank { null }
+                    folders.add(
+                        NoteFolder(
+                            id = id,
+                            name = name.take(NoteFolder.MAX_NAME_LENGTH),
+                            parentId = parentId,
+                            colorHex = colorHex,
+                            sortOrder = obj.optInt("sortOrder", 0),
+                            updatedAt = obj.optLong("updatedAt", fallbackTime).takeIf { it > 0L } ?: fallbackTime,
+                            isDeleted = false
+                        )
+                    )
+                }
+            }
 
             val notes = mutableListOf<LectureNote>()
             val notesArray = root.optJSONArray("notes")
@@ -118,6 +161,11 @@ internal object SettingsBackupExporter {
                     } else {
                         obj.optInt("alarmMinutes", -1).takeIf { it >= 0 }
                     }
+                    val folderId = if (obj.isNull("folderId") || !obj.has("folderId")) {
+                        null
+                    } else {
+                        obj.optString("folderId", "").trim().ifBlank { null }
+                    }
                     notes.add(
                         LectureNote(
                             naturalKey = key,
@@ -129,6 +177,7 @@ internal object SettingsBackupExporter {
                             tag = obj.optString("tag", "").ifBlank { null },
                             attachedClass = obj.optString("attachedClass", "").ifBlank { null },
                             isPinned = obj.optBoolean("isPinned", false),
+                            folderId = folderId,
                             isDeleted = false
                         )
                     )
@@ -222,7 +271,8 @@ internal object SettingsBackupExporter {
                     programme = programme,
                     notes = notes,
                     events = events,
-                    assignments = assignments
+                    assignments = assignments,
+                    folders = folders
                 )
             )
         } catch (e: Exception) {

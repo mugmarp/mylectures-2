@@ -613,25 +613,28 @@ class SettingsViewModel(
     fun exportUserDataBackup(targetUri: Uri) {
         viewModelScope.launch {
             try {
-                val (notesCount, eventsCount, tasksCount) = withContext(ioDispatcher) {
+                val (notesCount, eventsCount, tasksCount, foldersCount) = withContext(ioDispatcher) {
                     val notes = repository.dao.getAllNotesSync()
+                    val folders = repository.getAllFoldersSync()
                     val events = repository.getCustomEvents().firstOrNull() ?: emptyList()
                     val tasks = repository.getAssignments().firstOrNull() ?: emptyList()
                     val jsonPayload = SettingsBackupExporter.buildBackupJson(
                         programme = _uiState.value.currentProgramme,
                         notes = notes,
                         events = events,
-                        tasks = tasks
+                        tasks = tasks,
+                        folders = folders
                     )
                     getApplication<Application>().contentResolver.openOutputStream(targetUri)?.use { out ->
                         out.write(jsonPayload.toByteArray(Charsets.UTF_8))
                     } ?: throw IllegalStateException("Could not open destination file")
 
-                    Triple(notes.size, events.size, tasks.size)
+                    listOf(notes.size, events.size, tasks.size, folders.size)
                 }
 
+                val folderSuffix = if (foldersCount > 0) ", $foldersCount folders" else ""
                 _uiState.value = _uiState.value.copy(
-                    successMessage = "Backup exported ($notesCount notes, $eventsCount events, $tasksCount tasks)."
+                    successMessage = "Backup exported ($notesCount notes$folderSuffix, $eventsCount events, $tasksCount tasks)."
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -692,8 +695,8 @@ class SettingsViewModel(
                 return Result.failure(err)
             }
 
-            if (parsed.notes.isEmpty() && parsed.events.isEmpty() && parsed.assignments.isEmpty()) {
-                val emptyErr = IllegalArgumentException("The selected backup file contains no notes, tasks, or custom events.")
+            if (parsed.notes.isEmpty() && parsed.events.isEmpty() && parsed.assignments.isEmpty() && parsed.folders.isEmpty()) {
+                val emptyErr = IllegalArgumentException("The selected backup file contains no notes, folders, tasks, or custom events.")
                 _uiState.value = _uiState.value.copy(
                     isBackingUpUserData = false,
                     errorMessage = emptyErr.message
@@ -705,7 +708,8 @@ class SettingsViewModel(
                 repository.importBackupData(
                     notes = parsed.notes,
                     events = parsed.events,
-                    assignments = parsed.assignments
+                    assignments = parsed.assignments,
+                    folders = parsed.folders
                 )
             }
 
@@ -729,6 +733,7 @@ class SettingsViewModel(
             }
 
             val (notesCount, eventsCount, tasksCount) = counts
+            val folderSuffix = if (parsed.folders.isNotEmpty()) ", ${parsed.folders.size} folders" else ""
             val cloudSuffix = when {
                 currentUid == null -> ""
                 cloudSyncStatus?.status == SyncState.ERROR -> " Saved locally; cloud sync queued."
@@ -736,7 +741,7 @@ class SettingsViewModel(
             }
             _uiState.value = _uiState.value.copy(
                 isBackingUpUserData = false,
-                successMessage = "Backup restored ($notesCount notes, $eventsCount events, $tasksCount tasks).$cloudSuffix"
+                successMessage = "Backup restored ($notesCount notes$folderSuffix, $eventsCount events, $tasksCount tasks).$cloudSuffix"
             )
             Result.success(counts)
         } catch (e: Exception) {

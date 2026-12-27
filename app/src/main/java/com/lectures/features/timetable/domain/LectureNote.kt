@@ -9,7 +9,8 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["updatedAt"]),
         Index(value = ["isDeleted"]),
-        Index(value = ["ownerId"])
+        Index(value = ["ownerId"]),
+        Index(value = ["folderId"])
     ]
 )
 data class LectureNote(
@@ -33,5 +34,10 @@ data class LectureNote(
     val attachmentPath: String? = null,
     val isPinned: Boolean = false,
     val isDeleted: Boolean = false,
-    val ownerId: String? = null
+    val ownerId: String? = null,
+    /**
+     * Optional link to a [NoteFolder.id]. Null represents an Unfiled/root note.
+     * Moving a note only updates this field and never mutates [naturalKey].
+     */
+    val folderId: String? = null
 )

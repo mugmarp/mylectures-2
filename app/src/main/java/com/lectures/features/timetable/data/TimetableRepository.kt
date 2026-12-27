@@ -2,11 +2,13 @@ package com.lectures.features.timetable.data
 
 import com.lectures.core.database.AssignmentDao
 import com.lectures.core.database.CustomEventDao
+import com.lectures.core.database.NoteFolderDao
 import com.lectures.core.database.TimetableDao
 import com.lectures.features.onboarding.OnboardingDataStore
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
 import kotlinx.coroutines.CancellationException
@@ -41,7 +43,8 @@ class TimetableRepository(
     private val currentUserIdProvider: () -> String? = {
         runCatching { com.lectures.core.auth.AuthRepository.getInstance().currentUser.value?.uid }.getOrNull()
     },
-    private val settingsAutoPushScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val settingsAutoPushScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    val folderDao: NoteFolderDao? = null
 ) {
     suspend fun performFullUserSync(userId: String): com.lectures.core.sync.SyncMergeStats? {
         return syncRepository?.performFullUserSync(userId, userSettingsSyncManager)
@@ -55,6 +58,7 @@ class TimetableRepository(
     }
 
     private val notePushJobs = ConcurrentHashMap<String, Job>()
+    private val folderPushJobs = ConcurrentHashMap<String, Job>()
     private val eventPushJobs = ConcurrentHashMap<Long, Job>()
     private val assignmentPushJobs = ConcurrentHashMap<Long, Job>()
 
@@ -85,6 +89,47 @@ class TimetableRepository(
         }
         notePushJobs.put(naturalKey, job)?.cancel()
         job.invokeOnCompletion { notePushJobs.remove(naturalKey, job) }
+    }
+
+    private fun scheduleFolderAutoPush(folderId: String) {
+        val scheduledUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return
+        val sync = syncRepository ?: return
+        val fDao = folderDao ?: return
+        if (folderId.isBlank()) return
+        val job = settingsAutoPushScope.launch {
+            try {
+                delay(AUTO_PUSH_DEBOUNCE_MS)
+                val currentUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return@launch
+                if (currentUid != scheduledUid) return@launch
+                val latest = fDao.getRawById(folderId) ?: return@launch
+                if (latest.ownerId != null && latest.ownerId != currentUid) return@launch
+                sync.pushFolderToCloud(latest.copy(ownerId = currentUid), currentUid)
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+        folderPushJobs.put(folderId, job)?.cancel()
+        job.invokeOnCompletion { folderPushJobs.remove(folderId, job) }
+    }
+
+    private fun scheduleNotesBatchAutoPush(naturalKeys: List<String>) {
+        if (naturalKeys.isEmpty()) return
+        val scheduledUid = currentUserIdProvider()?.takeIf { it.isNotBlank() } ?: return
+        val sync = syncRepository ?: return
+        settingsAutoPushScope.launch {
+            try {
+                val notes = naturalKeys.distinct().mapNotNull { key ->
+                    val n = dao.getNoteRawDirect(key) ?: return@mapNotNull null
+                    if (n.ownerId != null && n.ownerId != scheduledUid) return@mapNotNull null
+                    n.copy(ownerId = scheduledUid)
+                }
+                if (notes.isNotEmpty()) {
+                    sync.pushNotesBatchToCloud(notes, scheduledUid)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
     }
 
     private fun scheduleEventAutoPush(id: Long) {
@@ -435,10 +480,25 @@ class TimetableRepository(
     suspend fun importBackupData(
         notes: List<LectureNote>,
         events: List<CustomEvent>,
-        assignments: List<Assignment>
+        assignments: List<Assignment>,
+        folders: List<NoteFolder> = emptyList()
     ): Triple<Int, Int, Int> {
         val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() }
         val now = System.currentTimeMillis()
+
+        val fDao = folderDao
+        if (fDao != null && folders.isNotEmpty()) {
+            val resolvedFolders = folders.distinctBy { it.id }.map { folder ->
+                val existing = fDao.getRawById(folder.id)
+                folder.copy(
+                    name = folder.name.trim().take(NoteFolder.MAX_NAME_LENGTH),
+                    isDeleted = false,
+                    updatedAt = maxOf(folder.updatedAt, now),
+                    ownerId = uid ?: existing?.ownerId ?: folder.ownerId
+                )
+            }
+            fDao.upsertAll(resolvedFolders)
+        }
 
         val resolvedNotes = notes.distinctBy { it.naturalKey }.map { note ->
             val existing = dao.getNoteRawDirect(note.naturalKey)
@@ -447,6 +507,7 @@ class TimetableRepository(
                 updatedAt = maxOf(note.updatedAt, now),
                 attachmentName = note.attachmentName ?: existing?.attachmentName,
                 attachmentPath = note.attachmentPath ?: existing?.attachmentPath,
+                folderId = note.folderId ?: existing?.folderId,
                 ownerId = uid ?: existing?.ownerId ?: note.ownerId
             )
         }
@@ -493,8 +554,12 @@ class TimetableRepository(
         attachmentName: String? = null,
         attachmentPath: String? = null,
         colourTag: String? = null,
-        isPinned: Boolean = false
+        isPinned: Boolean = false,
+        folderId: String? = null,
+        preserveExistingFolder: Boolean = true
     ) {
+        val existing = if (preserveExistingFolder && folderId == null) dao.getNoteRawDirect(naturalKey) else null
+        val resolvedFolderId = folderId ?: if (preserveExistingFolder) existing?.folderId else null
         val note = LectureNote(
             naturalKey = naturalKey,
             content = content,
@@ -507,7 +572,8 @@ class TimetableRepository(
             attachmentName = attachmentName,
             attachmentPath = attachmentPath,
             isPinned = isPinned,
-            ownerId = currentUserIdProvider()
+            ownerId = currentUserIdProvider(),
+            folderId = resolvedFolderId
         )
         dao.upsertNote(note)
         scheduleNoteAutoPush(naturalKey)
@@ -529,8 +595,245 @@ class TimetableRepository(
             attachmentName = existing?.attachmentName,
             attachmentPath = existing?.attachmentPath,
             colourTag = existing?.colourTag,
-            isPinned = existing?.isPinned ?: false
+            isPinned = existing?.isPinned ?: false,
+            folderId = existing?.folderId,
+            preserveExistingFolder = true
         )
+    }
+
+    // -------------------------------------------------------------------------
+    // First-class NoteFolder APIs
+    // -------------------------------------------------------------------------
+
+    data class DeletedFolderUndoSnapshot(
+        val folder: NoteFolder,
+        val previousNoteKeys: List<String>,
+        val previousChildIds: List<String>
+    )
+
+    fun getAllFolders(): Flow<List<NoteFolder>> = folderDao?.getAllActive() ?: flowOf(emptyList())
+
+    suspend fun getAllFoldersSync(): List<NoteFolder> = folderDao?.getAllActiveSync() ?: emptyList()
+
+    suspend fun createFolder(
+        name: String,
+        parentId: String? = null,
+        colorHex: String? = null,
+        sortOrder: Int = 0
+    ): Result<NoteFolder> {
+        val fDao = folderDao ?: return Result.failure(IllegalStateException("Folder storage unavailable"))
+        val trimmed = name.trim().take(NoteFolder.MAX_NAME_LENGTH)
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Folder name cannot be empty."))
+
+        val allActive = fDao.getAllActiveSync()
+        if (parentId != null) {
+            val depth = computeFolderDepth(parentId, allActive)
+            if (depth <= 0) return Result.failure(IllegalArgumentException("Parent folder no longer exists."))
+            if (depth >= NoteFolder.MAX_DEPTH) {
+                return Result.failure(IllegalArgumentException("Folders can be nested up to ${NoteFolder.MAX_DEPTH} levels."))
+            }
+        }
+        val siblingCollision = allActive.any {
+            it.parentId == parentId && it.name.equals(trimmed, ignoreCase = true)
+        }
+        if (siblingCollision) {
+            return Result.failure(IllegalArgumentException("A folder named \"$trimmed\" already exists here."))
+        }
+
+        val folder = NoteFolder(
+            name = trimmed,
+            parentId = parentId,
+            colorHex = colorHex,
+            sortOrder = sortOrder,
+            updatedAt = System.currentTimeMillis(),
+            isDeleted = false,
+            ownerId = currentUserIdProvider()
+        )
+        fDao.upsert(folder)
+        scheduleFolderAutoPush(folder.id)
+        return Result.success(folder)
+    }
+
+    suspend fun renameOrRecolorFolder(
+        folderId: String,
+        newName: String,
+        newColorHex: String?
+    ): Result<NoteFolder> {
+        val fDao = folderDao ?: return Result.failure(IllegalStateException("Folder storage unavailable"))
+        val existing = fDao.getActiveById(folderId)
+            ?: return Result.failure(IllegalArgumentException("Folder not found."))
+        val trimmed = newName.trim().take(NoteFolder.MAX_NAME_LENGTH)
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Folder name cannot be empty."))
+
+        val allActive = fDao.getAllActiveSync()
+        val siblingCollision = allActive.any {
+            it.id != folderId && it.parentId == existing.parentId && it.name.equals(trimmed, ignoreCase = true)
+        }
+        if (siblingCollision) {
+            return Result.failure(IllegalArgumentException("A folder named \"$trimmed\" already exists here."))
+        }
+
+        val updated = existing.copy(
+            name = trimmed,
+            colorHex = newColorHex,
+            updatedAt = System.currentTimeMillis(),
+            ownerId = existing.ownerId ?: currentUserIdProvider()
+        )
+        fDao.upsert(updated)
+        scheduleFolderAutoPush(updated.id)
+        return Result.success(updated)
+    }
+
+    suspend fun moveFolder(folderId: String, newParentId: String?): Result<NoteFolder> {
+        val fDao = folderDao ?: return Result.failure(IllegalStateException("Folder storage unavailable"))
+        val existing = fDao.getActiveById(folderId)
+            ?: return Result.failure(IllegalArgumentException("Folder not found."))
+        if (existing.parentId == newParentId) return Result.success(existing)
+        if (newParentId == folderId) return Result.failure(IllegalArgumentException("A folder cannot be moved into itself."))
+
+        val allActive = fDao.getAllActiveSync()
+        if (newParentId != null) {
+            if (isDescendant(folderId, newParentId, allActive)) {
+                return Result.failure(IllegalArgumentException("A folder cannot be moved into its own subfolder."))
+            }
+            val targetDepth = computeFolderDepth(newParentId, allActive)
+            if (targetDepth <= 0) return Result.failure(IllegalArgumentException("Target folder not found."))
+            val subtreeHeight = computeSubtreeHeight(folderId, allActive)
+            if (targetDepth + subtreeHeight > NoteFolder.MAX_DEPTH) {
+                return Result.failure(IllegalArgumentException("Moving here exceeds the ${NoteFolder.MAX_DEPTH}-level folder limit."))
+            }
+        }
+        val siblingCollision = allActive.any {
+            it.id != folderId && it.parentId == newParentId && it.name.equals(existing.name, ignoreCase = true)
+        }
+        if (siblingCollision) {
+            return Result.failure(IllegalArgumentException("A folder named \"${existing.name}\" already exists there."))
+        }
+
+        val updated = existing.copy(
+            parentId = newParentId,
+            updatedAt = System.currentTimeMillis(),
+            ownerId = existing.ownerId ?: currentUserIdProvider()
+        )
+        fDao.upsert(updated)
+        scheduleFolderAutoPush(updated.id)
+        return Result.success(updated)
+    }
+
+    /**
+     * Safely deletes a folder by promoting child folders to its parent and moving all
+     * contained notes to its parent (or root Unfiled), never deleting student notes.
+     */
+    suspend fun deleteFolderSafely(folderId: String): DeletedFolderUndoSnapshot? {
+        val fDao = folderDao ?: return null
+        val target = fDao.getActiveById(folderId) ?: return null
+        val now = System.currentTimeMillis()
+        val affectedNoteKeys = dao.getNoteKeysInFolder(folderId)
+        val affectedChildren = fDao.getAllActiveSync().filter { it.parentId == folderId }.map { it.id }
+
+        dao.reparentNotesFromFolder(folderId, target.parentId, now)
+        fDao.reparentChildren(folderId, target.parentId, now)
+        fDao.softDelete(folderId, now)
+
+        scheduleFolderAutoPush(folderId)
+        affectedChildren.forEach { scheduleFolderAutoPush(it) }
+        scheduleNotesBatchAutoPush(affectedNoteKeys)
+
+        return DeletedFolderUndoSnapshot(
+            folder = target,
+            previousNoteKeys = affectedNoteKeys,
+            previousChildIds = affectedChildren
+        )
+    }
+
+    suspend fun restoreDeletedFolder(snapshot: DeletedFolderUndoSnapshot) {
+        val fDao = folderDao ?: return
+        val now = System.currentTimeMillis()
+        fDao.upsert(
+            snapshot.folder.copy(
+                isDeleted = false,
+                updatedAt = now,
+                ownerId = snapshot.folder.ownerId ?: currentUserIdProvider()
+            )
+        )
+        if (snapshot.previousNoteKeys.isNotEmpty()) {
+            dao.updateNotesFolderBatch(snapshot.previousNoteKeys, snapshot.folder.id, now)
+        }
+        snapshot.previousChildIds.forEach { childId ->
+            val child = fDao.getActiveById(childId) ?: return@forEach
+            fDao.upsert(child.copy(parentId = snapshot.folder.id, updatedAt = now))
+            scheduleFolderAutoPush(childId)
+        }
+        scheduleFolderAutoPush(snapshot.folder.id)
+        scheduleNotesBatchAutoPush(snapshot.previousNoteKeys)
+    }
+
+    suspend fun moveNoteToFolder(naturalKey: String, folderId: String?): String? {
+        val existing = dao.getNoteDirect(naturalKey) ?: return null
+        val previousFolderId = existing.folderId
+        if (previousFolderId == folderId) return previousFolderId
+        dao.updateNoteFolder(naturalKey, folderId, System.currentTimeMillis())
+        scheduleNoteAutoPush(naturalKey)
+        return previousFolderId
+    }
+
+    suspend fun moveNotesToFolder(naturalKeys: List<String>, folderId: String?): Map<String, String?> {
+        if (naturalKeys.isEmpty()) return emptyMap()
+        val previous = mutableMapOf<String, String?>()
+        val changed = mutableListOf<String>()
+        naturalKeys.distinct().forEach { key ->
+            val note = dao.getNoteDirect(key) ?: return@forEach
+            previous[key] = note.folderId
+            if (note.folderId != folderId) {
+                changed.add(key)
+            }
+        }
+        if (changed.isNotEmpty()) {
+            dao.updateNotesFolderBatch(changed, folderId, System.currentTimeMillis())
+            scheduleNotesBatchAutoPush(changed)
+        }
+        return previous
+    }
+
+    suspend fun restoreNotesFolderAssignments(previousAssignments: Map<String, String?>) {
+        if (previousAssignments.isEmpty()) return
+        val now = System.currentTimeMillis()
+        previousAssignments.forEach { (key, folderId) ->
+            dao.updateNoteFolder(key, folderId, now)
+        }
+        scheduleNotesBatchAutoPush(previousAssignments.keys.toList())
+    }
+
+    private fun computeFolderDepth(folderId: String, all: List<NoteFolder>): Int {
+        val byId = all.associateBy { it.id }
+        var depth = 0
+        var cursor: String? = folderId
+        val visited = mutableSetOf<String>()
+        while (cursor != null) {
+            if (!visited.add(cursor)) return 0
+            val node = byId[cursor] ?: return 0
+            depth++
+            cursor = node.parentId
+        }
+        return depth
+    }
+
+    private fun computeSubtreeHeight(rootId: String, all: List<NoteFolder>): Int {
+        val children = all.filter { it.parentId == rootId }
+        if (children.isEmpty()) return 1
+        return 1 + children.maxOf { computeSubtreeHeight(it.id, all) }
+    }
+
+    private fun isDescendant(ancestorId: String, candidateId: String, all: List<NoteFolder>): Boolean {
+        val byId = all.associateBy { it.id }
+        var cursor: String? = candidateId
+        val visited = mutableSetOf<String>()
+        while (cursor != null) {
+            if (cursor == ancestorId) return true
+            if (!visited.add(cursor)) return false
+            cursor = byId[cursor]?.parentId
+        }
+        return false
     }
 
     suspend fun upsertNote(note: LectureNote) {

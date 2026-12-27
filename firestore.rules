@@ -12,6 +12,7 @@ rules_version = '2';
 //  3. Authenticated personal cloud backup & multi-device sync (Google Sign-In):
 //       - /users/{userId}
 //       - /users/{userId}/notes/{noteId}
+//       - /users/{userId}/folders/{folderId}
 //       - /users/{userId}/events/{eventId}
 //       - /users/{userId}/assignments/{assignmentId}
 //       - /users/{userId}/settings/{docId} (docId == 'preferences')
@@ -124,6 +125,11 @@ service cloud.firestore {
         allow create, update: if isOwner(userId) && isValidNote(userId, noteId);
       }
 
+      match /folders/{folderId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidFolder(userId, folderId);
+      }
+
       match /events/{eventId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidEvent(userId, eventId);
@@ -167,6 +173,7 @@ service cloud.firestore {
           'attached_class',
           'attachment_name',
           'attachment_path',
+          'folder_id',
           'is_pinned',
           'is_deleted',
           'owner_id',
@@ -181,7 +188,30 @@ service cloud.firestore {
         && isOptString(d.attached_class, 256)
         && isOptString(d.attachment_name, 256)
         && isOptString(d.attachment_path, 512)
+        && (!('folder_id' in d) || isOptString(d.folder_id, 128))
         && d.is_pinned is bool
+        && d.is_deleted is bool
+        && d.owner_id is string && d.owner_id == userId
+        && (d.updated_at is int || d.updated_at is timestamp);
+    }
+
+    function isValidFolder(userId, folderId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'id',
+          'name',
+          'parent_id',
+          'color_hex',
+          'sort_order',
+          'is_deleted',
+          'owner_id',
+          'updated_at'
+        ])
+        && d.id is string && d.id == folderId && d.id.size() > 0 && d.id.size() <= 128
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && (!('parent_id' in d) || isOptString(d.parent_id, 128))
+        && (!('color_hex' in d) || isOptString(d.color_hex, 16))
+        && d.sort_order is int && d.sort_order >= 0 && d.sort_order <= 100000
         && d.is_deleted is bool
         && d.owner_id is string && d.owner_id == userId
         && (d.updated_at is int || d.updated_at is timestamp);

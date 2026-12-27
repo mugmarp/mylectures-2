@@ -3,6 +3,7 @@ package com.lectures.core.sync
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 
 /**
  * Robust conflict resolution and merge engine for distributed offline-first sync.
@@ -29,6 +30,12 @@ object SyncConflictResolver {
         val mergedList: List<LectureNote>,
         val toPushToRemote: List<LectureNote>,
         val conflictsForkedCount: Int
+    )
+
+    data class FolderMergeResult(
+        val mergedList: List<NoteFolder>,
+        val toPushToRemote: List<NoteFolder>,
+        val cyclesBrokenCount: Int
     )
 
     /**
@@ -184,6 +191,7 @@ object SyncConflictResolver {
                             attachedClass = primary.attachedClass?.takeIf { it.isNotBlank() } ?: secondary.attachedClass,
                             attachmentName = primary.attachmentName ?: secondary.attachmentName,
                             attachmentPath = primary.attachmentPath ?: secondary.attachmentPath,
+                            folderId = primary.folderId ?: secondary.folderId,
                             content = mergedContent,
                             ownerId = local.ownerId ?: remote.ownerId,
                             updatedAt = maxOf(primary.updatedAt, secondary.updatedAt) + 1000L
@@ -211,6 +219,81 @@ object SyncConflictResolver {
             mergedList = merged,
             toPushToRemote = toPush,
             conflictsForkedCount = conflictsForked
+        )
+    }
+
+    /**
+     * Merges local and remote [NoteFolder] records using Last-Write-Wins on `updatedAt`,
+     * and repairs any concurrent reparenting cycles or dangling parents back to root.
+     */
+    fun mergeFolders(
+        localFolders: List<NoteFolder>,
+        remoteFolders: List<NoteFolder>
+    ): FolderMergeResult {
+        val localById = localFolders.associateBy { it.id }
+        val remoteById = remoteFolders.associateBy { it.id }
+
+        val mergedMap = linkedMapOf<String, NoteFolder>()
+        val toPushIds = linkedSetOf<String>()
+        val allIds = localById.keys + remoteById.keys
+
+        for (id in allIds) {
+            val local = localById[id]
+            val remote = remoteById[id]
+            when {
+                local != null && remote == null -> {
+                    mergedMap[id] = local
+                    toPushIds.add(id)
+                }
+                local == null && remote != null -> {
+                    mergedMap[id] = remote
+                }
+                local != null && remote != null -> {
+                    if (remote.updatedAt > local.updatedAt) {
+                        mergedMap[id] = remote.copy(ownerId = local.ownerId ?: remote.ownerId)
+                    } else if (local.updatedAt > remote.updatedAt) {
+                        mergedMap[id] = local
+                        toPushIds.add(id)
+                    } else {
+                        mergedMap[id] = local
+                    }
+                }
+            }
+        }
+
+        // Cycle & depth repair: if concurrent edits create a loop, deleted parent, or depth > MAX_DEPTH,
+        // promote the offending node cleanly to root so no notes ever become unreachable.
+        var cyclesBroken = 0
+        mergedMap.keys.toList().forEach { id ->
+            val folder = mergedMap[id] ?: return@forEach
+            if (folder.isDeleted || folder.parentId == null) return@forEach
+            val visited = mutableSetOf(id)
+            var cursor = folder.parentId
+            var depth = 1
+            var broken = false
+            while (cursor != null) {
+                val parent = mergedMap[cursor]
+                if (parent == null || parent.isDeleted || !visited.add(cursor) || depth >= NoteFolder.MAX_DEPTH) {
+                    broken = true
+                    break
+                }
+                depth++
+                cursor = parent.parentId
+            }
+            if (broken) {
+                mergedMap[id] = folder.copy(
+                    parentId = null,
+                    updatedAt = folder.updatedAt + 1L
+                )
+                toPushIds.add(id)
+                cyclesBroken++
+            }
+        }
+
+        return FolderMergeResult(
+            mergedList = mergedMap.values.toList(),
+            toPushToRemote = toPushIds.mapNotNull { mergedMap[it] },
+            cyclesBrokenCount = cyclesBroken
         )
     }
 

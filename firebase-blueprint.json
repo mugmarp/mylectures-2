@@ -1,0 +1,52 @@
+{
+  "entities": {
+    "LectureNote": {
+      "title": "LectureNote",
+      "description": "User-authored academic note linked optionally to a timetable class and a NoteFolder.",
+      "type": "object",
+      "properties": {
+        "natural_key": { "type": "string", "description": "Immutable primary key and Firestore document ID." },
+        "title": { "type": "string", "description": "Optional note title (<= 300 chars)." },
+        "content": { "type": "string", "description": "Markdown note body (<= 100000 chars)." },
+        "colour_tag": { "type": "string", "description": "Optional hex color accent." },
+        "alarm_minutes": { "type": "integer", "description": "Optional pre-class reminder lead minutes." },
+        "tag": { "type": "string", "description": "Optional category tag." },
+        "attached_class": { "type": "string", "description": "Optional attached class label." },
+        "attachment_name": { "type": "string", "description": "Optional attachment display name." },
+        "attachment_path": { "type": "string", "description": "Optional device-local attachment path." },
+        "folder_id": { "type": "string", "description": "Optional parent NoteFolder ID (<= 128 chars)." },
+        "is_pinned": { "type": "boolean", "description": "Whether the note is pinned." },
+        "is_deleted": { "type": "boolean", "description": "Soft-delete tombstone flag." },
+        "owner_id": { "type": "string", "description": "Firebase Auth UID of the note owner." },
+        "updated_at": { "type": "integer", "description": "Last modification epoch milliseconds." }
+      },
+      "required": ["natural_key", "content", "is_pinned", "is_deleted", "owner_id", "updated_at"]
+    },
+    "NoteFolder": {
+      "title": "NoteFolder",
+      "description": "First-class nested folder organizing academic notes (up to 3 levels deep).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Immutable UUID matching the Firestore document ID." },
+        "name": { "type": "string", "description": "Folder display name (1..80 chars)." },
+        "parent_id": { "type": "string", "description": "Optional parent NoteFolder ID (null for root folders)." },
+        "color_hex": { "type": "string", "description": "Optional hex accent color (<= 16 chars)." },
+        "sort_order": { "type": "integer", "description": "Sort priority index (0..100000)." },
+        "is_deleted": { "type": "boolean", "description": "Soft-delete tombstone flag." },
+        "owner_id": { "type": "string", "description": "Firebase Auth UID of the folder owner." },
+        "updated_at": { "type": "integer", "description": "Last modification epoch milliseconds." }
+      },
+      "required": ["id", "name", "sort_order", "is_deleted", "owner_id", "updated_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/LectureNote" },
+      "description": "Per-user synced lecture notes with optional folder_id link."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/NoteFolder" },
+      "description": "Per-user synced first-class nested note folders."
+    }
+  }
+}

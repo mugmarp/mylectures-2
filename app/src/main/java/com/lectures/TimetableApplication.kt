@@ -96,7 +96,8 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
             AppDatabase.MIGRATION_8_9,
             AppDatabase.MIGRATION_9_10,
             AppDatabase.MIGRATION_10_11,
-            AppDatabase.MIGRATION_11_12
+            AppDatabase.MIGRATION_11_12,
+            AppDatabase.MIGRATION_12_13
         )
         // Strictly protect all production coursework migrations (v2-v7).
         // Only allow destructive reset for pre-release prototype version 1.
@@ -115,7 +116,8 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
             assignmentDao = database.assignmentDao(),
             etagStore = etagStore,
             onboardingDataStore = onboardingDataStore,
-            syncRepository = syncRepository
+            syncRepository = syncRepository,
+            folderDao = database.noteFolderDao()
         )
 
         feedbackManager = com.lectures.features.feedback.FeedbackManager(this, etagStore)

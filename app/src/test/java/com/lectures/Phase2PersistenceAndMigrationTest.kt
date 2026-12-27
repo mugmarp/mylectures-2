@@ -96,9 +96,9 @@ class Phase2PersistenceAndMigrationTest {
         helper.writableDatabase.close()
         helper.close()
 
-        // Open with real Room builder from v10 -> v12
+        // Open with real Room builder from v10 -> v13
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12)
+            .addMigrations(AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13)
             .allowMainThreadQueries()
             .build()
 
@@ -108,6 +108,8 @@ class Phase2PersistenceAndMigrationTest {
             assertEquals("Legacy Note", notes.first().title)
             assertFalse(notes.first().isDeleted)
             assertEquals(null, notes.first().ownerId)
+            assertEquals(null, notes.first().folderId)
+            assertTrue(roomDb.noteFolderDao().getAllActiveSync().isEmpty())
 
             val events = roomDb.customEventDao().getAllRawSync()
             assertEquals(1, events.size)
@@ -144,7 +146,8 @@ class Phase2PersistenceAndMigrationTest {
                 AppDatabase.MIGRATION_8_9,
                 AppDatabase.MIGRATION_9_10,
                 AppDatabase.MIGRATION_10_11,
-                AppDatabase.MIGRATION_11_12
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13
             )
             .allowMainThreadQueries()
             .build()

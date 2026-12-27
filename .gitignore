@@ -32,3 +32,4 @@ keystore.properties
 
 # Firebase CLI output
 firepit-log.txt
+*-debug.log

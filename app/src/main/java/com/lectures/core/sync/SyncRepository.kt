@@ -10,6 +10,7 @@ import com.lectures.core.database.AppDatabase
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -328,11 +329,13 @@ class SyncRepository(
 
         // 1. Promote any un-scoped local Guest data to this authenticated user account
         db.timetableDao().promoteGuestNotes(userId)
+        db.noteFolderDao().promoteGuestFolders(userId)
         db.customEventDao().promoteGuestData(userId)
         db.assignmentDao().promoteGuestData(userId)
 
         // 2. Load strictly user-scoped records from Room SQLite
         val localNotes = db.timetableDao().getAllNotesRawSyncForUser(userId)
+        val localFolders = db.noteFolderDao().getAllRawSyncForUser(userId)
         val localEvents = db.customEventDao().getAllRawSyncForUser(userId)
         val localAssignments = db.assignmentDao().getAllRawSyncForUser(userId)
         val localSettings = settingsManager.exportCurrentSettings()
@@ -348,7 +351,10 @@ class SyncRepository(
         val userDoc = store.collection("users").document(userId)
 
         try {
-            // 3. Fetch Remote Notes
+            // 3. Fetch Remote Notes & Folders
+            val remoteFoldersSnap = userDoc.collection("folders").get().await()
+            val remoteFolders = remoteFoldersSnap.documents.mapNotNull { it.toNoteFolder(userId) }
+
             val remoteNotesSnap = userDoc.collection("notes").get().await()
             val remoteNotes = remoteNotesSnap.documents.mapNotNull { it.toLectureNote(userId) }
 
@@ -366,13 +372,25 @@ class SyncRepository(
                 UserSettingsSyncPayload.fromMap(remoteSettingsDoc.data!!)
             } else null
 
-            // 7. Non-destructive merge Notes (keeping slot naturalKey intact with conflict drafts)
-            val noteMerge = SyncConflictResolver.mergeNotes(localNotes, remoteNotes)
-            db.timetableDao().upsertNotes(noteMerge.mergedList.map { it.copy(ownerId = it.ownerId ?: userId) })
+            // 7a. Merge Folders (LWW + cycle repair)
+            val folderMerge = SyncConflictResolver.mergeFolders(localFolders, remoteFolders)
+            db.noteFolderDao().upsertAll(folderMerge.mergedList.map { it.copy(ownerId = it.ownerId ?: userId) })
 
             var pushedSuccess = 0
             var pushFailures = 0
             var firstPushError: String? = null
+
+            folderMerge.toPushToRemote.forEach { folder ->
+                val result = pushFolderToCloud(folder.copy(ownerId = folder.ownerId ?: userId), userId)
+                if (result.isSuccess) pushedSuccess++ else {
+                    pushFailures++
+                    if (firstPushError == null) firstPushError = result.exceptionOrNull()?.localizedMessage
+                }
+            }
+
+            // 7b. Non-destructive merge Notes (keeping slot naturalKey intact with conflict drafts)
+            val noteMerge = SyncConflictResolver.mergeNotes(localNotes, remoteNotes)
+            db.timetableDao().upsertNotes(noteMerge.mergedList.map { it.copy(ownerId = it.ownerId ?: userId) })
 
             noteMerge.toPushToRemote.forEach { note ->
                 val result = pushNoteToCloud(note.copy(ownerId = note.ownerId ?: userId), userId)
@@ -424,11 +442,12 @@ class SyncRepository(
             if (pushFailures == 0) {
                 val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000L)
                 db.timetableDao().purgeNoteTombstones(thirtyDaysAgo)
+                db.noteFolderDao().purgeTombstones(thirtyDaysAgo)
                 db.customEventDao().purgeTombstones(thirtyDaysAgo)
                 db.assignmentDao().purgeTombstones(thirtyDaysAgo)
             }
 
-            val totalPulled = remoteNotes.size + remoteEvents.size + remoteAssignments.size
+            val totalPulled = remoteNotes.size + remoteFolders.size + remoteEvents.size + remoteAssignments.size
             val finalStatus = if (pushFailures == 0) SyncState.SUCCESS else SyncState.ERROR
             if (pushFailures > 0) {
                 _lastSyncError.value = firstPushError ?: "Some items failed to upload to cloud."
@@ -566,9 +585,32 @@ class SyncRepository(
                 }
         }
 
+        // Folders Listener
+        val foldersListener = userDoc.collection("folders")
+            .addSnapshotListener(snapshotExecutor) { snap, error ->
+                if (error != null) {
+                    Log.w(TAG, "User folders listener error: ${error.message}")
+                    _lastSyncError.value = error.localizedMessage ?: error.code.name
+                    return@addSnapshotListener
+                }
+                val changes = snap?.documentChanges ?: return@addSnapshotListener
+                if (changes.isEmpty()) return@addSnapshotListener
+                val snapshotChanges = changes.mapNotNull { change ->
+                    val folder = change.document.toNoteFolder(userId) ?: return@mapNotNull null
+                    folder to (change.type == DocumentChange.Type.REMOVED)
+                }
+                if (snapshotChanges.isEmpty()) return@addSnapshotListener
+                val stillActive = synchronized(listenerLock) { activeUserId == userId }
+                if (!stillActive) return@addSnapshotListener
+                scope.launch(Dispatchers.IO) {
+                    applyFolderSnapshotChanges(userId, snapshotChanges)
+                }
+            }
+
         synchronized(listenerLock) {
             activeUserId = userId
             userListeners.add(notesListener)
+            userListeners.add(foldersListener)
             userListeners.add(eventsListener)
             userListeners.add(assignmentsListener)
             settingsListener?.let { userListeners.add(it) }
@@ -622,6 +664,55 @@ class SyncRepository(
             toPush.distinctBy { it.naturalKey }.forEach { note ->
                 pushNoteToCloud(note, userId)
             }
+        }
+    }
+
+    internal suspend fun applyFolderSnapshotChanges(
+        userId: String,
+        changes: List<Pair<NoteFolder, Boolean>>
+    ) {
+        val allLocal = db.noteFolderDao().getAllRawSyncForUser(userId).toMutableList()
+        val existingById = allLocal.associateBy { it.id }.toMutableMap()
+
+        changes.forEach { (remoteFolder, isRemoved) ->
+            val existing = existingById[remoteFolder.id]
+            if (isRemoved) {
+                if (existing != null && !existing.isDeleted) {
+                    val tomb = existing.copy(
+                        isDeleted = true,
+                        updatedAt = maxOf(existing.updatedAt, remoteFolder.updatedAt),
+                        ownerId = existing.ownerId ?: userId
+                    )
+                    existingById[remoteFolder.id] = tomb
+                }
+            } else {
+                val merge = SyncConflictResolver.mergeFolders(
+                    localFolders = existing?.let { listOf(it) } ?: emptyList(),
+                    remoteFolders = listOf(remoteFolder)
+                )
+                merge.mergedList.firstOrNull()?.let { resolved ->
+                    existingById[resolved.id] = resolved.copy(ownerId = resolved.ownerId ?: userId)
+                }
+            }
+        }
+
+        // Re-run cycle repair over full folder graph
+        val finalMerge = SyncConflictResolver.mergeFolders(
+            localFolders = existingById.values.toList(),
+            remoteFolders = emptyList()
+        )
+        val changed = finalMerge.mergedList.filter { resolved ->
+            val prev = allLocal.firstOrNull { it.id == resolved.id }
+            prev == null || prev != resolved
+        }
+        if (changed.isNotEmpty()) {
+            db.noteFolderDao().upsertAll(changed.map { it.copy(ownerId = it.ownerId ?: userId) })
+        }
+        if (finalMerge.cyclesBrokenCount > 0 && resolvedFirestore != null) {
+            pushFoldersBatchToCloud(
+                finalMerge.toPushToRemote.filter { it.parentId == null },
+                userId
+            )
         }
     }
 
@@ -779,6 +870,58 @@ class SyncRepository(
         }
     }
 
+    suspend fun pushNotesBatchToCloud(notes: List<LectureNote>, userId: String): Result<Int> {
+        if (notes.isEmpty()) return Result.success(0)
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        return try {
+            val notesRef = store.collection("users").document(userId).collection("notes")
+            notes.distinctBy { it.naturalKey }.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+                val batch = store.batch()
+                chunk.forEach { note ->
+                    batch.set(notesRef.document(note.naturalKey), note.toFirestoreMap(userId), SetOptions.merge())
+                }
+                batch.commit().await()
+            }
+            Result.success(notes.size)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun pushFolderToCloud(folder: NoteFolder, userId: String): Result<Unit> {
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        return try {
+            store.collection("users").document(userId)
+                .collection("folders").document(folder.id)
+                .set(folder.toFirestoreMap(userId), SetOptions.merge())
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun pushFoldersBatchToCloud(folders: List<NoteFolder>, userId: String): Result<Int> {
+        if (folders.isEmpty()) return Result.success(0)
+        val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        return try {
+            val foldersRef = store.collection("users").document(userId).collection("folders")
+            folders.distinctBy { it.id }.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+                val batch = store.batch()
+                chunk.forEach { folder ->
+                    batch.set(foldersRef.document(folder.id), folder.toFirestoreMap(userId), SetOptions.merge())
+                }
+                batch.commit().await()
+            }
+            Result.success(folders.size)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
     suspend fun pushEventToCloud(event: CustomEvent, userId: String): Result<Unit> {
         val store = resolvedFirestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         return try {
@@ -902,6 +1045,53 @@ class SyncRepository(
         }
     }
 
+    suspend fun resetCloudFolders(
+        userId: String,
+        timestamp: Long = System.currentTimeMillis()
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Invalid user ID"))
+        val store = resolvedFirestore ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+        try {
+            val foldersRef = store.collection("users").document(userId).collection("folders")
+            val remoteSnap = foldersRef.get().await()
+            val pendingMaps = mutableListOf<Pair<String, Map<String, Any?>>>()
+            val pendingDeletes = mutableListOf<com.google.firebase.firestore.DocumentReference>()
+
+            remoteSnap.documents.forEach { doc ->
+                val remote = doc.toNoteFolder(userId)
+                if (remote == null) {
+                    pendingDeletes.add(doc.reference)
+                } else if (!remote.isDeleted) {
+                    val tombstone = remote.copy(
+                        isDeleted = true,
+                        updatedAt = maxOf(timestamp, remote.updatedAt + 1L),
+                        ownerId = userId
+                    )
+                    pendingMaps.add(doc.id to tombstone.toFirestoreMap(userId))
+                }
+            }
+
+            pendingMaps.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+                val batch = store.batch()
+                chunk.forEach { (docId, data) ->
+                    batch.set(foldersRef.document(docId), data, SetOptions.merge())
+                }
+                batch.commit().await()
+            }
+            pendingDeletes.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+                val batch = store.batch()
+                chunk.forEach { ref -> batch.delete(ref) }
+                batch.commit().await()
+            }
+
+            Result.success(pendingMaps.size + pendingDeletes.size)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            _lastSyncError.value = e.localizedMessage ?: "Failed to reset cloud folders."
+            Result.failure(e)
+        }
+    }
+
     /**
      * Propagates a Danger Zone custom events reset to Cloud Firestore using tombstones.
      */
@@ -1012,7 +1202,7 @@ class SyncRepository(
         try {
             val userDoc = store.collection("users").document(userId)
             val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()
-            listOf("notes", "events", "assignments", "settings").forEach { subcollection ->
+            listOf("notes", "folders", "events", "assignments", "settings").forEach { subcollection ->
                 val snap = userDoc.collection(subcollection).get().await()
                 snap.documents.forEach { doc -> refsToDelete.add(doc.reference) }
             }
@@ -1168,7 +1358,19 @@ private fun LectureNote.toFirestoreMap(userId: String): Map<String, Any?> = mapO
     "attached_class" to attachedClass,
     "attachment_name" to attachmentName,
     "attachment_path" to attachmentPath,
+    "folder_id" to folderId,
     "is_pinned" to isPinned,
+    "is_deleted" to isDeleted,
+    "owner_id" to (ownerId ?: userId),
+    "updated_at" to updatedAt
+)
+
+private fun NoteFolder.toFirestoreMap(userId: String): Map<String, Any?> = mapOf(
+    "id" to id,
+    "name" to name.take(NoteFolder.MAX_NAME_LENGTH),
+    "parent_id" to parentId,
+    "color_hex" to colorHex?.take(16),
+    "sort_order" to sortOrder.coerceIn(0, 100000),
     "is_deleted" to isDeleted,
     "owner_id" to (ownerId ?: userId),
     "updated_at" to updatedAt
@@ -1241,6 +1443,25 @@ private fun com.google.firebase.firestore.DocumentSnapshot.toLectureNote(fallbac
             attachmentName = getString("attachment_name"),
             attachmentPath = getString("attachment_path"),
             isPinned = getBoolean("is_pinned") ?: false,
+            isDeleted = getBoolean("is_deleted") ?: false,
+            ownerId = getString("owner_id") ?: fallbackOwnerId,
+            folderId = getString("folder_id")?.takeIf { it.isNotBlank() }
+        )
+    } catch (e: Exception) { null }
+}
+
+private fun com.google.firebase.firestore.DocumentSnapshot.toNoteFolder(fallbackOwnerId: String? = null): NoteFolder? {
+    return try {
+        val rawName = getString("name")?.trim().orEmpty()
+        if (rawName.isEmpty()) return null
+        val sortVal = (get("sort_order") as? Number)?.toInt() ?: 0
+        NoteFolder(
+            id = getString("id")?.takeIf { it.isNotBlank() } ?: id,
+            name = rawName.take(NoteFolder.MAX_NAME_LENGTH),
+            parentId = getString("parent_id")?.takeIf { it.isNotBlank() },
+            colorHex = getString("color_hex")?.takeIf { it.isNotBlank() },
+            sortOrder = sortVal.coerceIn(0, 100000),
+            updatedAt = getLong("updated_at") ?: getTimestamp("updated_at")?.toDate()?.time ?: System.currentTimeMillis(),
             isDeleted = getBoolean("is_deleted") ?: false,
             ownerId = getString("owner_id") ?: fallbackOwnerId
         )

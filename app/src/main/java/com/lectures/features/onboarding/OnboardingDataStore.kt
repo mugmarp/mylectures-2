@@ -6,6 +6,7 @@ import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
@@ -32,6 +33,9 @@ class OnboardingDataStore(
     companion object {
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val KEY_PROGRAMME = stringPreferencesKey("must_programme")
+        val KEY_NOTES_EXPLORER_MODE = stringPreferencesKey("notes_explorer_mode")
+        val KEY_EXPANDED_FOLDER_IDS = stringSetPreferencesKey("notes_expanded_folder_ids")
+        val KEY_ACTIVE_FOLDER_FILTER = stringPreferencesKey("notes_active_folder_filter")
         private const val LEGACY_PREFS_NAME = "mustime_settings"
         private const val LEGACY_ONBOARDING_KEY = "onboarding_completed"
         private const val LEGACY_PROGRAMME_KEY = "must_programme"
@@ -113,5 +117,47 @@ class OnboardingDataStore(
      */
     suspend fun resetOnboarding() {
         setOnboardingCompleted(false)
+    }
+
+    /** Local-only explorer mode (`FOLDERS` or `COURSES`) so devices never fight over view mode. */
+    val notesExplorerModeFlow: Flow<String> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs -> prefs[KEY_NOTES_EXPLORER_MODE] ?: "FOLDERS" }
+        .distinctUntilChanged()
+
+    suspend fun setNotesExplorerMode(mode: String) {
+        dataStore.edit { prefs -> prefs[KEY_NOTES_EXPLORER_MODE] = mode }
+    }
+
+    /** Local-only set of expanded folder IDs so opening a folder on desktop never alters mobile. */
+    val expandedFolderIdsFlow: Flow<Set<String>> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs -> prefs[KEY_EXPANDED_FOLDER_IDS] ?: emptySet() }
+        .distinctUntilChanged()
+
+    suspend fun setExpandedFolderIds(ids: Set<String>) {
+        dataStore.edit { prefs -> prefs[KEY_EXPANDED_FOLDER_IDS] = ids }
+    }
+
+    /** Local-only last selected folder filter key (`null` when unset). */
+    val activeFolderFilterFlow: Flow<String?> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs -> prefs[KEY_ACTIVE_FOLDER_FILTER]?.ifBlank { null } }
+        .distinctUntilChanged()
+
+    suspend fun setActiveFolderFilter(filter: String?) {
+        dataStore.edit { prefs ->
+            if (filter.isNullOrBlank()) {
+                prefs.remove(KEY_ACTIVE_FOLDER_FILTER)
+            } else {
+                prefs[KEY_ACTIVE_FOLDER_FILTER] = filter
+            }
+        }
     }
 }

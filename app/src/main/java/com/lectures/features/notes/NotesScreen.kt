@@ -17,13 +17,17 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
@@ -38,6 +42,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -54,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lectures.TimetableApplication
 import com.lectures.core.alarm.AlarmScheduler
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.ui.Chrome
 import com.lectures.ui.LocalAppTheme
 import com.lectures.ui.LocalExtendedColors
@@ -111,6 +117,17 @@ fun NotesScreen(
     var deleteNoteKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
 
+    // Folder management modal states
+    var showFolderDialog by remember { mutableStateOf(false) }
+    var editingFolder by remember { mutableStateOf<NoteFolder?>(null) }
+    var newFolderParentId by remember { mutableStateOf<String?>(null) }
+    var folderToDelete by remember { mutableStateOf<NoteFolder?>(null) }
+    var moveNoteKeys by remember { mutableStateOf<List<String>?>(null) }
+    var movingFolder by remember { mutableStateOf<NoteFolder?>(null) }
+    var showMobileFoldersSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingCreateNoteFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var assignCreatedFolderToNotes by remember { mutableStateOf<List<String>?>(null) }
+
     val noteToEdit = remember(editingNoteKey, uiState.filteredNotes, uiState.notes) {
         val targetKey = editingNoteKey ?: return@remember null
         uiState.notes.firstOrNull { it.naturalKey == targetKey }
@@ -124,9 +141,19 @@ fun NotesScreen(
 
     var editingInitialTab by rememberSaveable { mutableStateOf(NoteEditorTab.WRITE) }
 
-    LaunchedEffect(uiState.userMessage, uiState.lastDeletedNote) {
+    val hasUndoAction = uiState.lastDeletedNote != null || uiState.lastDeletedFolder != null || uiState.lastMoveUndo != null
+    val performUndo: (() -> Unit)? = remember(uiState.lastDeletedNote, uiState.lastDeletedFolder, uiState.lastMoveUndo) {
+        when {
+            uiState.lastDeletedNote != null -> { { viewModel.undoDeleteNote() } }
+            uiState.lastDeletedFolder != null -> { { viewModel.undoDeleteFolder() } }
+            uiState.lastMoveUndo != null -> { { viewModel.undoLastMove() } }
+            else -> null
+        }
+    }
+
+    LaunchedEffect(uiState.userMessage, hasUndoAction) {
         if (uiState.userMessage != null) {
-            delay(if (uiState.lastDeletedNote != null) 6000L else 4000L)
+            delay(if (hasUndoAction) 6000L else 4000L)
             viewModel.clearFeedback()
         }
     }
@@ -145,18 +172,22 @@ fun NotesScreen(
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listBottomPadding = Chrome.listBottomPadding(navBarBottom, windowInfo.useNavigationRail)
     val listState = rememberLazyListState()
-    val desktopGridState = rememberLazyGridState()
     val tabletGridState = rememberLazyGridState()
     val searchFocusRequester = remember { FocusRequester() }
     var desktopPreviewKey by rememberSaveable { mutableStateOf<String?>(null) }
     var desktopPreviewDismissed by rememberSaveable { mutableStateOf(false) }
 
-    val startCreateNote = {
+    val startCreateNoteInFolder: (String?) -> Unit = { folderId ->
         focusManager.clearFocus()
         keyboardController?.hide()
         editingNoteKey = null
+        pendingCreateNoteFolderId = folderId
         editingInitialTab = NoteEditorTab.WRITE
         isEditing = true
+    }
+
+    val startCreateNote: () -> Unit = {
+        startCreateNoteInFolder(viewModel.activeFolderIdForNewNote())
     }
 
     val openNoteInEditor: (LectureNote, NoteEditorTab?) -> Unit = { target, tabOverride ->
@@ -201,11 +232,36 @@ fun NotesScreen(
         label = "notes_editor_transition"
     ) { editing ->
         if (editing) {
+            var editorSelectedFolderId by remember(editingNoteKey, pendingCreateNoteFolderId) {
+                mutableStateOf(if (noteToEdit != null) noteToEdit.folderId else pendingCreateNoteFolderId)
+            }
+            var editorFolderExplicitlyPicked by remember(editingNoteKey, pendingCreateNoteFolderId) {
+                mutableStateOf(noteToEdit == null)
+            }
             NoteEditorScreen(
                 initialNote = noteToEdit,
                 initialTab = editingInitialTab,
                 availableCourses = uiState.availableCourses,
                 timetableClasses = uiState.timetableClasses,
+                initialFolderId = editorSelectedFolderId,
+                availableFolders = uiState.folders,
+                foldersById = uiState.foldersById,
+                folderTree = uiState.folderTree,
+                onFolderChanged = { chosenFolderId ->
+                    val changedFromInitial = chosenFolderId != (noteToEdit?.folderId ?: pendingCreateNoteFolderId)
+                    editorSelectedFolderId = chosenFolderId
+                    if (noteToEdit == null || changedFromInitial) {
+                        editorFolderExplicitlyPicked = true
+                    }
+                },
+                onCreateFolderQuick = { name, parentId, colorHex ->
+                    viewModel.createFolder(name, parentId, colorHex) { res ->
+                        res.onSuccess { created ->
+                            editorSelectedFolderId = created.id
+                            editorFolderExplicitlyPicked = true
+                        }
+                    }
+                },
                 onAttachmentError = { message ->
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 },
@@ -236,28 +292,52 @@ fun NotesScreen(
                         tag = tag,
                         attachedClass = attachedClass,
                         attachmentName = attachment,
-                        attachmentPath = attachmentPath
+                        attachmentPath = attachmentPath,
+                        folderId = if (editorFolderExplicitlyPicked) editorSelectedFolderId else null,
+                        folderExplicitlySet = editorFolderExplicitlyPicked
                     )
                     isEditing = false
                     editingNoteKey = null
+                    pendingCreateNoteFolderId = null
                 },
                 onCancel = {
                     isEditing = false
                     editingNoteKey = null
+                    pendingCreateNoteFolderId = null
                 },
                 onDirtyChanged = onDirtyEditingChanged
             )
         } else {
-        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet
+        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet
         Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier.onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {
                 val cmd = event.isCtrlPressed || event.isMetaPressed
+                val shift = event.isShiftPressed
                 when {
                     event.key == Key.Escape && hasOverlayOpen -> {
                         deleteNoteKey = null
                         showProfileSheet = false
+                        showFolderDialog = false
+                        folderToDelete = null
+                        moveNoteKeys = null
+                        movingFolder = null
+                        showMobileFoldersSheet = false
+                        true
+                    }
+                    event.key == Key.Escape && uiState.selectedNoteKeys.isNotEmpty() -> {
+                        viewModel.clearSelection()
+                        true
+                    }
+                    !hasOverlayOpen && cmd && shift && event.key == Key.N -> {
+                        editingFolder = null
+                        newFolderParentId = viewModel.activeFolderIdForNewNote()
+                        showFolderDialog = true
+                        true
+                    }
+                    !hasOverlayOpen && cmd && shift && event.key == Key.M && activePreviewNote != null -> {
+                        moveNoteKeys = listOf(activePreviewNote.naturalKey)
                         true
                     }
                     !hasOverlayOpen && cmd && event.key == Key.N -> {
@@ -502,9 +582,50 @@ fun NotesScreen(
                         viewModel.onFilterSelected("All Notes")
                     },
                     onClearFeedback = { viewModel.clearFeedback() },
-                    onUndoDelete = if (uiState.lastDeletedNote != null) {
-                        { viewModel.undoDeleteNote() }
-                    } else null
+                    onUndoDelete = performUndo,
+                    onExplorerModeSelected = { viewModel.onExplorerModeSelected(it) },
+                    onToggleFolderExpanded = { viewModel.toggleFolderExpanded(it) },
+                    onExpandAllFolders = { viewModel.expandAllFolders() },
+                    onCollapseAllFolders = { viewModel.collapseAllFolders() },
+                    onCreateRootFolder = {
+                        editingFolder = null
+                        newFolderParentId = null
+                        showFolderDialog = true
+                    },
+                    onCreateSubfolder = { parent ->
+                        editingFolder = null
+                        newFolderParentId = parent.id
+                        showFolderDialog = true
+                    },
+                    onNewNoteInFolder = { folder ->
+                        startCreateNoteInFolder(folder?.id)
+                    },
+                    onRenameFolder = { folder ->
+                        editingFolder = folder
+                        newFolderParentId = folder.parentId
+                        showFolderDialog = true
+                    },
+                    onMoveFolder = { folder -> movingFolder = folder },
+                    onDeleteFolder = { folder -> folderToDelete = folder },
+                    onMoveNoteDropped = { noteKey, targetFolderId ->
+                        viewModel.moveNoteToFolder(noteKey, targetFolderId)
+                    },
+                    onRequestMoveNote = { note ->
+                        moveNoteKeys = listOf(note.naturalKey)
+                    },
+                    onRequestBulkMove = {
+                        moveNoteKeys = uiState.selectedNoteKeys.toList()
+                    },
+                    onToggleNoteMultiSelect = { note ->
+                        viewModel.toggleNoteSelection(note.naturalKey)
+                    },
+                    onBulkPinSelected = {
+                        val allPinned = uiState.selectedNoteKeys.all { key ->
+                            uiState.notes.firstOrNull { it.naturalKey == key }?.isPinned == true
+                        }
+                        viewModel.bulkPinSelected(!allPinned)
+                    },
+                    onClearMultiSelect = { viewModel.clearSelection() }
                 )
             } else {
             Column(
@@ -536,6 +657,129 @@ fun NotesScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                // Mobile Folders Browse Bar & Active Folder Breadcrumb
+                val activeFolderSegs = remember(uiState.selectedFilter, uiState.foldersById) {
+                    val fid = NoteFilterKeys.extractFolderId(uiState.selectedFilter)
+                    NoteFolderTreeHelper.folderPathSegments(fid, uiState.foldersById)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (activeFolderSegs.isNotEmpty() || uiState.selectedFilter == NoteFilterKeys.UNFILED) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        } else {
+                            ext.surfaceCard
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (activeFolderSegs.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else ext.borderSubtle
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showMobileFoldersSheet = true }
+                            .testTag("mobile_folders_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = "Browse folders",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = when {
+                                    activeFolderSegs.isNotEmpty() -> activeFolderSegs.last().name
+                                    uiState.selectedFilter == NoteFilterKeys.UNFILED -> "Unfiled"
+                                    else -> "Folders"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (activeFolderSegs.isNotEmpty() || uiState.selectedFilter == NoteFilterKeys.UNFILED) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    ext.textPrimary
+                                }
+                            )
+                            if (uiState.folders.isNotEmpty()) {
+                                Text(
+                                    text = "${uiState.folders.size}",
+                                    fontSize = 11.sp,
+                                    color = ext.textMuted
+                                )
+                            }
+                        }
+                    }
+
+                    activeFolderSegs.forEach { seg ->
+                        Text(
+                            text = "/",
+                            color = ext.textMuted,
+                            fontSize = 12.sp
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ext.surfaceElevated,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.onFilterSelected(NoteFilterKeys.forFolder(seg.id)) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                Text(
+                                    text = seg.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = ext.textSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeFolderSegs.isNotEmpty() || uiState.selectedFilter == NoteFilterKeys.UNFILED) {
+                        IconButton(
+                            onClick = { viewModel.onFilterSelected(NoteFilterKeys.ALL) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear folder filter",
+                                tint = ext.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = {
+                                editingFolder = null
+                                newFolderParentId = null
+                                showFolderDialog = true
+                            },
+                            modifier = Modifier.size(48.dp).testTag("mobile_quick_new_folder_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CreateNewFolder,
+                                contentDescription = "New Folder",
+                                tint = ext.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 if (filterChips.size > 1 || windowInfo.isTablet) {
                     NotesFilterChipsStrip(
                         filterChips = filterChips,
@@ -552,10 +796,8 @@ fun NotesScreen(
                     errorMessage = uiState.errorMessage,
                     userMessage = uiState.userMessage,
                     isDark = isDark,
-                    undoLabel = if (uiState.lastDeletedNote != null) "Undo" else null,
-                    onUndo = if (uiState.lastDeletedNote != null) {
-                        { viewModel.undoDeleteNote() }
-                    } else null,
+                    undoLabel = if (performUndo != null) "Undo" else null,
+                    onUndo = performUndo,
                     onDismiss = { viewModel.clearFeedback() }
                 )
 
@@ -601,14 +843,19 @@ fun NotesScreen(
                             }
 
                             items(notes, key = { it.naturalKey }) { note ->
+                                val folderLabel = remember(note.folderId, uiState.foldersById) {
+                                    note.folderId?.let { uiState.foldersById[it]?.name }
+                                }
                                 NoteCardItem(
                                     note = note,
                                     courseCode = courseCode,
                                     isDark = isDark,
+                                    folderPathLabel = folderLabel,
                                     modifier = Modifier.animateItem(),
                                     onOpen = { openNoteInEditor(note, null) },
                                     onEdit = { openNoteInEditor(note, NoteEditorTab.WRITE) },
                                     onTogglePin = { viewModel.togglePin(note.naturalKey) },
+                                    onMoveToFolder = { moveNoteKeys = listOf(note.naturalKey) },
                                     onDelete = { deleteNoteKey = note.naturalKey }
                                 )
                             }
@@ -633,14 +880,19 @@ fun NotesScreen(
                         }
 
                         items(notes, key = { it.naturalKey }) { note ->
+                            val folderLabel = remember(note.folderId, uiState.foldersById) {
+                                note.folderId?.let { uiState.foldersById[it]?.name }
+                            }
                             NoteCardItem(
                                 note = note,
                                 courseCode = courseCode,
                                 isDark = isDark,
+                                folderPathLabel = folderLabel,
                                 modifier = Modifier.animateItem(),
                                 onOpen = { openNoteInEditor(note, null) },
                                 onEdit = { openNoteInEditor(note, NoteEditorTab.WRITE) },
                                 onTogglePin = { viewModel.togglePin(note.naturalKey) },
+                                onMoveToFolder = { moveNoteKeys = listOf(note.naturalKey) },
                                 onDelete = { deleteNoteKey = note.naturalKey }
                             )
                         }
@@ -737,6 +989,139 @@ fun NotesScreen(
             onNavigateToTimetable = {
                 showProfileSheet = false
                 onNavigateToTimetable()
+            }
+        )
+    }
+
+    if (showFolderDialog) {
+        CreateOrEditFolderDialog(
+            existingFolder = editingFolder,
+            initialParentId = newFolderParentId,
+            allFolders = uiState.folders,
+            onDismiss = {
+                showFolderDialog = false
+                editingFolder = null
+                assignCreatedFolderToNotes = null
+            },
+            onConfirm = { name, parentId, colorHex ->
+                val targetEdit = editingFolder
+                val pendingAssign = assignCreatedFolderToNotes
+                showFolderDialog = false
+                editingFolder = null
+                assignCreatedFolderToNotes = null
+                if (targetEdit != null) {
+                    viewModel.renameOrRecolorFolder(targetEdit.id, name, colorHex)
+                } else {
+                    viewModel.createFolder(name, parentId, colorHex) { res ->
+                        res.onSuccess { created ->
+                            if (!pendingAssign.isNullOrEmpty()) {
+                                viewModel.moveNotesToFolder(pendingAssign, created.id)
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    folderToDelete?.let { target ->
+        val directNotesCount = uiState.notes.count { it.folderId == target.id }
+        val childCount = uiState.folders.count { !it.isDeleted && it.parentId == target.id }
+        val parentName = target.parentId?.let { uiState.foldersById[it]?.name }
+        DeleteFolderConfirmDialog(
+            folder = target,
+            directNoteCount = directNotesCount,
+            childFolderCount = childCount,
+            parentName = parentName,
+            onDismiss = { folderToDelete = null },
+            onConfirm = {
+                viewModel.deleteFolder(target.id)
+                folderToDelete = null
+            }
+        )
+    }
+
+    moveNoteKeys?.let { keys ->
+        val currentFid = if (keys.size == 1) {
+            uiState.notes.firstOrNull { it.naturalKey == keys.first() }?.folderId
+        } else null
+        MoveToFolderSheet(
+            title = if (keys.size == 1) "Move Note to Folder" else "Move ${keys.size} Notes",
+            currentFolderId = currentFid,
+            allFolders = uiState.folders,
+            folderTree = uiState.folderTree,
+            onDismiss = { moveNoteKeys = null },
+            onSelectFolder = { destFolderId ->
+                viewModel.moveNotesToFolder(keys, destFolderId)
+                moveNoteKeys = null
+            },
+            onCreateNewFolder = {
+                assignCreatedFolderToNotes = keys
+                moveNoteKeys = null
+                editingFolder = null
+                newFolderParentId = null
+                showFolderDialog = true
+            }
+        )
+    }
+
+    movingFolder?.let { target ->
+        MoveToFolderSheet(
+            title = "Move \"${target.name}\"",
+            currentFolderId = target.parentId,
+            allFolders = uiState.folders,
+            folderTree = uiState.folderTree,
+            movingFolderId = target.id,
+            onDismiss = { movingFolder = null },
+            onSelectFolder = { destParentId ->
+                viewModel.moveFolder(target.id, destParentId)
+                movingFolder = null
+            },
+            onCreateNewFolder = {}
+        )
+    }
+
+    if (showMobileFoldersSheet) {
+        MobileFoldersSheet(
+            totalNotesCount = uiState.notes.size,
+            pinnedCount = uiState.notes.count { it.isPinned },
+            alertsCount = uiState.notes.count { it.alarmMinutes != null },
+            checklistsCount = uiState.notes.count { MarkdownUtils.countChecklistProgress(it.content) != null },
+            unfiledCount = uiState.unfiledCount,
+            folderTree = uiState.folderTree,
+            expandedFolderIds = uiState.expandedFolderIds,
+            selectedFilter = uiState.selectedFilter,
+            onDismiss = { showMobileFoldersSheet = false },
+            onSelectFilter = { viewModel.onFilterSelected(it) },
+            onToggleExpand = { viewModel.toggleFolderExpanded(it) },
+            onCreateRootFolder = {
+                showMobileFoldersSheet = false
+                editingFolder = null
+                newFolderParentId = null
+                showFolderDialog = true
+            },
+            onCreateSubfolder = { parent ->
+                showMobileFoldersSheet = false
+                editingFolder = null
+                newFolderParentId = parent.id
+                showFolderDialog = true
+            },
+            onNewNoteInFolder = { folder ->
+                startCreateNoteInFolder(folder.id)
+            },
+            onRenameFolder = { folder ->
+                showMobileFoldersSheet = false
+                editingFolder = folder
+                newFolderParentId = folder.parentId
+                showFolderDialog = true
+            },
+            onMoveFolder = { folder ->
+                showMobileFoldersSheet = false
+                movingFolder = folder
+            },
+            onDeleteFolder = { folder ->
+                showMobileFoldersSheet = false
+                folderToDelete = folder
             }
         )
     }

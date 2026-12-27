@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
@@ -105,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.core.storage.AttachmentStore
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
@@ -190,6 +193,22 @@ internal fun NotesDesktopWorkspace(
     onClearFilters: () -> Unit,
     onClearFeedback: () -> Unit,
     onUndoDelete: (() -> Unit)?,
+    onExplorerModeSelected: (NotesExplorerMode) -> Unit = {},
+    onToggleFolderExpanded: (String) -> Unit = {},
+    onExpandAllFolders: () -> Unit = {},
+    onCollapseAllFolders: () -> Unit = {},
+    onCreateRootFolder: () -> Unit = {},
+    onCreateSubfolder: (NoteFolder) -> Unit = {},
+    onNewNoteInFolder: (NoteFolder?) -> Unit = { onCreateNote() },
+    onRenameFolder: (NoteFolder) -> Unit = {},
+    onMoveFolder: (NoteFolder) -> Unit = {},
+    onDeleteFolder: (NoteFolder) -> Unit = {},
+    onMoveNoteDropped: (String, String?) -> Unit = { _, _ -> },
+    onRequestMoveNote: (LectureNote) -> Unit = {},
+    onRequestBulkMove: () -> Unit = {},
+    onToggleNoteMultiSelect: (LectureNote) -> Unit = {},
+    onBulkPinSelected: () -> Unit = {},
+    onClearMultiSelect: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -206,6 +225,9 @@ internal fun NotesDesktopWorkspace(
 
     val activeCourseCode = remember(activePreviewNote) {
         activePreviewNote?.naturalKey?.split("|")?.firstOrNull()?.ifBlank { "General" } ?: "Notes"
+    }
+    val activeFolderSegments = remember(activePreviewNote?.folderId, uiState.foldersById) {
+        NoteFolderTreeHelper.folderPathSegments(activePreviewNote?.folderId, uiState.foldersById)
     }
     val activeHeadings = remember(activePreviewNote?.content) {
         extractMarkdownHeadings(activePreviewNote?.content.orEmpty())
@@ -239,7 +261,7 @@ internal fun NotesDesktopWorkspace(
             Surface(
                 color = ext.surfaceCard,
                 modifier = Modifier
-                    .width(268.dp)
+                    .width(296.dp)
                     .fillMaxHeight()
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -297,15 +319,36 @@ internal fun NotesDesktopWorkspace(
                             }
 
                             IconButton(
+                                onClick = onCreateRootFolder,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("create_folder_btn")
+                            ) {
+                                Icon(
+                                    Icons.Default.CreateNewFolder,
+                                    contentDescription = "New Folder",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            val foldersAllCollapsed = uiState.folders.isNotEmpty() && uiState.expandedFolderIds.isEmpty()
+                            IconButton(
                                 onClick = {
-                                    val nextState = !allCollapsed
-                                    allCourseKeys.forEach { collapsedCourses[it] = nextState }
+                                    if (uiState.explorerMode == NotesExplorerMode.FOLDERS) {
+                                        if (foldersAllCollapsed) onExpandAllFolders() else onCollapseAllFolders()
+                                    } else {
+                                        val nextState = !allCollapsed
+                                        allCourseKeys.forEach { collapsedCourses[it] = nextState }
+                                    }
                                 },
                                 modifier = Modifier.size(48.dp).desktopHandCursor()
                             ) {
+                                val showExpandIcon = if (uiState.explorerMode == NotesExplorerMode.FOLDERS) foldersAllCollapsed else allCollapsed
                                 Icon(
-                                    imageVector = if (allCollapsed) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
-                                    contentDescription = if (allCollapsed) "Expand all courses" else "Collapse all courses",
+                                    imageVector = if (showExpandIcon) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
+                                    contentDescription = if (showExpandIcon) "Expand all" else "Collapse all",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -438,13 +481,30 @@ internal fun NotesDesktopWorkspace(
                         }
                     }
 
-                    // Compact quick filter strip
-                    if (filterChips.size > 1) {
+                    // Folders | Courses segmented mode switcher
+                    DesktopExplorerModeSwitcher(
+                        mode = uiState.explorerMode,
+                        onModeSelected = onExplorerModeSelected,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+
+                    if (uiState.selectedNoteKeys.isNotEmpty()) {
+                        DesktopBulkActionBar(
+                            selectedCount = uiState.selectedNoteKeys.size,
+                            onMoveSelected = onRequestBulkMove,
+                            onPinSelected = onBulkPinSelected,
+                            onClearSelection = onClearMultiSelect,
+                            modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)
+                        )
+                    }
+
+                    // Compact quick filter strip (shown in Courses mode; Folders mode uses smart view rows)
+                    if (uiState.explorerMode == NotesExplorerMode.COURSES && filterChips.size > 1) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             filterChips.take(6).forEach { (label, count) ->
@@ -464,14 +524,33 @@ internal fun NotesDesktopWorkspace(
                                 )
                             }
                         }
-                    } else {
-                        Spacer(modifier = Modifier.height(10.dp))
                     }
 
                     HorizontalDivider(color = ext.borderSubtle)
 
-                    // Course folder tree
-                    if (uiState.filteredNotes.isEmpty()) {
+                    // Explorer body: First-Class Folder Tree OR Automatic Course Tree
+                    if (uiState.explorerMode == NotesExplorerMode.FOLDERS) {
+                        DesktopFolderTreeSidebarBody(
+                            uiState = uiState,
+                            activePreviewNote = activePreviewNote,
+                            listState = listState,
+                            isDark = isDark,
+                            onFilterSelected = onFilterSelected,
+                            onToggleFolderExpanded = onToggleFolderExpanded,
+                            onSelectNote = onSelectNote,
+                            onEditNote = onEditNote,
+                            onToggleNoteSelection = onToggleNoteMultiSelect,
+                            onMoveNoteDropped = onMoveNoteDropped,
+                            onCreateRootFolder = onCreateRootFolder,
+                            onCreateSubfolder = onCreateSubfolder,
+                            onNewNoteInFolder = onNewNoteInFolder,
+                            onRenameFolder = onRenameFolder,
+                            onMoveFolder = onMoveFolder,
+                            onDeleteFolder = onDeleteFolder,
+                            onRequestMoveNote = onRequestMoveNote,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (uiState.filteredNotes.isEmpty()) {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -719,26 +798,54 @@ internal fun NotesDesktopWorkspace(
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                     if (activePreviewNote != null) {
-                        Text(
-                            text = activeCourseCode,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = " / ",
-                            fontSize = 12.5.sp,
-                            color = ext.textMuted
-                        )
-                        Text(
-                            text = activePreviewNote.title?.takeIf { it.isNotBlank() } ?: "Untitled Note",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            if (activeFolderSegments.isNotEmpty()) {
+                                activeFolderSegments.forEach { seg ->
+                                    val segColor = NoteFolderTreeHelper.parseFolderColor(seg.colorHex, MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = seg.name,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = segColor,
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onFilterSelected(NoteFilterKeys.forFolder(seg.id)) }
+                                            .desktopHandCursor()
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                    Text(
+                                        text = " / ",
+                                        fontSize = 12.5.sp,
+                                        color = ext.textMuted
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = activeCourseCode,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = " / ",
+                                    fontSize = 12.5.sp,
+                                    color = ext.textMuted
+                                )
+                            }
+                            Text(
+                                text = activePreviewNote.title?.takeIf { it.isNotBlank() } ?: "Untitled Note",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     } else {
                         Text(
                             text = "Academic Notes",
@@ -790,6 +897,21 @@ internal fun NotesDesktopWorkspace(
                             Icon(
                                 Icons.Outlined.ContentCopy,
                                 contentDescription = "Copy Markdown",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onRequestMoveNote(activePreviewNote) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor()
+                                .testTag("notes_preview_move_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DriveFileMove,
+                                contentDescription = "Move to folder",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )

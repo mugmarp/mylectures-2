@@ -157,6 +157,18 @@ interface TimetableDao {
     @Query("DELETE FROM lecture_notes WHERE ownerId = :userId")
     suspend fun purgeUserNotes(userId: String)
 
+    @Query("UPDATE lecture_notes SET folderId = :folderId, updatedAt = :timestamp WHERE naturalKey = :naturalKey")
+    suspend fun updateNoteFolder(naturalKey: String, folderId: String?, timestamp: Long = System.currentTimeMillis())
+
+    @Query("UPDATE lecture_notes SET folderId = :folderId, updatedAt = :timestamp WHERE naturalKey IN (:naturalKeys)")
+    suspend fun updateNotesFolderBatch(naturalKeys: List<String>, folderId: String?, timestamp: Long = System.currentTimeMillis())
+
+    @Query("UPDATE lecture_notes SET folderId = :newFolderId, updatedAt = :timestamp WHERE folderId = :oldFolderId AND isDeleted = 0")
+    suspend fun reparentNotesFromFolder(oldFolderId: String, newFolderId: String?, timestamp: Long = System.currentTimeMillis())
+
+    @Query("SELECT naturalKey FROM lecture_notes WHERE folderId = :oldFolderId AND isDeleted = 0")
+    suspend fun getNoteKeysInFolder(oldFolderId: String): List<String>
+
     @Query("DELETE FROM lecture_notes")
     suspend fun deleteAllNotes()
 
