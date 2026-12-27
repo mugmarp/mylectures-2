@@ -539,8 +539,9 @@ class NoteFoldersTest {
             .setQueryExecutor { it.run() }
             .setTransactionExecutor { it.run() }
             .build()
+        val dataStoreScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
         try {
-            val dataStore = PreferenceDataStoreFactory.create(scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)) { dsFile }
+            val dataStore = PreferenceDataStoreFactory.create(scope = dataStoreScope) { dsFile }
             val onboarding = OnboardingDataStore(context, customDataStore = dataStore)
             val localRepo = TimetableRepository(
                 dao = vmDb.timetableDao(),
@@ -616,6 +617,7 @@ class NoteFoldersTest {
             assertNull(onboarding.activeFolderFilterFlow.first())
         } finally {
             Dispatchers.resetMain()
+            dataStoreScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             vmDb.close()
             dsFile.delete()
         }

@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -130,6 +131,8 @@ fun NotesScreen(
     var showQuickSwitcher by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var isDesktopSearchFocused by remember { mutableStateOf(false) }
+    var showDesktopSidebar by rememberSaveable { mutableStateOf(true) }
+    var pendingSearchFocus by remember { mutableStateOf(false) }
 
     val noteToEdit = remember(editingNoteKey, uiState.filteredNotes, uiState.notes) {
         val targetKey = editingNoteKey ?: return@remember null
@@ -314,100 +317,117 @@ fun NotesScreen(
         val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showQuickSwitcher || showShortcutsDialog
         Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        modifier = Modifier.onPreviewKeyEvent { event ->
-            if (event.type == KeyEventType.KeyDown) {
-                val cmd = event.isCtrlPressed || event.isMetaPressed
-                val shift = event.isShiftPressed
-                when {
-                    event.key == Key.Escape && hasOverlayOpen -> {
-                        deleteNoteKey = null
-                        showProfileSheet = false
-                        showFolderDialog = false
-                        folderToDelete = null
-                        moveNoteKeys = null
-                        movingFolder = null
-                        showMobileFoldersSheet = false
-                        showQuickSwitcher = false
-                        showShortcutsDialog = false
-                        true
-                    }
-                    event.key == Key.Escape && uiState.selectedNoteKeys.isNotEmpty() -> {
-                        viewModel.clearSelection()
-                        true
-                    }
-                    !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && event.key == Key.K -> {
-                        showQuickSwitcher = true
-                        true
-                    }
-                    !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && event.key == Key.Slash -> {
-                        showShortcutsDialog = true
-                        true
-                    }
-                    !hasOverlayOpen && cmd && shift && event.key == Key.N -> {
-                        editingFolder = null
-                        newFolderParentId = viewModel.activeFolderIdForNewNote()
-                        showFolderDialog = true
-                        true
-                    }
-                    !hasOverlayOpen && cmd && shift && event.key == Key.M && (uiState.selectedNoteKeys.isNotEmpty() || activePreviewNote != null) -> {
-                        moveNoteKeys = if (uiState.selectedNoteKeys.isNotEmpty()) {
-                            uiState.selectedNoteKeys.toList()
-                        } else {
-                            listOf(activePreviewNote!!.naturalKey)
-                        }
-                        true
-                    }
-                    !hasOverlayOpen && cmd && event.key == Key.N -> {
-                        startCreateNote()
-                        true
-                    }
-                    !hasOverlayOpen && cmd && event.key == Key.F -> {
-                        try { searchFocusRequester.requestFocus() } catch (e: Exception) {
-                            android.util.Log.d("NotesScreen", "Search focus request ignored: ${e.message}")
-                        }
-                        true
-                    }
-                    !hasOverlayOpen && cmd && event.key == Key.E && activePreviewNote != null -> {
-                        openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
-                        true
-                    }
-                    !hasOverlayOpen && windowInfo.isWideWorkspace && !isDesktopSearchFocused && !cmd && event.key == Key.DirectionDown -> {
-                        val visible = uiState.filteredNotes
-                        if (visible.isNotEmpty()) {
-                            val idx = visible.indexOfFirst { it.naturalKey == activePreviewNote?.naturalKey }
-                            val nextIdx = if (idx == -1) 0 else (idx + 1).coerceAtMost(visible.lastIndex)
-                            desktopPreviewKey = visible[nextIdx].naturalKey
-                            desktopPreviewDismissed = false
+        modifier = Modifier
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    val cmd = event.isCtrlPressed || event.isMetaPressed
+                    val shift = event.isShiftPressed
+                    when {
+                        event.key == Key.Escape && hasOverlayOpen -> {
+                            deleteNoteKey = null
+                            showProfileSheet = false
+                            showFolderDialog = false
+                            folderToDelete = null
+                            moveNoteKeys = null
+                            movingFolder = null
+                            showMobileFoldersSheet = false
+                            showQuickSwitcher = false
+                            showShortcutsDialog = false
                             true
-                        } else false
-                    }
-                    !hasOverlayOpen && windowInfo.isWideWorkspace && !isDesktopSearchFocused && !cmd && event.key == Key.DirectionUp -> {
-                        val visible = uiState.filteredNotes
-                        if (visible.isNotEmpty()) {
-                            val idx = visible.indexOfFirst { it.naturalKey == activePreviewNote?.naturalKey }
-                            val prevIdx = if (idx <= 0) 0 else idx - 1
-                            desktopPreviewKey = visible[prevIdx].naturalKey
-                            desktopPreviewDismissed = false
+                        }
+                        event.key == Key.Escape && uiState.selectedNoteKeys.isNotEmpty() -> {
+                            viewModel.clearSelection()
                             true
-                        } else false
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && event.key == Key.K -> {
+                            showQuickSwitcher = true
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && event.key == Key.Slash -> {
+                            showShortcutsDialog = true
+                            true
+                        }
+                        !hasOverlayOpen && cmd && shift && event.key == Key.N -> {
+                            editingFolder = null
+                            newFolderParentId = viewModel.activeFolderIdForNewNote()
+                            showFolderDialog = true
+                            true
+                        }
+                        !hasOverlayOpen && cmd && shift && event.key == Key.M && (uiState.selectedNoteKeys.isNotEmpty() || activePreviewNote != null) -> {
+                            moveNoteKeys = if (uiState.selectedNoteKeys.isNotEmpty()) {
+                                uiState.selectedNoteKeys.toList()
+                            } else {
+                                listOf(activePreviewNote!!.naturalKey)
+                            }
+                            true
+                        }
+                        !hasOverlayOpen && cmd && event.key == Key.N -> {
+                            startCreateNote()
+                            true
+                        }
+                        !hasOverlayOpen && cmd && event.key == Key.F -> {
+                            if (windowInfo.isWideWorkspace && !showDesktopSidebar) {
+                                showDesktopSidebar = true
+                                pendingSearchFocus = true
+                            } else {
+                                try {
+                                    searchFocusRequester.requestFocus()
+                                } catch (e: Exception) {
+                                    android.util.Log.d("NotesScreen", "Search focus request ignored: ${e.message}")
+                                }
+                            }
+                            true
+                        }
+                        !hasOverlayOpen && cmd && event.key == Key.E && activePreviewNote != null -> {
+                            openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
+                            true
+                        }
+                        !hasOverlayOpen && event.key == Key.Escape && uiState.searchQuery.isNotEmpty() -> {
+                            viewModel.onSearchQueryChanged("")
+                            focusManager.clearFocus()
+                            true
+                        }
+                        else -> false
                     }
-                    !hasOverlayOpen && windowInfo.isWideWorkspace && !isDesktopSearchFocused && !cmd && event.key == Key.Enter && activePreviewNote != null -> {
-                        openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
-                        true
+                } else false
+            }
+            .onKeyEvent { event ->
+                // Bubble phase: only handle list/canvas navigation when no focused button, menu, or text input consumed the key.
+                if (event.type == KeyEventType.KeyDown && !hasOverlayOpen && windowInfo.isWideWorkspace && !isDesktopSearchFocused) {
+                    val cmd = event.isCtrlPressed || event.isMetaPressed
+                    when {
+                        !cmd && event.key == Key.DirectionDown -> {
+                            val visible = uiState.filteredNotes
+                            if (visible.isNotEmpty()) {
+                                val idx = visible.indexOfFirst { it.naturalKey == activePreviewNote?.naturalKey }
+                                val nextIdx = if (idx == -1) 0 else (idx + 1).coerceAtMost(visible.lastIndex)
+                                desktopPreviewKey = visible[nextIdx].naturalKey
+                                desktopPreviewDismissed = false
+                                true
+                            } else false
+                        }
+                        !cmd && event.key == Key.DirectionUp -> {
+                            val visible = uiState.filteredNotes
+                            if (visible.isNotEmpty()) {
+                                val idx = visible.indexOfFirst { it.naturalKey == activePreviewNote?.naturalKey }
+                                val prevIdx = if (idx <= 0) 0 else idx - 1
+                                desktopPreviewKey = visible[prevIdx].naturalKey
+                                desktopPreviewDismissed = false
+                                true
+                            } else false
+                        }
+                        !cmd && event.key == Key.Enter && activePreviewNote != null -> {
+                            openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
+                            true
+                        }
+                        !cmd && event.key == Key.Delete && activePreviewNote != null -> {
+                            deleteNoteKey = activePreviewNote.naturalKey
+                            true
+                        }
+                        else -> false
                     }
-                    !hasOverlayOpen && windowInfo.isWideWorkspace && !isDesktopSearchFocused && !cmd && event.key == Key.Delete && activePreviewNote != null -> {
-                        deleteNoteKey = activePreviewNote.naturalKey
-                        true
-                    }
-                    !hasOverlayOpen && event.key == Key.Escape && uiState.searchQuery.isNotEmpty() -> {
-                        viewModel.onSearchQueryChanged("")
-                        focusManager.clearFocus()
-                        true
-                    }
-                    else -> false
-                }
-            } else false
-        },
+                } else false
+            },
         floatingActionButton = {
             if (windowInfo.isWideWorkspace) {
                 // Desktop uses the quiet + button in the explorer sidebar header instead of an overlapping FAB
@@ -541,12 +561,17 @@ fun NotesScreen(
                 .padding(top = innerPadding.calculateTopPadding()),
             contentAlignment = Alignment.TopCenter
         ) {
-            val filterChips = remember(uiState.notes, uiState.availableCourses, uiState.availableInlineTags) {
+            val filterChips = remember(
+                uiState.notes,
+                uiState.availableCourses,
+                uiState.availableInlineTags,
+                uiState.checklistCount,
+                uiState.inlineTagCounts
+            ) {
                 val base = mutableListOf("All Notes" to uiState.notes.size)
                 val pinnedCount = uiState.notes.count { it.isPinned }
                 if (pinnedCount > 0) base.add("Pinned" to pinnedCount)
-                val checklistCount = uiState.notes.count { MarkdownUtils.countChecklistProgress(it.content) != null }
-                if (checklistCount > 0) base.add("Checklists" to checklistCount)
+                if (uiState.checklistCount > 0) base.add("Checklists" to uiState.checklistCount)
                 val alertCount = uiState.notes.count { it.alarmMinutes != null }
                 if (alertCount > 0) base.add("Alerts" to alertCount)
 
@@ -561,9 +586,7 @@ fun NotesScreen(
                 }
 
                 uiState.availableInlineTags.forEach { inlineTag ->
-                    val tagCount = uiState.notes.count { note ->
-                        MarkdownUtils.extractInlineTags(note.content).any { it.equals(inlineTag, ignoreCase = true) }
-                    }
+                    val tagCount = uiState.inlineTagCounts[inlineTag] ?: 0
                     if (tagCount > 0) {
                         base.add(inlineTag to tagCount)
                     }
@@ -672,7 +695,11 @@ fun NotesScreen(
                     },
                     onClearMultiSelect = { viewModel.clearSelection() },
                     onSearchFocusChanged = { isDesktopSearchFocused = it },
-                    onOpenShortcuts = { showShortcutsDialog = true }
+                    onOpenShortcuts = { showShortcutsDialog = true },
+                    showSidebar = showDesktopSidebar,
+                    onToggleSidebar = { showDesktopSidebar = !showDesktopSidebar },
+                    pendingSearchFocus = pendingSearchFocus,
+                    onSearchFocusConsumed = { pendingSearchFocus = false }
                 )
             } else {
             Column(

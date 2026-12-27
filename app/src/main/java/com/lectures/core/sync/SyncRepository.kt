@@ -374,6 +374,9 @@ class SyncRepository(
 
             // 7a. Merge Folders (LWW + cycle repair)
             val folderMerge = SyncConflictResolver.mergeFolders(localFolders, remoteFolders)
+            if (folderMerge.cyclesBrokenCount > 0) {
+                Log.i(TAG, "Folder sync repaired ${folderMerge.cyclesBrokenCount} cycle/depth/parent anomaly(ies)")
+            }
             db.noteFolderDao().upsertAll(folderMerge.mergedList.map { it.copy(ownerId = it.ownerId ?: userId) })
 
             var pushedSuccess = 0

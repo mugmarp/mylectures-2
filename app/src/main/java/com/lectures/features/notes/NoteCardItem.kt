@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
@@ -251,7 +251,7 @@ fun NoteCardItem(
                                         onMoveToFolder()
                                     },
                                     leadingIcon = {
-                                        Icon(Icons.Outlined.DriveFileMove, contentDescription = null)
+                                        Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null)
                                     },
                                     modifier = Modifier.desktopHandCursor()
                                 )

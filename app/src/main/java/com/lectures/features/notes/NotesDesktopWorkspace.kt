@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.MenuOpen
 import androidx.compose.material.icons.automirrored.outlined.Notes
@@ -59,7 +60,6 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -80,10 +81,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -91,6 +95,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -98,6 +103,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -115,11 +121,7 @@ import com.lectures.ui.rememberPrefersReducedMotion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal data class MarkdownHeading(
@@ -224,6 +226,10 @@ internal fun NotesDesktopWorkspace(
     onClearMultiSelect: () -> Unit = {},
     onSearchFocusChanged: (Boolean) -> Unit = {},
     onOpenShortcuts: () -> Unit = {},
+    showSidebar: Boolean = true,
+    onToggleSidebar: () -> Unit = {},
+    pendingSearchFocus: Boolean = false,
+    onSearchFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -231,12 +237,24 @@ internal fun NotesDesktopWorkspace(
     val reducedMotion = rememberPrefersReducedMotion()
     val coroutineScope = rememberCoroutineScope()
     val readingScrollState = rememberScrollState()
+    var readingHeaderHeightPx by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(activePreviewNote?.naturalKey) {
         readingScrollState.scrollTo(0)
+        readingHeaderHeightPx = 0
+    }
+    LaunchedEffect(pendingSearchFocus, showSidebar) {
+        if (pendingSearchFocus && showSidebar) {
+            delay(60L)
+            try {
+                searchFocusRequester.requestFocus()
+            } catch (_: Exception) {
+            } finally {
+                onSearchFocusConsumed()
+            }
+        }
     }
 
-    var showSidebar by rememberSaveable { mutableStateOf(true) }
     var showOutline by rememberSaveable { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     val collapsedCourses = remember { mutableStateMapOf<String, Boolean>() }
@@ -625,14 +643,14 @@ internal fun NotesDesktopWorkspace(
                             if (uiState.searchQuery.isNotBlank() || uiState.selectedFilter != "All Notes") {
                                 OutlinedButton(
                                     onClick = onClearFilters,
-                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).desktopHandCursor()
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).desktopHandCursor()
                                 ) {
                                     Text("Clear filters", fontSize = 12.sp)
                                 }
                             } else {
                                 Button(
                                     onClick = onCreateNote,
-                                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).desktopHandCursor()
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).desktopHandCursor()
                                 ) {
                                     Text("New Note", fontSize = 12.sp)
                                 }
@@ -645,7 +663,7 @@ internal fun NotesDesktopWorkspace(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .testTag("notes_desktop_grid"),
+                                .testTag("notes_courses_sidebar_list"),
                             contentPadding = PaddingValues(vertical = 8.dp, horizontal = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -662,7 +680,7 @@ internal fun NotesDesktopWorkspace(
                                             .clickable { collapsedCourses[courseCode] = !isCollapsed }
                                             .desktopHoverable()
                                             .desktopHandCursor()
-                                            .defaultMinSize(minHeight = 36.dp)
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .padding(horizontal = 8.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -731,7 +749,7 @@ internal fun NotesDesktopWorkspace(
                             .fillMaxWidth()
                             .clickable(onClick = onOpenAcademicInfo)
                             .desktopHandCursor()
-                            .defaultMinSize(minHeight = 44.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                             .testTag("topbar_academic_info_btn"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -779,7 +797,7 @@ internal fun NotesDesktopWorkspace(
                     modifier = Modifier.weight(1f)
                 ) {
                     IconButton(
-                        onClick = { showSidebar = !showSidebar },
+                        onClick = onToggleSidebar,
                         modifier = Modifier
                             .size(48.dp)
                             .desktopHandCursor()
@@ -911,7 +929,7 @@ internal fun NotesDesktopWorkspace(
                                 .testTag("notes_preview_move_btn")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.DriveFileMove,
+                                imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
                                 contentDescription = "Move to folder",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
@@ -1065,6 +1083,11 @@ internal fun NotesDesktopWorkspace(
                             .verticalScroll(readingScrollState)
                             .padding(horizontal = 36.dp, vertical = 28.dp)
                     ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { readingHeaderHeightPx = it.height }
+                        ) {
                         Text(
                             text = activePreviewNote.title?.takeIf { it.isNotBlank() } ?: "Untitled Note",
                             fontSize = 26.sp,
@@ -1216,6 +1239,7 @@ internal fun NotesDesktopWorkspace(
                         Spacer(modifier = Modifier.height(18.dp))
                         HorizontalDivider(color = ext.borderSubtle)
                         Spacer(modifier = Modifier.height(20.dp))
+                        }
 
                         if (activePreviewNote.content.isBlank()) {
                             Text(
@@ -1251,25 +1275,30 @@ internal fun NotesDesktopWorkspace(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .background(ext.surfaceCard)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Ctrl+K Switcher · Ctrl+N New · Ctrl+F Search · Ctrl+E Edit · Ctrl+/ Shortcuts",
-                    fontSize = 11.sp,
-                    color = ext.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Box(
+                    contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onOpenShortcuts)
                         .desktopHandCursor()
-                        .padding(vertical = 4.dp)
-                )
+                        .defaultMinSize(minHeight = 48.dp)
+                        .padding(horizontal = 4.dp)
+                ) {
+                    Text(
+                        text = "Ctrl+K Switcher · Ctrl+N New · Ctrl+F Search · Ctrl+E Edit · Ctrl+/ Shortcuts",
+                        fontSize = 11.sp,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 if (activePreviewNote != null) {
                     Text(
@@ -1329,15 +1358,16 @@ internal fun NotesDesktopWorkspace(
                                             .clip(RoundedCornerShape(6.dp))
                                             .clickable {
                                                 val fraction = (heading.lineIndex.toFloat() / totalLines.toFloat()).coerceIn(0f, 1f)
+                                                val bodyScrollRange = (readingScrollState.maxValue - readingHeaderHeightPx).coerceAtLeast(0)
+                                                val targetPx = (readingHeaderHeightPx + (bodyScrollRange * fraction).toInt())
+                                                    .coerceIn(0, readingScrollState.maxValue)
                                                 coroutineScope.launch {
-                                                    readingScrollState.animateScrollTo(
-                                                        (readingScrollState.maxValue * fraction).toInt()
-                                                    )
+                                                    readingScrollState.animateScrollTo(targetPx)
                                                 }
                                             }
                                             .desktopHoverable()
                                             .desktopHandCursor()
-                                            .defaultMinSize(minHeight = 36.dp)
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .padding(start = (6 + (heading.level - 1) * 10).dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
                                     ) {
                                         Text(
@@ -1379,6 +1409,7 @@ internal fun NotesDesktopWorkspace(
                                             .clip(RoundedCornerShape(6.dp))
                                             .clickable { onWikiLinkClick(linkTitle) }
                                             .desktopHandCursor()
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .padding(vertical = 4.dp, horizontal = 4.dp)
                                     ) {
                                         Icon(Icons.Outlined.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
@@ -1397,6 +1428,7 @@ internal fun NotesDesktopWorkspace(
                                             .clip(RoundedCornerShape(6.dp))
                                             .clickable { onSelectNote(src) }
                                             .desktopHandCursor()
+                                            .defaultMinSize(minHeight = 48.dp)
                                             .padding(vertical = 4.dp, horizontal = 4.dp)
                                     ) {
                                         Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))

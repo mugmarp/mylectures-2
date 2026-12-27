@@ -75,6 +75,8 @@ data class NotesUiState(
     val selectedNoteKeys: Set<String> = emptySet(),
     val availableCourses: List<CourseOption> = emptyList(),
     val availableInlineTags: List<String> = emptyList(),
+    val checklistCount: Int = 0,
+    val inlineTagCounts: Map<String, Int> = emptyMap(),
     val timetableClasses: List<TimetableEntry> = emptyList(),
     val searchQuery: String = "",
     val selectedFilter: String = "All Notes",
@@ -222,14 +224,15 @@ class NotesViewModel(
                 }
                 derivedMetaCache = nextMetaCache
 
-                val inlineTags = nextMetaCache.values
+                val inlineTagCounts = nextMetaCache.values
                     .flatMap { it.inlineTags }
                     .groupingBy { it }
                     .eachCount()
-                    .entries
+                val inlineTags = inlineTagCounts.entries
                     .sortedByDescending { it.value }
                     .take(8)
                     .map { it.key }
+                val checklistCount = nextMetaCache.values.count { it.hasChecklist }
 
                 val activeFoldersById = NoteFolderTreeHelper.buildFoldersById(foldersList)
                 val folderTree = NoteFolderTreeHelper.buildTree(foldersList, notesList)
@@ -274,6 +277,8 @@ class NotesViewModel(
                     selectedNoteKeys = validSelection,
                     availableCourses = coursesMap.values.toList(),
                     availableInlineTags = inlineTags,
+                    checklistCount = checklistCount,
+                    inlineTagCounts = inlineTagCounts,
                     timetableClasses = entries,
                     userProgramme = programme,
                     isLoading = false

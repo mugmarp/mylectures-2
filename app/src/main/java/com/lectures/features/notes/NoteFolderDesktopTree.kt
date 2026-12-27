@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -40,12 +42,10 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -172,7 +172,7 @@ internal fun DesktopBulkActionBar(
                     modifier = Modifier.size(48.dp).desktopHandCursor().testTag("bulk_move_btn")
                 ) {
                     Icon(
-                        Icons.Outlined.DriveFileMove,
+                        Icons.AutoMirrored.Outlined.DriveFileMove,
                         contentDescription = "Move selected notes",
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(18.dp)
@@ -341,7 +341,7 @@ internal fun DesktopFolderTreeSidebarBody(
                 TextButton(
                     onClick = onCreateRootFolder,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 32.dp).desktopHandCursor().testTag("sidebar_new_folder_link")
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).desktopHandCursor().testTag("sidebar_new_folder_link")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(13.dp))
                     Spacer(modifier = Modifier.width(3.dp))
@@ -527,7 +527,7 @@ private fun DesktopSmartViewRow(
             .clickable(onClick = onClick)
             .desktopHoverable(enabled = !selected && !isDropHover)
             .desktopHandCursor()
-            .defaultMinSize(minHeight = 36.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .let { if (testTag != null) it.testTag(testTag) else it },
         verticalAlignment = Alignment.CenterVertically
@@ -691,7 +691,7 @@ private fun DesktopFolderTreeRow(
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text("New Note Here") },
-                    leadingIcon = { Icon(Icons.Outlined.NoteAdd, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null) },
                     onClick = { menuOpen = false; onNewNoteHere() }
                 )
                 if (row.depth < NoteFolder.MAX_DEPTH) {
@@ -708,7 +708,7 @@ private fun DesktopFolderTreeRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Move Folder") },
-                    leadingIcon = { Icon(Icons.Outlined.DriveFileMove, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) },
                     onClick = { menuOpen = false; onMove() }
                 )
                 DropdownMenuItem(
@@ -876,7 +876,7 @@ internal fun DesktopSidebarNoteRow(
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text("Move to Folder…") },
-                    leadingIcon = { Icon(Icons.Outlined.DriveFileMove, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) },
                     onClick = { menuOpen = false; onMoveToFolder() }
                 )
                 DropdownMenuItem(

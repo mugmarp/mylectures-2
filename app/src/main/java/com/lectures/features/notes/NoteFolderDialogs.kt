@@ -33,13 +33,13 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -817,7 +817,7 @@ internal fun MobileFoldersSheet(
                                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                         DropdownMenuItem(
                                             text = { Text("New Note Here") },
-                                            leadingIcon = { Icon(Icons.Outlined.NoteAdd, contentDescription = null) },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null) },
                                             onClick = { menuOpen = false; onDismiss(); onNewNoteInFolder(row.folder) }
                                         )
                                         if (row.depth < NoteFolder.MAX_DEPTH) {
@@ -834,7 +834,7 @@ internal fun MobileFoldersSheet(
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Move Folder") },
-                                            leadingIcon = { Icon(Icons.Outlined.DriveFileMove, contentDescription = null) },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) },
                                             onClick = { menuOpen = false; onMoveFolder(row.folder) }
                                         )
                                         DropdownMenuItem(

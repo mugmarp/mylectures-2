@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -79,6 +80,7 @@ internal fun NotesQuickSwitcherDialog(
     var query by remember { mutableStateOf("") }
     var activeIndex by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
 
     val matches = remember(query, notes, foldersById) {
         val q = query.trim().lowercase(Locale.ROOT)
@@ -100,6 +102,11 @@ internal fun NotesQuickSwitcherDialog(
 
     LaunchedEffect(matches.size) {
         if (activeIndex >= matches.size) activeIndex = (matches.size - 1).coerceAtLeast(0)
+    }
+    LaunchedEffect(activeIndex, matches.size) {
+        if (matches.isNotEmpty()) {
+            listState.animateScrollToItem(activeIndex.coerceIn(0, matches.lastIndex))
+        }
     }
     LaunchedEffect(Unit) {
         try {
@@ -219,6 +226,7 @@ internal fun NotesQuickSwitcherDialog(
                     }
                 } else {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 360.dp)
