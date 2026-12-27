@@ -130,18 +130,20 @@ internal object SettingsBackupExporter {
                     val obj = foldersArray.optJSONObject(i) ?: continue
                     val id = obj.optString("id", "").trim()
                     val name = obj.optString("name", "").trim()
-                    if (id.isBlank() || name.isBlank()) continue
+                    if (id.isBlank() || id.length > 128 || id.contains('/') || name.isBlank()) continue
                     val parentId = if (obj.isNull("parentId") || !obj.has("parentId")) null
-                    else obj.optString("parentId", "").trim().ifBlank { null }
+                    else obj.optString("parentId", "").trim()
+                        .takeIf { it.isNotBlank() && it.length <= 128 && !it.contains('/') && it != id }
                     val colorHex = if (obj.isNull("colorHex") || !obj.has("colorHex")) null
-                    else obj.optString("colorHex", "").trim().ifBlank { null }
+                    else obj.optString("colorHex", "").trim()
+                        .takeIf { it.isNotBlank() && it.length <= 16 }
                     folders.add(
                         NoteFolder(
                             id = id,
                             name = name.take(NoteFolder.MAX_NAME_LENGTH),
                             parentId = parentId,
                             colorHex = colorHex,
-                            sortOrder = obj.optInt("sortOrder", 0),
+                            sortOrder = obj.optInt("sortOrder", 0).coerceIn(0, 100000),
                             updatedAt = obj.optLong("updatedAt", fallbackTime).takeIf { it > 0L } ?: fallbackTime,
                             isDeleted = false
                         )
@@ -155,7 +157,7 @@ internal object SettingsBackupExporter {
                 for (i in 0 until notesArray.length()) {
                     val obj = notesArray.optJSONObject(i) ?: continue
                     val key = obj.optString("naturalKey", "").trim()
-                    if (key.isBlank()) continue
+                    if (key.isBlank() || key.length > 256 || key.contains('/')) continue
                     val alarmMinutes = if (obj.isNull("alarmMinutes") || !obj.has("alarmMinutes")) {
                         null
                     } else {
@@ -164,7 +166,8 @@ internal object SettingsBackupExporter {
                     val folderId = if (obj.isNull("folderId") || !obj.has("folderId")) {
                         null
                     } else {
-                        obj.optString("folderId", "").trim().ifBlank { null }
+                        obj.optString("folderId", "").trim()
+                            .takeIf { it.isNotBlank() && it.length <= 128 && !it.contains('/') }
                     }
                     notes.add(
                         LectureNote(

@@ -732,8 +732,8 @@ class SettingsViewModel(
                 null
             }
 
-            val (notesCount, eventsCount, tasksCount) = counts
-            val folderSuffix = if (parsed.folders.isNotEmpty()) ", ${parsed.folders.size} folders" else ""
+            val (notesCount, eventsCount, tasksCount, foldersCount) = counts
+            val folderSuffix = if (foldersCount > 0) ", $foldersCount folders" else ""
             val cloudSuffix = when {
                 currentUid == null -> ""
                 cloudSyncStatus?.status == SyncState.ERROR -> " Saved locally; cloud sync queued."
@@ -743,7 +743,7 @@ class SettingsViewModel(
                 isBackingUpUserData = false,
                 successMessage = "Backup restored ($notesCount notes$folderSuffix, $eventsCount events, $tasksCount tasks).$cloudSuffix"
             )
-            Result.success(counts)
+            Result.success(Triple(notesCount, eventsCount, tasksCount))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             _uiState.value = _uiState.value.copy(

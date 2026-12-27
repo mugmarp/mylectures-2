@@ -294,7 +294,11 @@ fun NoteEditorScreen(
     var attachmentPath by remember(noteKey) {
         mutableStateOf(if (restoredDraft != null) restoredDraft.attachmentPath else initialAttachmentPath)
     }
-    var selectedFolderId by remember(noteKey, initialFolderId) { mutableStateOf(initialFolderId) }
+    var selectedFolderId by rememberSaveable(noteKey, initialFolderId) {
+        mutableStateOf(
+            if (restoredDraft != null && restoredDraft.hasFolderOverride) restoredDraft.folderId else initialFolderId
+        )
+    }
     val selectedFolderBreadcrumb = remember(selectedFolderId, foldersById) {
         NoteFolderTreeHelper.folderPathString(selectedFolderId, foldersById).ifBlank { null }
     }
@@ -468,6 +472,8 @@ fun NoteEditorScreen(
     val latestAlarmMinutes by rememberUpdatedState(selectedAlarmMinutes)
     val latestAttachmentName by rememberUpdatedState(attachmentName)
     val latestAttachmentPath by rememberUpdatedState(attachmentPath)
+    val latestFolderId by rememberUpdatedState(selectedFolderId)
+    val latestInitialFolderId by rememberUpdatedState(initialFolderId)
 
     LaunchedEffect(isModified) {
         onDirtyChanged(isModified)
@@ -482,11 +488,13 @@ fun NoteEditorScreen(
         tag,
         attachedClassText,
         attachmentName,
-        attachmentPath
+        attachmentPath,
+        selectedFolderId
     ) {
         if (isModified) {
             delay(600L)
             if (!draftSettled[0]) {
+                val folderChanged = selectedFolderId != initialFolderId
                 val draftSnapshot = NoteDraft(
                     courseCode = selectedCourse,
                     title = title,
@@ -496,7 +504,9 @@ fun NoteEditorScreen(
                     alarmMinutes = selectedAlarmMinutes,
                     attachmentName = attachmentName,
                     attachmentPath = attachmentPath,
-                    savedAt = System.currentTimeMillis()
+                    savedAt = System.currentTimeMillis(),
+                    folderId = selectedFolderId,
+                    hasFolderOverride = folderChanged
                 )
                 withContext(Dispatchers.IO) {
                     NoteDraftStore.save(context, noteKey, draftSnapshot)
@@ -524,7 +534,9 @@ fun NoteEditorScreen(
                         alarmMinutes = latestAlarmMinutes,
                         attachmentName = latestAttachmentName,
                         attachmentPath = latestAttachmentPath,
-                        savedAt = System.currentTimeMillis()
+                        savedAt = System.currentTimeMillis(),
+                        folderId = latestFolderId,
+                        hasFolderOverride = latestFolderId != latestInitialFolderId
                     )
                 )
             }

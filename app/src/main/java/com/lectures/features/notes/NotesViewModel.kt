@@ -626,14 +626,9 @@ class NotesViewModel(
                     setFolderExpanded(parentId, true)
                 }
                 _uiState.value = _uiState.value.copy(
-                    explorerMode = NotesExplorerMode.FOLDERS,
                     userMessage = "Created folder \"${created.name}\"",
-                    errorMessage = null,
-                    lastDeletedNote = null,
-                    lastDeletedFolder = null,
-                    lastMoveUndo = null
+                    errorMessage = null
                 )
-                repository.onboardingDataStore?.setNotesExplorerMode(NotesExplorerMode.FOLDERS.prefValue)
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     errorMessage = err.message ?: "Could not create folder."
@@ -706,6 +701,7 @@ class NotesViewModel(
                     1 -> " · 1 note moved safely"
                     else -> " · $noteCount notes moved safely"
                 }
+                flushPendingDeletedAttachment()
                 _uiState.value = _uiState.value.copy(
                     selectedFilter = nextFilter,
                     lastDeletedNote = null,
@@ -752,6 +748,7 @@ class NotesViewModel(
             if (folderId != null) {
                 setFolderExpanded(folderId, true)
             }
+            flushPendingDeletedAttachment()
             val msg = if (changedCount == 1) "Moved note to $destLabel" else "Moved $changedCount notes to $destLabel"
             _uiState.value = _uiState.value.copy(
                 selectedNoteKeys = emptySet(),

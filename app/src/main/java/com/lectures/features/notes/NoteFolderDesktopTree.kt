@@ -297,7 +297,7 @@ internal fun DesktopFolderTreeSidebarBody(
                         override fun onEnded(event: DragAndDropEvent) { unfiledDragOver = false }
                         override fun onDrop(event: DragAndDropEvent): Boolean {
                             unfiledDragOver = false
-                            val draggedKey = event.toAndroidDragEvent().clipData?.getItemAt(0)?.text?.toString()
+                            val draggedKey = event.firstPlainTextOrNull()
                             if (!draggedKey.isNullOrBlank()) {
                                 onMoveNoteDropped(draggedKey, null)
                                 return true
@@ -583,7 +583,7 @@ private fun DesktopFolderTreeRow(
             override fun onEnded(event: DragAndDropEvent) { isDragOver = false }
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 isDragOver = false
-                val draggedKey = event.toAndroidDragEvent().clipData?.getItemAt(0)?.text?.toString()
+                val draggedKey = event.firstPlainTextOrNull()
                 if (!draggedKey.isNullOrBlank()) {
                     onNoteDropped(draggedKey)
                     return true
@@ -888,4 +888,10 @@ internal fun DesktopSidebarNoteRow(
             }
         }
     }
+}
+
+private fun DragAndDropEvent.firstPlainTextOrNull(): String? {
+    val clip = toAndroidDragEvent().clipData ?: return null
+    if (clip.itemCount <= 0) return null
+    return clip.getItemAt(0)?.text?.toString()
 }

@@ -22,7 +22,9 @@ data class NoteDraft(
     val alarmMinutes: Int?,
     val attachmentName: String,
     val attachmentPath: String?,
-    val savedAt: Long
+    val savedAt: Long,
+    val folderId: String? = null,
+    val hasFolderOverride: Boolean = false
 )
 
 object NoteDraftStore {
@@ -52,6 +54,10 @@ object NoteDraftStore {
                 put("attachmentName", draft.attachmentName)
                 if (draft.attachmentPath != null) put("attachmentPath", draft.attachmentPath)
                 put("savedAt", draft.savedAt)
+                put("hasFolderOverride", draft.hasFolderOverride)
+                if (draft.hasFolderOverride) {
+                    put("folderId", draft.folderId ?: JSONObject.NULL)
+                }
             }
             val file = draftFile(context, noteKey)
             val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -70,6 +76,10 @@ object NoteDraftStore {
             val file = draftFile(context, noteKey)
             if (!file.exists()) return null
             val json = JSONObject(file.readText(Charsets.UTF_8))
+            val hasFolderOverride = json.optBoolean("hasFolderOverride", false)
+            val folderId = if (hasFolderOverride && json.has("folderId") && !json.isNull("folderId")) {
+                json.optString("folderId").takeIf { it.isNotBlank() }
+            } else null
             NoteDraft(
                 courseCode = json.optString("courseCode", ""),
                 title = json.optString("title", ""),
@@ -83,7 +93,9 @@ object NoteDraftStore {
                 attachmentPath = if (json.has("attachmentPath") && !json.isNull("attachmentPath")) {
                     json.optString("attachmentPath").takeIf { it.isNotBlank() }
                 } else null,
-                savedAt = json.optLong("savedAt", 0L)
+                savedAt = json.optLong("savedAt", 0L),
+                folderId = folderId,
+                hasFolderOverride = hasFolderOverride
             )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load note draft", e)

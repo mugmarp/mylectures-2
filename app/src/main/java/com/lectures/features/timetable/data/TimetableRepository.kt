@@ -484,37 +484,128 @@ class TimetableRepository(
         resetAllAssignmentsCloudAware()
     }
 
+    data class BackupImportResult(
+        val notesCount: Int,
+        val eventsCount: Int,
+        val assignmentsCount: Int,
+        val foldersCount: Int
+    )
+
     suspend fun importBackupData(
         notes: List<LectureNote>,
         events: List<CustomEvent>,
         assignments: List<Assignment>,
         folders: List<NoteFolder> = emptyList()
-    ): Triple<Int, Int, Int> {
+    ): BackupImportResult {
         val uid = currentUserIdProvider()?.takeIf { it.isNotBlank() }
         val now = System.currentTimeMillis()
 
         val fDao = folderDao
-        if (fDao != null && folders.isNotEmpty()) {
-            val resolvedFolders = folders.distinctBy { it.id }.map { folder ->
-                val existing = fDao.getRawById(folder.id)
-                folder.copy(
-                    name = folder.name.trim().take(NoteFolder.MAX_NAME_LENGTH),
-                    isDeleted = false,
-                    updatedAt = maxOf(folder.updatedAt, now),
-                    ownerId = uid ?: existing?.ownerId ?: folder.ownerId
-                )
+        var importedFoldersCount = 0
+        val activeFolderIds: Set<String> = if (fDao != null) {
+            val existingActive = fDao.getAllActiveSync().associateBy { it.id }
+            val incomingSanitized = if (folders.isNotEmpty()) {
+                folders.distinctBy { it.id }
+                    .filter { it.id.isNotBlank() && it.id.length <= 128 && !it.id.contains('/') && it.name.isNotBlank() }
+                    .map { folder ->
+                        val existing = fDao.getRawById(folder.id)
+                        folder.copy(
+                            name = folder.name.trim().take(NoteFolder.MAX_NAME_LENGTH),
+                            parentId = folder.parentId?.takeIf { it.isNotBlank() && it.length <= 128 && !it.contains('/') && it != folder.id },
+                            colorHex = folder.colorHex?.takeIf { it.isNotBlank() }?.take(16),
+                            sortOrder = folder.sortOrder.coerceIn(0, 100000),
+                            isDeleted = false,
+                            updatedAt = maxOf(folder.updatedAt, now),
+                            ownerId = uid ?: existing?.ownerId ?: folder.ownerId
+                        )
+                    }
+            } else {
+                emptyList()
             }
-            fDao.upsertAll(resolvedFolders)
+
+            if (incomingSanitized.isNotEmpty()) {
+                val combined = linkedMapOf<String, NoteFolder>()
+                existingActive.forEach { (id, f) -> combined[id] = f }
+                incomingSanitized.forEach { f -> combined[f.id] = f }
+
+                // Repair cycles, dangling parents, and MAX_DEPTH violations deterministically.
+                val repaired = combined.values.toMutableList()
+                val repairedMap = repaired.associateBy { it.id }.toMutableMap()
+                repairedMap.keys.toList().forEach { id ->
+                    val folder = repairedMap[id] ?: return@forEach
+                    if (folder.isDeleted || folder.parentId == null) return@forEach
+                    val visited = mutableSetOf(id)
+                    var cursor = folder.parentId
+                    var depth = 1
+                    var broken = false
+                    var maxVisitedUpdatedAt = folder.updatedAt
+                    while (cursor != null) {
+                        val parent = repairedMap[cursor]
+                        if (parent != null) {
+                            maxVisitedUpdatedAt = maxOf(maxVisitedUpdatedAt, parent.updatedAt)
+                        }
+                        if (parent == null || parent.isDeleted || !visited.add(cursor) || depth >= NoteFolder.MAX_DEPTH) {
+                            broken = true
+                            break
+                        }
+                        depth++
+                        cursor = parent.parentId
+                    }
+                    if (broken) {
+                        repairedMap[id] = folder.copy(
+                            parentId = null,
+                            updatedAt = maxVisitedUpdatedAt + 1L
+                        )
+                    }
+                }
+
+                // Deduplicate sibling folder names case-insensitively per parent, keeping existing names stable.
+                val existingIds = existingActive.keys
+                val usedNamesByParent = mutableMapOf<String?, MutableSet<String>>()
+                repairedMap.values
+                    .sortedWith(compareBy<NoteFolder> { if (it.id in existingIds) 0 else 1 }.thenBy { it.sortOrder }.thenBy { it.name.lowercase() })
+                    .forEach { folder ->
+                        val bucket = usedNamesByParent.getOrPut(folder.parentId) { mutableSetOf() }
+                        var candidate = folder.name.trim().ifBlank { "Folder" }.take(NoteFolder.MAX_NAME_LENGTH)
+                        if (!bucket.add(candidate.lowercase())) {
+                            val base = candidate.take((NoteFolder.MAX_NAME_LENGTH - 13).coerceAtLeast(1))
+                            var counter = 2
+                            var renamed = "$base ($counter)"
+                            while (!bucket.add(renamed.lowercase())) {
+                                counter++
+                                renamed = "$base ($counter)"
+                            }
+                            candidate = renamed.take(NoteFolder.MAX_NAME_LENGTH)
+                            repairedMap[folder.id] = folder.copy(name = candidate)
+                        }
+                    }
+
+                val incomingIds = incomingSanitized.map { it.id }.toSet()
+                val toUpsert = repairedMap.values.filter { it.id in incomingIds }
+                fDao.upsertAll(toUpsert)
+                importedFoldersCount = toUpsert.size
+                repairedMap.values.filter { !it.isDeleted }.map { it.id }.toSet()
+            } else {
+                existingActive.keys
+            }
+        } else {
+            emptySet()
         }
 
         val resolvedNotes = notes.distinctBy { it.naturalKey }.map { note ->
             val existing = dao.getNoteRawDirect(note.naturalKey)
+            val candidateFolderId = note.folderId ?: existing?.folderId
+            val validFolderId = if (fDao == null) {
+                candidateFolderId
+            } else {
+                candidateFolderId?.takeIf { it in activeFolderIds }
+            }
             note.copy(
                 isDeleted = false,
                 updatedAt = maxOf(note.updatedAt, now),
                 attachmentName = note.attachmentName ?: existing?.attachmentName,
                 attachmentPath = note.attachmentPath ?: existing?.attachmentPath,
-                folderId = note.folderId ?: existing?.folderId,
+                folderId = validFolderId,
                 ownerId = uid ?: existing?.ownerId ?: note.ownerId
             )
         }
@@ -548,7 +639,12 @@ class TimetableRepository(
             assignmentDao.upsertAll(resolvedAssignments)
         }
 
-        return Triple(resolvedNotes.size, resolvedEvents.size, resolvedAssignments.size)
+        return BackupImportResult(
+            notesCount = resolvedNotes.size,
+            eventsCount = resolvedEvents.size,
+            assignmentsCount = resolvedAssignments.size,
+            foldersCount = importedFoldersCount
+        )
     }
 
     suspend fun saveNote(

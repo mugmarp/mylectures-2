@@ -7,6 +7,8 @@ import com.lectures.core.database.AppDatabase
 import com.lectures.features.timetable.data.ETagStore
 import com.lectures.core.sync.SyncConflictResolver
 import com.lectures.core.sync.SyncRepository
+import com.lectures.features.notes.NoteDraft
+import com.lectures.features.notes.NoteDraftStore
 import com.lectures.features.notes.NoteFolderTreeHelper
 import com.lectures.features.settings.SettingsBackupExporter
 import com.lectures.features.timetable.data.TimetableRepository
@@ -324,5 +326,72 @@ class NoteFoldersTest {
         assertNotNull(restored)
         assertNull("Deleted parent must fall back to root", restored?.parentId)
         assertEquals("Labs (Restored)", restored?.name)
+    }
+
+    @Test
+    fun backupParserEnforcesBoundsAndImportRepairsGraphAndReturnsFolderCount() = runBlocking {
+        val rawJson = """
+            {
+              "appVersion": "1.0.0",
+              "exportedAt": 1700000000000,
+              "folders": [
+                { "id": "bad/id", "name": "Bad Slash", "sortOrder": 0 },
+                { "id": "f_self", "name": "Self Parent", "parentId": "f_self", "colorHex": "#12345678901234567890", "sortOrder": -5 },
+                { "id": "f_dup1", "name": "Notes", "sortOrder": 0 },
+                { "id": "f_dup2", "name": "notes", "sortOrder": 1 },
+                { "id": "f_cycA", "name": "Cycle A", "parentId": "f_cycB", "updatedAt": 100 },
+                { "id": "f_cycB", "name": "Cycle B", "parentId": "f_cycA", "updatedAt": 500 }
+              ],
+              "notes": [
+                { "naturalKey": "bad/key", "content": "Rejected", "updatedAt": 100 },
+                { "naturalKey": "CSC101|Valid", "content": "Kept", "folderId": "missing_folder", "updatedAt": 100 }
+              ]
+            }
+        """.trimIndent()
+        val parsed = SettingsBackupExporter.parseBackupJson(rawJson).getOrThrow()
+        assertEquals(5, parsed.folders.size)
+        assertEquals(1, parsed.notes.size)
+        val selfFolder = parsed.folders.first { it.id == "f_self" }
+        assertNull(selfFolder.parentId)
+        assertNull(selfFolder.colorHex)
+        assertEquals(0, selfFolder.sortOrder)
+
+        val result = repo.importBackupData(parsed.notes, parsed.events, parsed.assignments, parsed.folders)
+        assertEquals(1, result.notesCount)
+        assertEquals(5, result.foldersCount)
+
+        val activeFolders = db.noteFolderDao().getAllActiveSync().associateBy { it.id }
+        assertFalse(activeFolders["f_cycA"]?.parentId == "f_cycB" && activeFolders["f_cycB"]?.parentId == "f_cycA")
+        assertTrue(activeFolders["f_dup1"]?.name != activeFolders["f_dup2"]?.name)
+        assertNull(db.timetableDao().getNoteDirect("CSC101|Valid")?.folderId)
+    }
+
+    @Test
+    fun noteDraftStoreRoundTripsFolderOverrideIncludingUnfiled() {
+        val movedDraft = NoteDraft(
+            courseCode = "CSC101",
+            title = "Draft",
+            content = "Body",
+            tag = "Lecture",
+            attachedClass = "",
+            alarmMinutes = null,
+            attachmentName = "",
+            attachmentPath = null,
+            savedAt = 1234L,
+            folderId = "folder_abc",
+            hasFolderOverride = true
+        )
+        NoteDraftStore.save(context, "draft_key_1", movedDraft)
+        val loadedMoved = NoteDraftStore.load(context, "draft_key_1")
+        assertNotNull(loadedMoved)
+        assertTrue(loadedMoved!!.hasFolderOverride)
+        assertEquals("folder_abc", loadedMoved.folderId)
+
+        val unfiledDraft = movedDraft.copy(folderId = null, hasFolderOverride = true)
+        NoteDraftStore.save(context, "draft_key_2", unfiledDraft)
+        val loadedUnfiled = NoteDraftStore.load(context, "draft_key_2")
+        assertNotNull(loadedUnfiled)
+        assertTrue(loadedUnfiled!!.hasFolderOverride)
+        assertNull(loadedUnfiled.folderId)
     }
 }
