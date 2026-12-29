@@ -98,27 +98,29 @@ class TimetableViewModel(
                 
                 if (newEnrolled != current.enrolledProgramme) {
                     if (!wasPeeking) {
-                        _uiState.value = current.copy(
-                            enrolledProgramme = newEnrolled,
-                            viewingProgramme = newEnrolled,
-                            isPeeking = false
-                        )
+                        _uiState.update {
+                            it.copy(
+                                enrolledProgramme = newEnrolled,
+                                viewingProgramme = newEnrolled,
+                                isPeeking = false
+                            )
+                        }
                         if (newEnrolled.isNotEmpty()) {
                             loadSchedule(newEnrolled)
                         } else {
-                            _uiState.value = _uiState.value.copy(entries = emptyList(), isLoading = false)
+                            _uiState.update { it.copy(entries = emptyList(), isLoading = false) }
                             primaryScheduleLoaded.complete(Unit)
                         }
                     } else {
                         // User was peeking a friend's timetable; keep viewing friend's schedule but update enrolled anchor
-                        _uiState.value = current.copy(enrolledProgramme = newEnrolled)
+                        _uiState.update { it.copy(enrolledProgramme = newEnrolled) }
                     }
                 } else if (_uiState.value.entries.isEmpty() && scheduleJob == null) {
                     val prog = current.programme
                     if (prog.isNotEmpty()) {
                         loadSchedule(prog)
                     } else {
-                        _uiState.value = _uiState.value.copy(isLoading = false)
+                        _uiState.update { it.copy(isLoading = false) }
                         primaryScheduleLoaded.complete(Unit)
                     }
                 }
@@ -127,7 +129,9 @@ class TimetableViewModel(
         viewModelScope.launch {
             withTimeoutOrNull(500L) { primaryScheduleLoaded.await() }
             val activeKeysFlow = _uiState
-                .map { state -> state.entries.mapTo(HashSet()) { it.naturalKey } }
+                .map { it.entries }
+                .distinctUntilChanged { a, b -> a === b }
+                .map { entries -> entries.mapTo(HashSet()) { it.naturalKey } }
                 .distinctUntilChanged()
             combine(activeKeysFlow, repository.getAllNotes()) { activeKeys, noteList ->
                 if (activeKeys.isEmpty()) {
@@ -234,7 +238,7 @@ class TimetableViewModel(
     }
 
     fun selectDay(day: String) {
-        _uiState.value = _uiState.value.copy(selectedDay = day)
+        _uiState.update { it.copy(selectedDay = day) }
     }
 
     /**
@@ -249,11 +253,13 @@ class TimetableViewModel(
             resetToEnrolledProgramme()
             return
         }
-        _uiState.value = _uiState.value.copy(
-            viewingProgramme = cleanTarget,
-            isPeeking = true,
-            isLoading = true
-        )
+        _uiState.update {
+            it.copy(
+                viewingProgramme = cleanTarget,
+                isPeeking = true,
+                isLoading = true
+            )
+        }
         loadSchedule(cleanTarget)
         _userMessage.value = "Peeking $cleanTarget timetable"
     }
@@ -263,15 +269,17 @@ class TimetableViewModel(
      */
     fun resetToEnrolledProgramme() {
         val enrolled = _uiState.value.enrolledProgramme.trim()
-        _uiState.value = _uiState.value.copy(
-            viewingProgramme = enrolled,
-            isPeeking = false,
-            isLoading = true
-        )
+        _uiState.update {
+            it.copy(
+                viewingProgramme = enrolled,
+                isPeeking = false,
+                isLoading = true
+            )
+        }
         if (enrolled.isNotEmpty()) {
             loadSchedule(enrolled)
         } else {
-            _uiState.value = _uiState.value.copy(entries = emptyList(), isLoading = false)
+            _uiState.update { it.copy(entries = emptyList(), isLoading = false) }
         }
         _userMessage.value = "Returned to your enrolled timetable"
     }
@@ -301,12 +309,14 @@ class TimetableViewModel(
                     reason = "programme_switched"
                 )
             }
-            _uiState.value = _uiState.value.copy(
-                enrolledProgramme = clean,
-                viewingProgramme = clean,
-                isPeeking = false,
-                isLoading = true
-            )
+            _uiState.update {
+                it.copy(
+                    enrolledProgramme = clean,
+                    viewingProgramme = clean,
+                    isPeeking = false,
+                    isLoading = true
+                )
+            }
             loadSchedule(clean)
             _userMessage.value = "Academic profile updated to $clean"
         }
@@ -373,10 +383,13 @@ class TimetableViewModel(
     fun toggleTaskComplete(task: Assignment) {
         val newCompleted = !task.completed
         // Instant optimistic update
-        val updated = _uiState.value.assignments.map {
-            if (it.id == task.id) it.copy(completed = newCompleted) else it
+        _uiState.update { state ->
+            state.copy(
+                assignments = state.assignments.map {
+                    if (it.id == task.id) it.copy(completed = newCompleted) else it
+                }
+            )
         }
-        _uiState.value = _uiState.value.copy(assignments = updated)
         viewModelScope.launch {
             repository.updateAssignmentCompletion(task.id, newCompleted)
             if (newCompleted) {

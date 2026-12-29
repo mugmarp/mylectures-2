@@ -130,6 +130,9 @@ interface TimetableDao {
     @Query("SELECT * FROM lecture_notes WHERE isDeleted = 0 ORDER BY updatedAt DESC")
     fun getAllNotes(): Flow<List<LectureNote>>
 
+    @Query("SELECT COUNT(*) FROM lecture_notes WHERE isDeleted = 0")
+    fun getActiveNotesCount(): Flow<Int>
+
     @Query("SELECT * FROM lecture_notes WHERE isDeleted = 0 ORDER BY updatedAt DESC")
     suspend fun getAllNotesSync(): List<LectureNote>
 

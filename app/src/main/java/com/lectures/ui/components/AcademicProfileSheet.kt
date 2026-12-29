@@ -134,7 +134,7 @@ fun AcademicProfileSheet(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(if (isDark) Color(0xFFF1F5F9) else Color.White)
+                        .background(if (isDark) ext.textPrimary else ext.surfaceCard)
                         .border(1.5.dp, accentColor.copy(alpha = 0.5f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -424,13 +424,13 @@ fun AcademicProfileSheet(
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .background(Color(0xFF8B5CF6).copy(alpha = 0.12f), CircleShape),
+                            .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Outlined.Settings,
                             contentDescription = null,
-                            tint = Color(0xFF8B5CF6),
+                            tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(20.dp)
                         )
                     }

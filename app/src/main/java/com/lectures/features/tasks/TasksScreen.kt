@@ -322,7 +322,9 @@ fun TasksScreen(
                     }
                     !hasOverlayOpen && modPressed && event.key == Key.F -> {
                         try { searchFocusRequester.requestFocus() } catch (e: Exception) {
-                            android.util.Log.d("TasksScreen", "Search focus request ignored: ${e.message}")
+                            if (com.lectures.BuildConfig.DEBUG) {
+                                android.util.Log.d("TasksScreen", "Search focus request ignored: ${e.message}")
+                            }
                         }
                         true
                     }
@@ -511,7 +513,7 @@ fun TasksScreen(
                                 .padding(horizontal = 20.dp, vertical = 4.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = if (isDark) Color(0xFF334155) else Color(0xFF1E293B)
+                                containerColor = MaterialTheme.colorScheme.inverseSurface
                             )
                         ) {
                             Row(
@@ -519,14 +521,14 @@ fun TasksScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(msg, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Text(msg, color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 13.sp, modifier = Modifier.weight(1f))
                                 IconButton(
                                     onClick = { viewModel.clearMessage() },
                                     modifier = Modifier
                                         .size(48.dp)
                                         .desktopHandCursor()
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }

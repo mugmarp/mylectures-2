@@ -178,7 +178,9 @@ fun AdaptiveSheetOrDialog(
             val dialogFocusRequester = remember { FocusRequester() }
             LaunchedEffect(Unit) {
                 try { dialogFocusRequester.requestFocus() } catch (e: Exception) {
-                    android.util.Log.d("DesktopErgonomics", "Dialog focus request ignored: ${e.message}")
+                    if (com.lectures.BuildConfig.DEBUG) {
+                        android.util.Log.d("DesktopErgonomics", "Dialog focus request ignored: ${e.message}")
+                    }
                 }
             }
             val entranceModifier = rememberDialogEntranceModifier(reducedMotion)

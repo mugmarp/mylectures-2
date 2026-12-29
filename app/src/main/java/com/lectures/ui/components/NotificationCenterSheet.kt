@@ -547,8 +547,8 @@ fun NotificationCenterSheet(
                                                     when (item.type) {
                                                         NotificationItemType.CLASS_ALARM -> ext.dangerIcon.copy(alpha = 0.15f)
                                                         NotificationItemType.CLASS_REMINDER -> ext.successIcon.copy(alpha = 0.15f)
-                                                        NotificationItemType.TASK_REMINDER -> Color(0xFF2563EB).copy(alpha = 0.15f)
-                                                        else -> Color(0xFF8B5CF6).copy(alpha = 0.15f)
+                                                        NotificationItemType.TASK_REMINDER -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                                        else -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
                                                     },
                                                     CircleShape
                                                 ),
@@ -564,8 +564,8 @@ fun NotificationCenterSheet(
                                                 tint = when (item.type) {
                                                     NotificationItemType.CLASS_ALARM -> ext.dangerIcon
                                                     NotificationItemType.CLASS_REMINDER -> ext.successIcon
-                                                    NotificationItemType.TASK_REMINDER -> Color(0xFF2563EB)
-                                                    else -> Color(0xFF8B5CF6)
+                                                    NotificationItemType.TASK_REMINDER -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.tertiary
                                                 },
                                                 modifier = Modifier.size(16.dp)
                                             )

@@ -100,12 +100,12 @@ fun AccountScreen(
     var showDeleteCloudDataDialog by rememberSaveable { mutableStateOf(false) }
     var alsoClearLocalOnCloudDelete by rememberSaveable { mutableStateOf(false) }
 
-    val notesCount by (app?.database?.timetableDao()?.getAllNotes()?.collectAsStateWithLifecycle(initialValue = emptyList())
-        ?: remember { mutableStateOf(emptyList()) })
-    val eventsCount by (app?.database?.customEventDao()?.getAll()?.collectAsStateWithLifecycle(initialValue = emptyList())
-        ?: remember { mutableStateOf(emptyList()) })
-    val tasksCount by (app?.database?.assignmentDao()?.getAll()?.collectAsStateWithLifecycle(initialValue = emptyList())
-        ?: remember { mutableStateOf(emptyList()) })
+    val notesCount by (app?.database?.timetableDao()?.getActiveNotesCount()?.collectAsStateWithLifecycle(initialValue = 0)
+        ?: remember { mutableStateOf(0) })
+    val eventsCount by (app?.database?.customEventDao()?.getActiveCount()?.collectAsStateWithLifecycle(initialValue = 0)
+        ?: remember { mutableStateOf(0) })
+    val tasksCount by (app?.database?.assignmentDao()?.getActiveCount()?.collectAsStateWithLifecycle(initialValue = 0)
+        ?: remember { mutableStateOf(0) })
 
     val windowInfo = rememberLecturesWindow()
     Scaffold(
@@ -258,18 +258,18 @@ fun AccountScreen(
                                 AccountGuestSignInCard(
                                     modifier = Modifier.weight(1.05f),
                                     includeInlinePill = false,
-                                    notesCount = notesCount.size,
-                                    tasksCount = tasksCount.size,
-                                    eventsCount = eventsCount.size,
+                                    notesCount = notesCount,
+                                    tasksCount = tasksCount,
+                                    eventsCount = eventsCount,
                                     isTightFont = windowInfo.isTightFont,
                                     isAuthenticating = isAuthenticating,
                                     onSignInClick = onSignInClick
                                 )
                                 AccountGuestLocalDataCard(
                                     modifier = Modifier.weight(0.95f),
-                                    notesCount = notesCount.size,
-                                    tasksCount = tasksCount.size,
-                                    eventsCount = eventsCount.size,
+                                    notesCount = notesCount,
+                                    tasksCount = tasksCount,
+                                    eventsCount = eventsCount,
                                     isTightFont = windowInfo.isTightFont
                                 )
                             }
@@ -277,9 +277,9 @@ fun AccountScreen(
                             AccountGuestSignInCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 includeInlinePill = true,
-                                notesCount = notesCount.size,
-                                tasksCount = tasksCount.size,
-                                eventsCount = eventsCount.size,
+                                notesCount = notesCount,
+                                tasksCount = tasksCount,
+                                eventsCount = eventsCount,
                                 isTightFont = windowInfo.isTightFont,
                                 isAuthenticating = isAuthenticating,
                                 onSignInClick = onSignInClick
@@ -369,9 +369,9 @@ fun AccountScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(20.dp)) {
                                         AccountDataDashboardSection(
-                                            notesCount = notesCount.size,
-                                            tasksCount = tasksCount.size,
-                                            eventsCount = eventsCount.size,
+                                            notesCount = notesCount,
+                                            tasksCount = tasksCount,
+                                            eventsCount = eventsCount,
                                             isTightFont = windowInfo.isTightFont
                                         )
                                     }
@@ -394,9 +394,9 @@ fun AccountScreen(
                                         color = borderSubtle
                                     )
                                     AccountDataDashboardSection(
-                                        notesCount = notesCount.size,
-                                        tasksCount = tasksCount.size,
-                                        eventsCount = eventsCount.size,
+                                        notesCount = notesCount,
+                                        tasksCount = tasksCount,
+                                        eventsCount = eventsCount,
                                         isTightFont = windowInfo.isTightFont
                                     )
                                     Spacer(modifier = Modifier.height(18.dp))

@@ -271,15 +271,13 @@ fun NextUpHeroCard(
                         .desktopHandCursor(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = when {
-                            isDark && session.isAlarmSet -> ext.successBg
+                            session.isAlarmSet -> ext.successBg
                             isDark -> MaterialTheme.colorScheme.primary
-                            session.isAlarmSet -> Color(0xFFDCFCE7)
                             else -> Color.White
                         },
                         contentColor = when {
-                            isDark && session.isAlarmSet -> ext.successText
+                            session.isAlarmSet -> ext.successText
                             isDark -> MaterialTheme.colorScheme.onPrimary
-                            session.isAlarmSet -> Color(0xFF15803D)
                             else -> heroStart
                         }
                     ),

@@ -129,17 +129,17 @@ fun NoteCardItem(
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
                     val tagBg = when (categoryTag) {
-                        "Lab Prep" -> if (isDark) Color(0xFF312E81) else Color(0xFFEEF2FF)
-                        "Study Guide" -> if (isDark) Color(0xFF1E3A8A) else Color(0xFFEFF6FF)
-                        "Revision", "Exam Prep" -> if (isDark) Color(0xFF064E3B) else Color(0xFFECFDF5)
-                        "Assignment" -> if (isDark) Color(0xFF581C87) else Color(0xFFF3E8FF)
+                        "Lab Prep" -> MaterialTheme.colorScheme.primaryContainer
+                        "Study Guide" -> ext.infoBg
+                        "Revision", "Exam Prep" -> ext.successBg
+                        "Assignment" -> MaterialTheme.colorScheme.tertiaryContainer
                         else -> ext.surfaceElevated
                     }
                     val tagText = when (categoryTag) {
-                        "Lab Prep" -> if (isDark) Color(0xFFA5B4FC) else Color(0xFF4338CA)
-                        "Study Guide" -> if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
-                        "Revision", "Exam Prep" -> if (isDark) Color(0xFF6EE7B7) else Color(0xFF047857)
-                        "Assignment" -> if (isDark) Color(0xFFD8B4FE) else Color(0xFF7E22CE)
+                        "Lab Prep" -> MaterialTheme.colorScheme.onPrimaryContainer
+                        "Study Guide" -> ext.infoText
+                        "Revision", "Exam Prep" -> ext.successText
+                        "Assignment" -> MaterialTheme.colorScheme.onTertiaryContainer
                         else -> ext.textSecondary
                     }
 

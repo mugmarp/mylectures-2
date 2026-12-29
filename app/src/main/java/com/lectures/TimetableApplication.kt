@@ -353,7 +353,9 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
                 androidx.work.ExistingPeriodicWorkPolicy.KEEP,
                 syncRequest
             )
-            android.util.Log.d("TimetableApplication", "Periodic timetable sync worker enqueued (12h interval)")
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d("TimetableApplication", "Periodic timetable sync worker enqueued (12h interval)")
+            }
         } catch (e: Exception) {
             android.util.Log.e("TimetableApplication", "Failed to schedule TimetableSyncWorker: ${e.message}")
         }

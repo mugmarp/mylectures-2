@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.core.alarm.TaskDateTimeParser
+import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
@@ -305,6 +306,7 @@ private fun CalendarDayCell(
     onSelectDay: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ext = LocalExtendedColors.current
     val cellBg by animateColorAsState(
         targetValue = when {
             isSelected -> MaterialTheme.colorScheme.primary
@@ -366,16 +368,16 @@ private fun CalendarDayCell(
                 ) {
                     val selectedDotColor = MaterialTheme.colorScheme.onPrimary
                     if (cell.hasDeadlines) {
-                        CalendarDot(color = if (isSelected) selectedDotColor else Color(0xFFEF4444))
+                        CalendarDot(color = if (isSelected) selectedDotColor else ext.dangerIcon)
                     }
                     if (cell.hasClasses) {
                         CalendarDot(color = if (isSelected) selectedDotColor else MaterialTheme.colorScheme.primary)
                     }
                     if (cell.hasActivities) {
-                        CalendarDot(color = if (isSelected) selectedDotColor else Color(0xFF10B981))
+                        CalendarDot(color = if (isSelected) selectedDotColor else ext.successIcon)
                     }
                     if (cell.hasMilestone && !cell.hasClasses && !cell.hasDeadlines) {
-                        CalendarDot(color = if (isSelected) selectedDotColor else Color(0xFF8B5CF6))
+                        CalendarDot(color = if (isSelected) selectedDotColor else MaterialTheme.colorScheme.tertiary)
                     }
                 }
             }
@@ -391,6 +393,7 @@ internal fun SelectedDayHorizonCard(
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 20.dp
 ) {
+    val ext = LocalExtendedColors.current
     // Selected Day Academic Horizon Card
     Card(
         modifier = modifier
@@ -455,7 +458,7 @@ internal fun SelectedDayHorizonCard(
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = if (milestone.isHoliday) {
-                        Color(0xFFEF4444).copy(alpha = 0.12f)
+                        ext.dangerBg
                     } else {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                     },
@@ -468,7 +471,7 @@ internal fun SelectedDayHorizonCard(
                         Icon(
                             imageVector = Icons.Outlined.Flag,
                             contentDescription = null,
-                            tint = if (milestone.isHoliday) Color(0xFFEF4444) else MaterialTheme.colorScheme.primary,
+                            tint = if (milestone.isHoliday) ext.dangerIcon else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -477,7 +480,7 @@ internal fun SelectedDayHorizonCard(
                                 text = milestone.title,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (milestone.isHoliday) Color(0xFFEF4444) else MaterialTheme.colorScheme.primary
+                                color = if (milestone.isHoliday) ext.dangerText else MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = milestone.description,
@@ -509,7 +512,7 @@ internal fun SelectedDayHorizonCard(
                     label = "Deadlines",
                     value = if (workload.deadlineCount > 0) "${workload.deadlineCount} Due" else "None",
                     icon = Icons.Outlined.TaskAlt,
-                    color = if (workload.deadlineCount > 0) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (workload.deadlineCount > 0) ext.dangerIcon else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -517,7 +520,7 @@ internal fun SelectedDayHorizonCard(
                     label = "Activities",
                     value = if (workload.activityCount > 0) "${workload.activityCount}" else "0",
                     icon = Icons.Outlined.Schedule,
-                    color = Color(0xFF10B981),
+                    color = ext.successIcon,
                     modifier = Modifier.weight(1f)
                 )
             }

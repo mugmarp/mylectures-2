@@ -31,6 +31,7 @@ import com.lectures.core.util.rememberLiveClockPulse
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
 import com.lectures.ui.LocalAppTheme
+import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
 import com.lectures.ui.components.LivePulseBadge
 import com.lectures.ui.components.RoomFloorBadge
@@ -46,6 +47,7 @@ fun LectureCard(
     isInstructionalDay: Boolean = true,
     onClick: () -> Unit
 ) {
+    val ext = LocalExtendedColors.current
     val style = sessionStyle(entry.sessionType, entry.room ?: "", entry.courseTitle)
     val clockPulse = rememberLiveClockPulse()
     val progress = remember(entry.startTime, entry.endTime, entry.dayOfWeek, isInstructionalDay, clockPulse) {
@@ -105,7 +107,7 @@ fun LectureCard(
                     if (progress.isOngoing) {
                         LivePulseBadge(
                             text = "LIVE NOW",
-                            dotColor = Color(0xFF22C55E),
+                            dotColor = ext.successIcon,
                             containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             contentColor = MaterialTheme.colorScheme.primary,
                             dotSize = 6.dp,

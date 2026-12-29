@@ -281,9 +281,15 @@ class TimetableRepository(
 
     fun getAllNotes(): Flow<List<LectureNote>> = dao.getAllNotes()
 
+    fun getActiveNotesCount(): Flow<Int> = dao.getActiveNotesCount()
+
     fun getNote(naturalKey: String): Flow<LectureNote?> = dao.getNoteForKey(naturalKey)
 
     fun getCustomEvents(): Flow<List<CustomEvent>> = eventDao.getAll()
+
+    fun getActiveCustomEventsCount(): Flow<Int> = eventDao.getActiveCount()
+
+    fun getActiveAssignmentsCount(): Flow<Int> = assignmentDao.getActiveCount()
 
     suspend fun getCustomEventsSync(): List<CustomEvent> = eventDao.getAllActiveSync()
 

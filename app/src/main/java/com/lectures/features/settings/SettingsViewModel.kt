@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.SocketTimeoutException
@@ -98,13 +99,13 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             analyticsManager.telemetryEnabled.collect { enabled ->
-                _uiState.value = _uiState.value.copy(telemetryEnabled = enabled)
+                _uiState.update { it.copy(telemetryEnabled = enabled) }
             }
         }
         viewModelScope.launch {
             repository.programmePref.collect { pref ->
                 if (!pref.isNullOrBlank()) {
-                    _uiState.value = _uiState.value.copy(currentProgramme = pref)
+                    _uiState.update { it.copy(currentProgramme = pref) }
                 }
             }
         }
@@ -116,61 +117,63 @@ class SettingsViewModel(
                 } catch (_: Exception) {
                     ThemeMode.LIGHT
                 }
-                _uiState.value = _uiState.value.copy(
-                    themeMode = mode,
-                    darkMode = mode == ThemeMode.DARK
-                )
+                _uiState.update {
+                    it.copy(
+                        themeMode = mode,
+                        darkMode = mode == ThemeMode.DARK
+                    )
+                }
             }
         }
 
         viewModelScope.launch {
             repository.themeDarkPref.collect { dark ->
-                if (_uiState.value.themeMode != ThemeMode.SYSTEM) {
-                    _uiState.value = _uiState.value.copy(darkMode = dark)
+                _uiState.update { state ->
+                    if (state.themeMode != ThemeMode.SYSTEM) state.copy(darkMode = dark) else state
                 }
             }
         }
 
         viewModelScope.launch {
             repository.themeAccentPref.collect { accent ->
-                _uiState.value = _uiState.value.copy(selectedAccent = accent)
+                _uiState.update { it.copy(selectedAccent = accent) }
             }
         }
 
         viewModelScope.launch {
             repository.notificationsEnabledPref.collect { enabled ->
-                _uiState.value = _uiState.value.copy(notificationsEnabled = enabled)
+                _uiState.update { it.copy(notificationsEnabled = enabled) }
             }
         }
 
         viewModelScope.launch {
             repository.classAlarmLeadPref.collect { lead ->
-                _uiState.value = _uiState.value.copy(classAlarmLeadMinutes = lead)
+                _uiState.update { it.copy(classAlarmLeadMinutes = lead) }
             }
         }
 
         viewModelScope.launch {
             repository.taskReminderLeadPref.collect { lead ->
-                _uiState.value = _uiState.value.copy(taskReminderLeadHours = lead)
+                _uiState.update { it.copy(taskReminderLeadHours = lead) }
             }
         }
 
         viewModelScope.launch {
             repository.alarmVibrationPref.collect { vib ->
-                _uiState.value = _uiState.value.copy(alarmVibration = vib)
+                _uiState.update { it.copy(alarmVibration = vib) }
             }
         }
 
         viewModelScope.launch {
             repository.dailyDigestEnabledPref.collect { digest ->
-                _uiState.value = _uiState.value.copy(dailyDigestEnabled = digest)
+                _uiState.update { it.copy(dailyDigestEnabled = digest) }
             }
         }
 
         viewModelScope.launch {
             repository.lastSyncPref.collect { syncTime ->
                 if (!syncTime.isNullOrBlank()) {
-                    _uiState.value = _uiState.value.copy(lastSyncTime = syncTime)
+                    _uiState.update { it.copy(lastSyncTime = syncTime) }
                 }
             }
         }
@@ -178,34 +181,38 @@ class SettingsViewModel(
         viewModelScope.launch {
             repository.timetableMetadata.collect { meta ->
                 if (meta != null) {
-                    _uiState.value = _uiState.value.copy(
-                        timetableVersion = meta.versionLabel,
-                        timetableStatus = meta.status,
-                        isFinal = meta.isFinal,
-                        metadata = meta
-                    )
+                    _uiState.update {
+                        it.copy(
+                            timetableVersion = meta.versionLabel,
+                            timetableStatus = meta.status,
+                            isFinal = meta.isFinal,
+                            metadata = meta
+                        )
+                    }
                 } else {
-                    _uiState.value = _uiState.value.copy(
-                        timetableVersion = repository.getTimetableVersion(),
-                        timetableStatus = repository.getTimetableStatus()
-                    )
+                    _uiState.update {
+                        it.copy(
+                            timetableVersion = repository.getTimetableVersion(),
+                            timetableStatus = repository.getTimetableStatus()
+                        )
+                    }
                 }
             }
         }
 
         viewModelScope.launch {
-            repository.getAllNotes().collect { notes ->
-                _uiState.value = _uiState.value.copy(userNotesCount = notes.size)
+            repository.getActiveNotesCount().collect { count ->
+                _uiState.update { it.copy(userNotesCount = count) }
             }
         }
         viewModelScope.launch {
-            repository.getCustomEvents().collect { events ->
-                _uiState.value = _uiState.value.copy(userEventsCount = events.size)
+            repository.getActiveCustomEventsCount().collect { count ->
+                _uiState.update { it.copy(userEventsCount = count) }
             }
         }
         viewModelScope.launch {
-            repository.getAssignments().collect { assignments ->
-                _uiState.value = _uiState.value.copy(userAssignmentsCount = assignments.size)
+            repository.getActiveAssignmentsCount().collect { count ->
+                _uiState.update { it.copy(userAssignmentsCount = count) }
             }
         }
 
@@ -222,17 +229,21 @@ class SettingsViewModel(
                     } else {
                         "Signed in as ${user.displayName ?: user.email ?: "Student"}"
                     }
-                    _uiState.value = _uiState.value.copy(
-                        userAccountEmail = user.email ?: user.displayName ?: user.uid,
-                        isCloudSyncActive = true,
-                        userDataBackupStatus = statusText
-                    )
+                    _uiState.update {
+                        it.copy(
+                            userAccountEmail = user.email ?: user.displayName ?: user.uid,
+                            isCloudSyncActive = true,
+                            userDataBackupStatus = statusText
+                        )
+                    }
                 } else {
-                    _uiState.value = _uiState.value.copy(
-                        userAccountEmail = null,
-                        isCloudSyncActive = false,
-                        userDataBackupStatus = "Guest mode · Local storage active"
-                    )
+                    _uiState.update {
+                        it.copy(
+                            userAccountEmail = null,
+                            isCloudSyncActive = false,
+                            userDataBackupStatus = "Guest mode · Local storage active"
+                        )
+                    }
                 }
             }
         }
@@ -240,7 +251,7 @@ class SettingsViewModel(
 
     fun syncUserData() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isBackingUpUserData = true, errorMessage = null, successMessage = null)
+            _uiState.update { it.copy(isBackingUpUserData = true, errorMessage = null, successMessage = null) }
             try {
                 val currentUser = try {
                     AuthRepository.getInstance().currentUser.value
@@ -285,29 +296,33 @@ class SettingsViewModel(
                     repository.etagStore.setLastCloudSyncLabel("Synced $shortStamp")
                 }
 
-                _uiState.value = if (syncFailed) {
-                    _uiState.value.copy(
-                        isBackingUpUserData = false,
-                        userDataBackupStatus = "Sync issue at $timeString",
-                        errorMessage = stats?.errorMessage ?: "Cloud sync could not be completed. Local data remains safe."
-                    )
-                } else {
-                    _uiState.value.copy(
-                        isBackingUpUserData = false,
-                        userDataBackupStatus = if (currentUid != null) "Synced $shortStamp" else "Preserved locally · Verified at $timeString",
-                        successMessage = if (stats != null && stats.pushedCount > 0) {
-                            "Cloud sync completed: ${stats.pushedCount} records synced, ${stats.conflictsResolvedCount} conflicts safely resolved."
-                        } else {
-                            "Data secure: ${stats?.notesCount ?: 0} notes, ${stats?.eventsCount ?: 0} events, ${stats?.assignmentsCount ?: 0} coursework tasks ready to sync."
-                        }
-                    )
+                _uiState.update { current ->
+                    if (syncFailed) {
+                        current.copy(
+                            isBackingUpUserData = false,
+                            userDataBackupStatus = "Sync issue at $timeString",
+                            errorMessage = stats?.errorMessage ?: "Cloud sync could not be completed. Local data remains safe."
+                        )
+                    } else {
+                        current.copy(
+                            isBackingUpUserData = false,
+                            userDataBackupStatus = if (currentUid != null) "Synced $shortStamp" else "Preserved locally · Verified at $timeString",
+                            successMessage = if (stats != null && stats.pushedCount > 0) {
+                                "Cloud sync completed: ${stats.pushedCount} records synced, ${stats.conflictsResolvedCount} conflicts safely resolved."
+                            } else {
+                                "Data secure: ${stats?.notesCount ?: 0} notes, ${stats?.eventsCount ?: 0} events, ${stats?.assignmentsCount ?: 0} coursework tasks ready to sync."
+                            }
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    isBackingUpUserData = false,
-                    errorMessage = "User sync error: ${e.localizedMessage ?: "Unknown error"}"
-                )
+                _uiState.update {
+                    it.copy(
+                        isBackingUpUserData = false,
+                        errorMessage = "User sync error: ${e.localizedMessage ?: "Unknown error"}"
+                    )
+                }
             }
         }
     }
@@ -316,12 +331,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 repository.setThemeMode(mode.name)
-                _uiState.value = _uiState.value.copy(
-                    themeMode = mode,
-                    darkMode = mode == ThemeMode.DARK
-                )
+                _uiState.update {
+                    it.copy(
+                        themeMode = mode,
+                        darkMode = mode == ThemeMode.DARK
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update appearance: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update appearance: ${e.message}") }
             }
         }
     }
@@ -330,12 +347,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 repository.setThemeDark(dark)
-                _uiState.value = _uiState.value.copy(
-                    darkMode = dark,
-                    themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT
-                )
+                _uiState.update {
+                    it.copy(
+                        darkMode = dark,
+                        themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update appearance: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update appearance: ${e.message}") }
             }
         }
     }
@@ -344,9 +363,9 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 repository.setThemeAccent(accent)
-                _uiState.value = _uiState.value.copy(selectedAccent = accent)
+                _uiState.update { it.copy(selectedAccent = accent) }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update accent color: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update accent color: ${e.message}") }
             }
         }
     }
@@ -355,7 +374,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 repository.setNotificationsEnabled(enabled)
-                _uiState.value = _uiState.value.copy(notificationsEnabled = enabled)
+                _uiState.update { it.copy(notificationsEnabled = enabled) }
 
                 val summary = AlarmSyncCoordinator.resyncAll(
                     context = application,
@@ -365,27 +384,29 @@ class SettingsViewModel(
                     reason = "settings_toggle_$enabled"
                 )
 
-                _uiState.value = _uiState.value.copy(
-                    successMessage = if (summary.notificationsEnabled) {
-                        val classPart = when {
-                            summary.classesPaused && summary.enrolledClassCount > 0 ->
-                                "${summary.enrolledClassCount} class reminders queued (${summary.academicPhase.resumePhrase})"
-                            summary.classesPaused ->
-                                "class reminders paused (${summary.academicPhase.pausePhrase})"
-                            else ->
-                                "${summary.enrolledClassCount} class reminders"
+                _uiState.update { state ->
+                    state.copy(
+                        successMessage = if (summary.notificationsEnabled) {
+                            val classPart = when {
+                                summary.classesPaused && summary.enrolledClassCount > 0 ->
+                                    "${summary.enrolledClassCount} class reminders queued (${summary.academicPhase.resumePhrase})"
+                                summary.classesPaused ->
+                                    "class reminders paused (${summary.academicPhase.pausePhrase})"
+                                else ->
+                                    "${summary.enrolledClassCount} class reminders"
+                            }
+                            val eventPart = if (summary.customEventCount > 0) ", ${summary.customEventCount} activity alarms" else ""
+                            val digestPart = if (state.dailyDigestEnabled) {
+                                if (summary.classesPaused) ", and morning digest active (lectures skipped)" else ", and daily digest enabled"
+                            } else ""
+                            "Reminders active. $classPart, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart$digestPart."
+                        } else {
+                            "All alarms and reminders paused (quiet mode)."
                         }
-                        val eventPart = if (summary.customEventCount > 0) ", ${summary.customEventCount} activity alarms" else ""
-                        val digestPart = if (_uiState.value.dailyDigestEnabled) {
-                            if (summary.classesPaused) ", and morning digest active (lectures skipped)" else ", and daily digest enabled"
-                        } else ""
-                        "Reminders active. $classPart, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart$digestPart."
-                    } else {
-                        "All alarms and reminders paused (quiet mode)."
-                    }
-                )
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update notification settings: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update notification settings: ${e.message}") }
             }
         }
     }
@@ -403,18 +424,20 @@ class SettingsViewModel(
                     reason = "settings_class_lead_$minutes"
                 )
                 val reArmedCount = summary.enrolledClassCount
-                _uiState.value = _uiState.value.copy(
-                    classAlarmLeadMinutes = minutes,
-                    successMessage = when {
-                        !summary.notificationsEnabled -> "Default class reminder set to ${minutes}m before (Quiet Mode active — alerts paused)."
-                        summary.classesPaused && reArmedCount > 0 -> "Lecture reminders set to $minutes minutes before ($reArmedCount queued to resume ${summary.academicPhase.resumePhrase})."
-                        summary.classesPaused -> "Lecture reminder set to $minutes minutes before (paused ${summary.academicPhase.pausePhrase})."
-                        reArmedCount > 0 -> "Lecture reminders updated to $minutes minutes before ($reArmedCount classes armed)."
-                        else -> "Lecture reminder updated to $minutes minutes before."
-                    }
-                )
+                _uiState.update {
+                    it.copy(
+                        classAlarmLeadMinutes = minutes,
+                        successMessage = when {
+                            !summary.notificationsEnabled -> "Default class reminder set to ${minutes}m before (Quiet Mode active — alerts paused)."
+                            summary.classesPaused && reArmedCount > 0 -> "Lecture reminders set to $minutes minutes before ($reArmedCount queued to resume ${summary.academicPhase.resumePhrase})."
+                            summary.classesPaused -> "Lecture reminder set to $minutes minutes before (paused ${summary.academicPhase.pausePhrase})."
+                            reArmedCount > 0 -> "Lecture reminders updated to $minutes minutes before ($reArmedCount classes armed)."
+                            else -> "Lecture reminder updated to $minutes minutes before."
+                        }
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update class reminder: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update class reminder: ${e.message}") }
             }
         }
     }
@@ -424,16 +447,18 @@ class SettingsViewModel(
             try {
                 repository.setTaskReminderLeadHours(hours)
                 val label = if (hours >= 24) "${hours / 24} day before" else "${hours}h before"
-                _uiState.value = _uiState.value.copy(
-                    taskReminderLeadHours = hours,
-                    successMessage = if (!_uiState.value.notificationsEnabled) {
-                        "Default task reminder set to $label (Quiet Mode active — alerts paused)."
-                    } else {
-                        "Default task reminder set to $label for new tasks."
-                    }
-                )
+                _uiState.update { state ->
+                    state.copy(
+                        taskReminderLeadHours = hours,
+                        successMessage = if (!state.notificationsEnabled) {
+                            "Default task reminder set to $label (Quiet Mode active — alerts paused)."
+                        } else {
+                            "Default task reminder set to $label for new tasks."
+                        }
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update task reminder: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update task reminder: ${e.message}") }
             }
         }
     }
@@ -442,16 +467,18 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 repository.setAlarmVibration(vibrate)
-                _uiState.value = _uiState.value.copy(
-                    alarmVibration = vibrate,
-                    successMessage = if (vibrate) {
-                        "Alarm vibration enabled for app alerts."
-                    } else {
-                        "Alarm vibration turned off for app alerts."
-                    }
-                )
+                _uiState.update {
+                    it.copy(
+                        alarmVibration = vibrate,
+                        successMessage = if (vibrate) {
+                            "Alarm vibration enabled for app alerts."
+                        } else {
+                            "Alarm vibration turned off for app alerts."
+                        }
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update vibration setting: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update vibration setting: ${e.message}") }
             }
         }
     }
@@ -460,7 +487,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 repository.setDailyDigestEnabled(enabled)
-                _uiState.value = _uiState.value.copy(dailyDigestEnabled = enabled)
+                _uiState.update { it.copy(dailyDigestEnabled = enabled) }
                 val summary = AlarmSyncCoordinator.resyncAll(
                     context = application,
                     repository = repository,
@@ -469,16 +496,18 @@ class SettingsViewModel(
                     dispatcher = ioDispatcher,
                     reason = "settings_daily_digest_$enabled"
                 )
-                _uiState.value = _uiState.value.copy(
-                    successMessage = when {
-                        !summary.notificationsEnabled -> "Morning digest preference saved (Quiet Mode active)."
-                        enabled && summary.classesPaused -> "Morning digest active (7:30 AM — lectures skipped ${summary.academicPhase.pausePhrase}; silent when nothing personal is due)."
-                        enabled -> "Morning schedule digest active (7:30 AM daily)."
-                        else -> "Morning schedule digest turned off."
-                    }
-                )
+                _uiState.update {
+                    it.copy(
+                        successMessage = when {
+                            !summary.notificationsEnabled -> "Morning digest preference saved (Quiet Mode active)."
+                            enabled && summary.classesPaused -> "Morning digest active (7:30 AM — lectures skipped ${summary.academicPhase.pausePhrase}; silent when nothing personal is due)."
+                            enabled -> "Morning schedule digest active (7:30 AM daily)."
+                            else -> "Morning schedule digest turned off."
+                        }
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to update morning digest: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to update morning digest: ${e.message}") }
             }
         }
     }
@@ -486,16 +515,20 @@ class SettingsViewModel(
     fun sendTestNotification(context: Context) {
         try {
             if (!NotificationPermissionHelper.areNotificationsEnabled(context)) {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Notifications are disabled in Android Settings. Enable permissions first."
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Notifications are disabled in Android Settings. Enable permissions first."
+                    )
+                }
                 return
             }
             val resolvedClassChannel = NotificationHelper.resolveAlertChannelId(context, NotificationHelper.CHANNEL_CLASSES)
             if (NotificationPermissionHelper.isChannelBlocked(context, resolvedClassChannel)) {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "The 'Upcoming Class Reminders' channel is muted in OS Channels."
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "The 'Upcoming Class Reminders' channel is muted in OS Channels."
+                    )
+                }
                 return
             }
             val posted = NotificationHelper.showClassReminderNotification(
@@ -509,22 +542,28 @@ class SettingsViewModel(
                 naturalKey = "test_class_reminder"
             )
             if (posted) {
-                _uiState.value = _uiState.value.copy(
-                    successMessage = if (_uiState.value.notificationsEnabled) {
-                        "Test class reminder posted! Check your status bar."
-                    } else {
-                        "Test reminder posted! (Quiet Mode active — scheduled alarms remain paused.)"
-                    }
-                )
+                _uiState.update { state ->
+                    state.copy(
+                        successMessage = if (state.notificationsEnabled) {
+                            "Test class reminder posted! Check your status bar."
+                        } else {
+                            "Test reminder posted! (Quiet Mode active — scheduled alarms remain paused.)"
+                        }
+                    )
+                }
             } else {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Test notification was blocked by Android system settings."
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Test notification was blocked by Android system settings."
+                    )
+                }
             }
         } catch (e: Exception) {
-            _uiState.value = _uiState.value.copy(
-                errorMessage = "Failed to dispatch test notification: ${e.message}"
-            )
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Failed to dispatch test notification: ${e.message}"
+                )
+            }
         }
     }
 
@@ -539,50 +578,56 @@ class SettingsViewModel(
                     reason = "settings_rearm_all"
                 )
 
-                _uiState.value = _uiState.value.copy(
-                    successMessage = if (!summary.notificationsEnabled) {
-                        "Quiet Mode is active — enable 'Class & Task Reminders' first to arm alarms."
-                    } else {
-                        val classPart = when {
-                            summary.classesPaused && summary.enrolledClassCount > 0 ->
-                                "${summary.enrolledClassCount} class reminders queued (${summary.academicPhase.resumePhrase})"
-                            summary.classesPaused ->
-                                "class reminders paused (${summary.academicPhase.pausePhrase})"
-                            else ->
-                                "${summary.enrolledClassCount} class reminders"
+                _uiState.update { state ->
+                    state.copy(
+                        successMessage = if (!summary.notificationsEnabled) {
+                            "Quiet Mode is active — enable 'Class & Task Reminders' first to arm alarms."
+                        } else {
+                            val classPart = when {
+                                summary.classesPaused && summary.enrolledClassCount > 0 ->
+                                    "${summary.enrolledClassCount} class reminders queued (${summary.academicPhase.resumePhrase})"
+                                summary.classesPaused ->
+                                    "class reminders paused (${summary.academicPhase.pausePhrase})"
+                                else ->
+                                    "${summary.enrolledClassCount} class reminders"
+                            }
+                            val eventPart = if (summary.customEventCount > 0) ", ${summary.customEventCount} activity alarms" else ""
+                            val digestPart = if (state.dailyDigestEnabled) {
+                                if (summary.classesPaused) ", and morning digest (lectures skipped)" else ", and morning digest"
+                            } else ""
+                            "Rescheduled $classPart, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart$digestPart."
                         }
-                        val eventPart = if (summary.customEventCount > 0) ", ${summary.customEventCount} activity alarms" else ""
-                        val digestPart = if (_uiState.value.dailyDigestEnabled) {
-                            if (summary.classesPaused) ", and morning digest (lectures skipped)" else ", and morning digest"
-                        } else ""
-                        "Rescheduled $classPart, ${summary.taskCount} task alerts, ${summary.customNoteCount} custom alarms$eventPart$digestPart."
-                    }
-                )
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(errorMessage = "Failed to reschedule alarms: ${e.message}")
+                _uiState.update { it.copy(errorMessage = "Failed to reschedule alarms: ${e.message}") }
             }
         }
     }
 
     fun checkForAppUpdate() {
         if (_uiState.value.isCheckingForAppUpdate) return
-        _uiState.value = _uiState.value.copy(isCheckingForAppUpdate = true, errorMessage = null, successMessage = null)
+        _uiState.update { it.copy(isCheckingForAppUpdate = true, errorMessage = null, successMessage = null) }
         viewModelScope.launch {
             val result = InAppUpdateManager.checkForUpdate(getApplication(), forceRefresh = true)
             result.fold(
                 onSuccess = { update ->
                     if (update != null) {
-                        _uiState.value = _uiState.value.copy(
-                            isCheckingForAppUpdate = false,
-                            availableUpdateInfo = update,
-                            showAppUpdateDialog = true
-                        )
+                        _uiState.update {
+                            it.copy(
+                                isCheckingForAppUpdate = false,
+                                availableUpdateInfo = update,
+                                showAppUpdateDialog = true
+                            )
+                        }
                     } else {
-                        _uiState.value = _uiState.value.copy(
-                            isCheckingForAppUpdate = false,
-                            availableUpdateInfo = null,
-                            successMessage = "Lectures is up to date (v${BuildConfig.VERSION_NAME})."
-                        )
+                        _uiState.update {
+                            it.copy(
+                                isCheckingForAppUpdate = false,
+                                availableUpdateInfo = null,
+                                successMessage = "Lectures is up to date (v${BuildConfig.VERSION_NAME})."
+                            )
+                        }
                     }
                 },
                 onFailure = { error ->
@@ -591,10 +636,12 @@ class SettingsViewModel(
                     } else {
                         "Check for updates failed: ${error.localizedMessage ?: "Network error"}"
                     }
-                    _uiState.value = _uiState.value.copy(
-                        isCheckingForAppUpdate = false,
-                        errorMessage = msg
-                    )
+                    _uiState.update {
+                        it.copy(
+                            isCheckingForAppUpdate = false,
+                            errorMessage = msg
+                        )
+                    }
                 }
             )
         }
@@ -602,12 +649,12 @@ class SettingsViewModel(
 
     fun openUpdateDialog() {
         if (_uiState.value.availableUpdateInfo != null) {
-            _uiState.value = _uiState.value.copy(showAppUpdateDialog = true)
+            _uiState.update { it.copy(showAppUpdateDialog = true) }
         }
     }
 
     fun dismissUpdateDialog() {
-        _uiState.value = _uiState.value.copy(showAppUpdateDialog = false)
+        _uiState.update { it.copy(showAppUpdateDialog = false) }
     }
 
     fun exportUserDataBackup(targetUri: Uri) {
@@ -633,21 +680,25 @@ class SettingsViewModel(
                 }
 
                 val folderSuffix = if (foldersCount > 0) ", $foldersCount folders" else ""
-                _uiState.value = _uiState.value.copy(
-                    successMessage = "Backup exported ($notesCount notes$folderSuffix, $eventsCount events, $tasksCount tasks)."
-                )
+                _uiState.update {
+                    it.copy(
+                        successMessage = "Backup exported ($notesCount notes$folderSuffix, $eventsCount events, $tasksCount tasks)."
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Backup export failed: ${e.localizedMessage ?: "Storage error"}"
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Backup export failed: ${e.localizedMessage ?: "Storage error"}"
+                    )
+                }
             }
         }
     }
 
     fun importUserDataBackup(sourceUri: Uri) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isBackingUpUserData = true, errorMessage = null, successMessage = null)
+            _uiState.update { it.copy(isBackingUpUserData = true, errorMessage = null, successMessage = null) }
             try {
                 val rawJson = withContext(ioDispatcher) {
                     val stream = getApplication<Application>().contentResolver.openInputStream(sourceUri)
@@ -672,35 +723,41 @@ class SettingsViewModel(
                 restoreBackupFromJsonInternal(rawJson)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    isBackingUpUserData = false,
-                    errorMessage = "Backup import failed: ${e.localizedMessage ?: "Invalid file"}"
-                )
+                _uiState.update {
+                    it.copy(
+                        isBackingUpUserData = false,
+                        errorMessage = "Backup import failed: ${e.localizedMessage ?: "Invalid file"}"
+                    )
+                }
             }
         }
     }
 
     internal suspend fun importUserDataFromJson(rawJson: String): Result<Triple<Int, Int, Int>> {
-        _uiState.value = _uiState.value.copy(isBackingUpUserData = true, errorMessage = null, successMessage = null)
+        _uiState.update { it.copy(isBackingUpUserData = true, errorMessage = null, successMessage = null) }
         return restoreBackupFromJsonInternal(rawJson)
     }
 
     private suspend fun restoreBackupFromJsonInternal(rawJson: String): Result<Triple<Int, Int, Int>> {
         return try {
             val parsed = SettingsBackupExporter.parseBackupJson(rawJson).getOrElse { err ->
-                _uiState.value = _uiState.value.copy(
-                    isBackingUpUserData = false,
-                    errorMessage = err.message ?: "Backup import failed."
-                )
+                _uiState.update {
+                    it.copy(
+                        isBackingUpUserData = false,
+                        errorMessage = err.message ?: "Backup import failed."
+                    )
+                }
                 return Result.failure(err)
             }
 
             if (parsed.notes.isEmpty() && parsed.events.isEmpty() && parsed.assignments.isEmpty() && parsed.folders.isEmpty()) {
                 val emptyErr = IllegalArgumentException("The selected backup file contains no notes, folders, tasks, or custom events.")
-                _uiState.value = _uiState.value.copy(
-                    isBackingUpUserData = false,
-                    errorMessage = emptyErr.message
-                )
+                _uiState.update {
+                    it.copy(
+                        isBackingUpUserData = false,
+                        errorMessage = emptyErr.message
+                    )
+                }
                 return Result.failure(emptyErr)
             }
 
@@ -739,24 +796,28 @@ class SettingsViewModel(
                 cloudSyncStatus?.status == SyncState.ERROR -> " Saved locally; cloud sync queued."
                 else -> " Synced to Cloud."
             }
-            _uiState.value = _uiState.value.copy(
-                isBackingUpUserData = false,
-                successMessage = "Backup restored ($notesCount notes$folderSuffix, $eventsCount events, $tasksCount tasks).$cloudSuffix"
-            )
+            _uiState.update {
+                it.copy(
+                    isBackingUpUserData = false,
+                    successMessage = "Backup restored ($notesCount notes$folderSuffix, $eventsCount events, $tasksCount tasks).$cloudSuffix"
+                )
+            }
             Result.success(Triple(notesCount, eventsCount, tasksCount))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            _uiState.value = _uiState.value.copy(
-                isBackingUpUserData = false,
-                errorMessage = "Backup import failed: ${e.localizedMessage ?: "Unexpected error"}"
-            )
+            _uiState.update {
+                it.copy(
+                    isBackingUpUserData = false,
+                    errorMessage = "Backup import failed: ${e.localizedMessage ?: "Unexpected error"}"
+                )
+            }
             Result.failure(e)
         }
     }
 
     fun syncTimetable() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, successMessage = null)
+            _uiState.update { it.copy(isSyncing = true, errorMessage = null, successMessage = null) }
             try {
                 var remoteSynced = false
                 var entriesDownloaded = false
@@ -860,30 +921,36 @@ class SettingsViewModel(
                         calendarUpdated -> "Academic calendar updated · $totalEntries cached lectures preserved"
                         else -> "Academic calendar verified · $totalEntries cached lectures preserved"
                     }
-                    _uiState.value = _uiState.value.copy(
-                        isSyncing = false,
-                        lastSyncTime = timeString,
-                        successMessage = successMsg
-                    )
+                    _uiState.update {
+                        it.copy(
+                            isSyncing = false,
+                            lastSyncTime = timeString,
+                            successMessage = successMsg
+                        )
+                    }
                 } else {
-                    _uiState.value = _uiState.value.copy(
-                        isSyncing = false,
-                        successMessage = "Offline mode · $totalEntries cached lectures preserved (cloud unreachable)"
-                    )
+                    _uiState.update {
+                        it.copy(
+                            isSyncing = false,
+                            successMessage = "Offline mode · $totalEntries cached lectures preserved (cloud unreachable)"
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    isSyncing = false,
-                    errorMessage = "Synchronization failed: ${e.localizedMessage ?: "Unknown network/database error"}"
-                )
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        errorMessage = "Synchronization failed: ${e.localizedMessage ?: "Unknown network/database error"}"
+                    )
+                }
             }
         }
     }
 
     fun resetAllNotes(onComplete: () -> Unit) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isResetting = true, errorMessage = null)
+            _uiState.update { it.copy(isResetting = true, errorMessage = null) }
             try {
                 val syncStatus = withContext(NonCancellable + ioDispatcher) {
                     val notesWithAlarms = repository.getNotesWithAlarms()
@@ -907,24 +974,28 @@ class SettingsViewModel(
                     ResetSyncStatus.QUEUED_OFFLINE -> "All lecture notes, folders, and attachments cleared locally. Cloud reset queued until next sync."
                     ResetSyncStatus.LOCAL_ONLY -> "All lecture notes, folders, attachments, and note alerts have been reset."
                 }
-                _uiState.value = _uiState.value.copy(
-                    isResetting = false,
-                    successMessage = msg
-                )
+                _uiState.update {
+                    it.copy(
+                        isResetting = false,
+                        successMessage = msg
+                    )
+                }
                 onComplete()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    isResetting = false,
-                    errorMessage = "Failed to reset notes: ${e.message}"
-                )
+                _uiState.update {
+                    it.copy(
+                        isResetting = false,
+                        errorMessage = "Failed to reset notes: ${e.message}"
+                    )
+                }
             }
         }
     }
 
     fun resetAllTasks(onComplete: () -> Unit) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isResetting = true, errorMessage = null)
+            _uiState.update { it.copy(isResetting = true, errorMessage = null) }
             try {
                 val syncStatus = withContext(NonCancellable + ioDispatcher) {
                     val tasks = repository.getAssignments().firstOrNull() ?: emptyList()
@@ -945,24 +1016,28 @@ class SettingsViewModel(
                     ResetSyncStatus.QUEUED_OFFLINE -> "All academic tasks and alarms cleared locally. Cloud reset queued until next sync."
                     ResetSyncStatus.LOCAL_ONLY -> "All academic tasks and alarms have been cleared."
                 }
-                _uiState.value = _uiState.value.copy(
-                    isResetting = false,
-                    successMessage = msg
-                )
+                _uiState.update {
+                    it.copy(
+                        isResetting = false,
+                        successMessage = msg
+                    )
+                }
                 onComplete()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    isResetting = false,
-                    errorMessage = "Failed to reset tasks: ${e.message}"
-                )
+                _uiState.update {
+                    it.copy(
+                        isResetting = false,
+                        errorMessage = "Failed to reset tasks: ${e.message}"
+                    )
+                }
             }
         }
     }
 
     fun resetAllCustomEvents(onComplete: () -> Unit) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isResetting = true, errorMessage = null)
+            _uiState.update { it.copy(isResetting = true, errorMessage = null) }
             try {
                 val syncStatus = withContext(NonCancellable + ioDispatcher) {
                     val events = repository.getCustomEvents().firstOrNull() ?: emptyList()
@@ -983,36 +1058,42 @@ class SettingsViewModel(
                     ResetSyncStatus.QUEUED_OFFLINE -> "All personal activities and event alarms cleared locally. Cloud reset queued until next sync."
                     ResetSyncStatus.LOCAL_ONLY -> "All personal activities and event alarms have been cleared."
                 }
-                _uiState.value = _uiState.value.copy(
-                    isResetting = false,
-                    successMessage = msg
-                )
+                _uiState.update {
+                    it.copy(
+                        isResetting = false,
+                        successMessage = msg
+                    )
+                }
                 onComplete()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    isResetting = false,
-                    errorMessage = "Failed to reset custom events: ${e.message}"
-                )
+                _uiState.update {
+                    it.copy(
+                        isResetting = false,
+                        errorMessage = "Failed to reset custom events: ${e.message}"
+                    )
+                }
             }
         }
     }
 
     fun setTelemetryEnabled(enabled: Boolean) {
         analyticsManager.setTelemetryEnabled(enabled)
-        _uiState.value = _uiState.value.copy(
-            telemetryEnabled = enabled,
-            errorMessage = null,
-            successMessage = if (enabled) {
-                "Anonymous diagnostics & usage telemetry enabled."
-            } else {
-                "Anonymous diagnostics paused — no launch or usage telemetry will be sent."
-            }
-        )
+        _uiState.update {
+            it.copy(
+                telemetryEnabled = enabled,
+                errorMessage = null,
+                successMessage = if (enabled) {
+                    "Anonymous diagnostics & usage telemetry enabled."
+                } else {
+                    "Anonymous diagnostics paused — no launch or usage telemetry will be sent."
+                }
+            )
+        }
     }
 
     fun clearFeedbackMessages() {
-        _uiState.value = _uiState.value.copy(successMessage = null, errorMessage = null)
+        _uiState.update { it.copy(successMessage = null, errorMessage = null) }
     }
 
     companion object {

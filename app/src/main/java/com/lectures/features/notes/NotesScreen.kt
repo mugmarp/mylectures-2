@@ -374,7 +374,9 @@ fun NotesScreen(
                                 try {
                                     searchFocusRequester.requestFocus()
                                 } catch (e: Exception) {
-                                    android.util.Log.d("NotesScreen", "Search focus request ignored: ${e.message}")
+                                    if (com.lectures.BuildConfig.DEBUG) {
+                                        android.util.Log.d("NotesScreen", "Search focus request ignored: ${e.message}")
+                                    }
                                 }
                             }
                             true

@@ -155,8 +155,8 @@ internal fun QuickAddTaskForm(
         listOf(
             Triple(
                 "High",
-                if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48),
-                if (isDark) Color(0xFFFB7185).copy(alpha = 0.18f) else ext.dangerBg
+                ext.dangerText,
+                ext.dangerBg
             ),
             Triple(
                 "Medium",

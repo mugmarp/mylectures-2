@@ -17,7 +17,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -116,7 +120,7 @@ class CalendarViewModel(
                 val prog = pref?.trim()?.ifEmpty { null }
                 val current = _uiState.value.currentProgramme
                 if (prog != null && prog != current) {
-                    _uiState.value = _uiState.value.copy(currentProgramme = prog)
+                    _uiState.update { it.copy(currentProgramme = prog) }
                     loadSchedule(prog)
                 } else if (prog != null && _uiState.value.entries.isEmpty() && scheduleJob == null) {
                     loadSchedule(prog)
@@ -127,24 +131,47 @@ class CalendarViewModel(
         // Observe assignments
         viewModelScope.launch {
             repository.getAssignments().collect { list ->
-                _uiState.value = _uiState.value.copy(assignments = list)
+                _uiState.update { it.copy(assignments = list) }
             }
         }
 
         // Observe custom activities / events
         viewModelScope.launch {
             repository.getCustomEvents().collect { events ->
-                _uiState.value = _uiState.value.copy(customEvents = events)
+                _uiState.update { it.copy(customEvents = events) }
             }
         }
 
-        // Observe lecture notes and class alarms
+        // Observe lecture notes and class alarms scoped to active schedule entries
         viewModelScope.launch {
-            repository.getAllNotes().collect { notesList ->
-                _uiState.value = _uiState.value.copy(
-                    notes = notesList.associateBy { it.naturalKey }
-                )
+            val activeKeysFlow = _uiState
+                .map { it.entries }
+                .distinctUntilChanged { a, b -> a === b }
+                .map { entries -> entries.mapTo(HashSet()) { it.naturalKey } }
+                .distinctUntilChanged()
+            combine(activeKeysFlow, repository.getAllNotes()) { activeKeys, notesList ->
+                if (activeKeys.isEmpty()) {
+                    emptyMap()
+                } else {
+                    notesList
+                        .filter { !it.isDeleted && it.naturalKey in activeKeys }
+                        .associateBy { it.naturalKey }
+                }
             }
+                .distinctUntilChanged { oldMap, newMap ->
+                    oldMap.size == newMap.size && oldMap.all { (key, oldNote) ->
+                        val newNote = newMap[key] ?: return@all false
+                        oldNote.content == newNote.content &&
+                            oldNote.alarmMinutes == newNote.alarmMinutes &&
+                            oldNote.colourTag == newNote.colourTag &&
+                            oldNote.title == newNote.title &&
+                            oldNote.tag == newNote.tag &&
+                            oldNote.attachedClass == newNote.attachedClass
+                    }
+                }
+                .collect { relevantNotes ->
+                    _uiState.update { it.copy(notes = relevantNotes) }
+                }
         }
 
         // Refresh academic contexts and milestones whenever remote calendar updates apply
@@ -156,7 +183,7 @@ class CalendarViewModel(
     }
 
     fun setTabMode(mode: CalendarTabMode) {
-        _uiState.value = _uiState.value.copy(activeTabMode = mode)
+        _uiState.update { it.copy(activeTabMode = mode) }
     }
 
     fun addCustomEvent(event: CustomEvent) {
@@ -193,17 +220,19 @@ class CalendarViewModel(
     }
 
     fun setFilter(filter: CalendarFilter) {
-        _uiState.value = _uiState.value.copy(selectedFilter = filter)
+        _uiState.update { it.copy(selectedFilter = filter) }
     }
 
     private fun loadSchedule(programme: String) {
         scheduleJob?.cancel()
         scheduleJob = viewModelScope.launch {
             repository.getLocalSchedule(programme).collect { entriesList ->
-                _uiState.value = _uiState.value.copy(
-                    entries = entriesList,
-                    isLoading = false
-                )
+                _uiState.update {
+                    it.copy(
+                        entries = entriesList,
+                        isLoading = false
+                    )
+                }
             }
         }
     }
@@ -246,19 +275,21 @@ class CalendarViewModel(
             validSelectedDay
         )
 
-        _uiState.value = _uiState.value.copy(
-            yearMonthText = yearMonthText,
-            currentYear = currentYear,
-            currentMonth = currentMonth,
-            daysInMonth = daysInMonth,
-            firstDayOfWeekOffset = firstDayOfWeekOffset,
-            selectedDay = validSelectedDay,
-            selectedDayOfWeek = selectedDayOfWeek,
-            todayDay = todayDay,
-            academicContext = academicContext,
-            monthAcademicContexts = monthContexts,
-            milestones = AcademicCalendarEngine.getMilestonesForAcademicYear()
-        )
+        _uiState.update {
+            it.copy(
+                yearMonthText = yearMonthText,
+                currentYear = currentYear,
+                currentMonth = currentMonth,
+                daysInMonth = daysInMonth,
+                firstDayOfWeekOffset = firstDayOfWeekOffset,
+                selectedDay = validSelectedDay,
+                selectedDayOfWeek = selectedDayOfWeek,
+                todayDay = todayDay,
+                academicContext = academicContext,
+                monthAcademicContexts = monthContexts,
+                milestones = AcademicCalendarEngine.getMilestonesForAcademicYear()
+            )
+        }
     }
 
     fun isTaskDueOnDay(assignment: Assignment, day: Int): Boolean {
@@ -387,11 +418,13 @@ class CalendarViewModel(
             validDay
         )
 
-        _uiState.value = _uiState.value.copy(
-            selectedDay = validDay,
-            selectedDayOfWeek = selectedDayOfWeek,
-            academicContext = academicContext
-        )
+        _uiState.update {
+            it.copy(
+                selectedDay = validDay,
+                selectedDayOfWeek = selectedDayOfWeek,
+                academicContext = academicContext
+            )
+        }
     }
 
     fun previousDay() {
@@ -444,7 +477,7 @@ class CalendarViewModel(
             null
         }
         if (expectedTodayDay != _uiState.value.todayDay) {
-            _uiState.value = _uiState.value.copy(todayDay = expectedTodayDay)
+            _uiState.update { it.copy(todayDay = expectedTodayDay) }
         }
     }
 

@@ -9,6 +9,7 @@ import com.lectures.features.timetable.domain.Assignment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class TasksUiState(
@@ -30,61 +31,70 @@ class TasksViewModel(
     init {
         viewModelScope.launch {
             repository.getAssignments().collect { list ->
-                _uiState.value = _uiState.value.copy(
-                    assignments = list,
-                    isLoading = false
-                )
+                _uiState.update {
+                    it.copy(
+                        assignments = list,
+                        isLoading = false
+                    )
+                }
             }
         }
     }
 
     fun setSearchQuery(query: String) {
-        _uiState.value = _uiState.value.copy(searchQuery = query)
+        _uiState.update { it.copy(searchQuery = query) }
     }
 
     fun setFilter(filter: String) {
-        _uiState.value = _uiState.value.copy(selectedFilter = filter)
+        _uiState.update { it.copy(selectedFilter = filter) }
     }
 
     fun clearMessage() {
-        _uiState.value = _uiState.value.copy(messageSnackbar = null)
+        _uiState.update { it.copy(messageSnackbar = null) }
     }
 
     fun toggleComplete(task: Assignment) {
         val newCompleted = !task.completed
         val previousTasks = _uiState.value.assignments
         // Instant optimistic in-memory update for 0ms UI response
-        val updatedTasks = previousTasks.map {
-            if (it.id == task.id) it.copy(completed = newCompleted) else it
+        _uiState.update { state ->
+            state.copy(
+                assignments = state.assignments.map {
+                    if (it.id == task.id) it.copy(completed = newCompleted) else it
+                }
+            )
         }
-        _uiState.value = _uiState.value.copy(assignments = updatedTasks)
 
         viewModelScope.launch {
             try {
                 repository.updateAssignmentCompletion(task.id, newCompleted)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _uiState.value = _uiState.value.copy(
-                    assignments = previousTasks,
-                    messageSnackbar = "Could not update task. Please try again."
-                )
+                _uiState.update {
+                    it.copy(
+                        assignments = previousTasks,
+                        messageSnackbar = "Could not update task. Please try again."
+                    )
+                }
                 return@launch
             }
             if (newCompleted) {
                 alarmScheduler?.cancelTaskReminder(task.id)
-                _uiState.value = _uiState.value.copy(messageSnackbar = "Task completed • Reminder removed")
+                _uiState.update { it.copy(messageSnackbar = "Task completed • Reminder removed") }
             } else if (task.reminderMinutes != null) {
                 if (repository.etagStore.isNotificationsEnabled()) {
                     val scheduled = alarmScheduler?.scheduleTaskReminder(task.copy(completed = false)) == true
-                    _uiState.value = _uiState.value.copy(
-                        messageSnackbar = if (scheduled) {
-                            "Task reactivated • Reminder restored"
-                        } else {
-                            "Task reactivated • Due time has already passed"
-                        }
-                    )
+                    _uiState.update {
+                        it.copy(
+                            messageSnackbar = if (scheduled) {
+                                "Task reactivated • Reminder restored"
+                            } else {
+                                "Task reactivated • Due time has already passed"
+                            }
+                        )
+                    }
                 } else {
-                    _uiState.value = _uiState.value.copy(messageSnackbar = "Task reactivated (Quiet Mode active — alert paused)")
+                    _uiState.update { it.copy(messageSnackbar = "Task reactivated (Quiet Mode active — alert paused)") }
                 }
             }
         }
@@ -94,7 +104,7 @@ class TasksViewModel(
         viewModelScope.launch {
             alarmScheduler?.cancelTaskReminder(id)
             repository.deleteAssignment(id)
-            _uiState.value = _uiState.value.copy(messageSnackbar = "Task deleted • Alarm cancelled")
+            _uiState.update { it.copy(messageSnackbar = "Task deleted • Alarm cancelled") }
         }
     }
 
@@ -119,16 +129,18 @@ class TasksViewModel(
             val generatedId = repository.saveAssignment(task)
             if (reminderMinutes != null && generatedId > 0) {
                 if (!repository.etagStore.isNotificationsEnabled()) {
-                    _uiState.value = _uiState.value.copy(messageSnackbar = "Task saved (Quiet Mode active — alerts paused)")
+                    _uiState.update { it.copy(messageSnackbar = "Task saved (Quiet Mode active — alerts paused)") }
                 } else {
                     val savedTask = task.copy(id = generatedId)
                     val scheduled = alarmScheduler?.scheduleTaskReminder(savedTask) == true
-                    _uiState.value = _uiState.value.copy(
-                        messageSnackbar = if (scheduled) "Task saved • Alarm reminder scheduled" else "Task saved"
-                    )
+                    _uiState.update {
+                        it.copy(
+                            messageSnackbar = if (scheduled) "Task saved • Alarm reminder scheduled" else "Task saved"
+                        )
+                    }
                 }
             } else {
-                _uiState.value = _uiState.value.copy(messageSnackbar = "Task saved")
+                _uiState.update { it.copy(messageSnackbar = "Task saved") }
             }
         }
     }
@@ -139,24 +151,28 @@ class TasksViewModel(
             alarmScheduler?.cancelTaskReminder(task.id)
             if (task.reminderMinutes != null && !task.completed) {
                 if (!repository.etagStore.isNotificationsEnabled()) {
-                    _uiState.value = _uiState.value.copy(messageSnackbar = "Task updated (Quiet Mode active — alerts paused)")
+                    _uiState.update { it.copy(messageSnackbar = "Task updated (Quiet Mode active — alerts paused)") }
                 } else {
                     val scheduled = alarmScheduler?.scheduleTaskReminder(task) == true
-                    _uiState.value = _uiState.value.copy(
-                        messageSnackbar = if (scheduled) "Task updated • Alarm rescheduled" else "Task updated"
-                    )
+                    _uiState.update {
+                        it.copy(
+                            messageSnackbar = if (scheduled) "Task updated • Alarm rescheduled" else "Task updated"
+                        )
+                    }
                 }
             } else {
-                _uiState.value = _uiState.value.copy(messageSnackbar = "Task updated")
+                _uiState.update { it.copy(messageSnackbar = "Task updated") }
             }
         }
     }
 
     fun triggerTestReminder(task: Assignment, delaySeconds: Int = 3) {
         alarmScheduler?.scheduleTestReminder(task, delaySeconds)
-        _uiState.value = _uiState.value.copy(
-            messageSnackbar = "Test reminder scheduled for ${delaySeconds}s from now!"
-        )
+        _uiState.update {
+            it.copy(
+                messageSnackbar = "Test reminder scheduled for ${delaySeconds}s from now!"
+            )
+        }
     }
 
     companion object {

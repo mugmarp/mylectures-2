@@ -1483,7 +1483,9 @@ fun NoteEditorScreen(
                                                     indication = null
                                                 ) {
                                                     try { editorFocusRequester.requestFocus() } catch (e: Exception) {
-                                                        android.util.Log.d("NoteEditorScreen", "Editor focus request ignored: ${e.message}")
+                                                        if (com.lectures.BuildConfig.DEBUG) {
+                                                            android.util.Log.d("NoteEditorScreen", "Editor focus request ignored: ${e.message}")
+                                                        }
                                                     }
                                                 }
                                         ) {
@@ -1942,7 +1944,9 @@ fun NoteEditorScreen(
                                         indication = null
                                     ) {
                                         try { editorFocusRequester.requestFocus() } catch (e: Exception) {
-                                            android.util.Log.d("NoteEditorScreen", "Editor focus request ignored: ${e.message}")
+                                            if (com.lectures.BuildConfig.DEBUG) {
+                                                android.util.Log.d("NoteEditorScreen", "Editor focus request ignored: ${e.message}")
+                                            }
                                         }
                                     }
                                 } else mod

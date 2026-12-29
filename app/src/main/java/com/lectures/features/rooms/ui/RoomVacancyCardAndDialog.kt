@@ -85,9 +85,9 @@ fun RoomVacancyCard(
     val primaryColor = MaterialTheme.colorScheme.primary
 
     val statusColor = when {
-        !room.isStudyFriendly -> Color(0xFF8B5CF6)
+        !room.isStudyFriendly -> MaterialTheme.colorScheme.tertiary
         status.isOccupied -> ext.dangerIcon
-        room.isPermanentlyVacant -> Color(0xFF0EA5E9)
+        room.isPermanentlyVacant -> ext.infoText
         status.gapMinutes >= 60 || status.freeUntil == "Rest of day" -> ext.successIcon
         else -> ext.warningIcon
     }
@@ -454,13 +454,13 @@ internal fun RoomScheduleInspectorContent(
                     if (showCustomNotes) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF8B5CF6).copy(alpha = 0.12f),
+                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = cleanNotes,
                                 fontSize = 12.sp,
-                                color = Color(0xFF8B5CF6),
+                                color = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.padding(10.dp)
                             )
                         }

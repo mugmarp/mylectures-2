@@ -38,6 +38,9 @@ interface AssignmentDao {
     @Query("SELECT COUNT(*) FROM assignments WHERE isDeleted = 0")
     suspend fun getCount(): Int
 
+    @Query("SELECT COUNT(*) FROM assignments WHERE isDeleted = 0")
+    fun getActiveCount(): Flow<Int>
+
     @Query("UPDATE assignments SET completed = :completed, updatedAt = :timestamp WHERE id = :id")
     suspend fun updateCompletion(id: Long, completed: Boolean, timestamp: Long = System.currentTimeMillis())
 

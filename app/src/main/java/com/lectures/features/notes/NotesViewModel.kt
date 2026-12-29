@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal data class ParsedNoteSearchQuery(
@@ -128,7 +129,7 @@ class NotesViewModel(
             repository.onboardingDataStore?.notesExplorerModeFlow?.collect { modeStr ->
                 val mode = NotesExplorerMode.fromPref(modeStr)
                 if (_uiState.value.explorerMode != mode) {
-                    _uiState.value = _uiState.value.copy(explorerMode = mode)
+                    _uiState.update { it.copy(explorerMode = mode) }
                 }
             }
         }
@@ -136,7 +137,7 @@ class NotesViewModel(
         viewModelScope.launch {
             repository.onboardingDataStore?.expandedFolderIdsFlow?.collect { ids ->
                 if (_uiState.value.expandedFolderIds != ids) {
-                    _uiState.value = _uiState.value.copy(expandedFolderIds = ids)
+                    _uiState.update { it.copy(expandedFolderIds = ids) }
                 }
             }
         }
@@ -154,7 +155,7 @@ class NotesViewModel(
                 if (!state.isLoading) {
                     val resolved = resolvePersistedFilter(savedFilter, state.foldersById)
                     if (resolved != state.selectedFilter) {
-                        _uiState.value = state.copy(selectedFilter = resolved)
+                        _uiState.update { it.copy(selectedFilter = resolved) }
                         scheduleFilterAndSort(
                             notes = state.notes,
                             folders = state.folders,
@@ -266,23 +267,25 @@ class NotesViewModel(
                     )
                 }
 
-                _uiState.value = _uiState.value.copy(
-                    notes = notesList,
-                    filteredNotes = filtered,
-                    folders = foldersList,
-                    folderTree = folderTree,
-                    foldersById = activeFoldersById,
-                    unfiledCount = unfiledCount,
-                    selectedFilter = currentFilter,
-                    selectedNoteKeys = validSelection,
-                    availableCourses = coursesMap.values.toList(),
-                    availableInlineTags = inlineTags,
-                    checklistCount = checklistCount,
-                    inlineTagCounts = inlineTagCounts,
-                    timetableClasses = entries,
-                    userProgramme = programme,
-                    isLoading = false
-                )
+                _uiState.update {
+                    it.copy(
+                        notes = notesList,
+                        filteredNotes = filtered,
+                        folders = foldersList,
+                        folderTree = folderTree,
+                        foldersById = activeFoldersById,
+                        unfiledCount = unfiledCount,
+                        selectedFilter = currentFilter,
+                        selectedNoteKeys = validSelection,
+                        availableCourses = coursesMap.values.toList(),
+                        availableInlineTags = inlineTags,
+                        checklistCount = checklistCount,
+                        inlineTagCounts = inlineTagCounts,
+                        timetableClasses = entries,
+                        userProgramme = programme,
+                        isLoading = false
+                    )
+                }
             }
         }
     }
@@ -350,9 +353,10 @@ class NotesViewModel(
                 sortOrder = sortOrder,
                 metaCache = metaSnapshot
             )
-            val latest = _uiState.value
-            if (latest.searchQuery == query && latest.selectedFilter == filter && latest.sortOrder == sortOrder) {
-                _uiState.value = latest.copy(filteredNotes = filtered)
+            _uiState.update { latest ->
+                if (latest.searchQuery == query && latest.selectedFilter == filter && latest.sortOrder == sortOrder) {
+                    latest.copy(filteredNotes = filtered)
+                } else latest
             }
             return
         }
@@ -368,16 +372,17 @@ class NotesViewModel(
                     metaCache = metaSnapshot
                 )
             }
-            val latest = _uiState.value
-            if (latest.searchQuery == query && latest.selectedFilter == filter && latest.sortOrder == sortOrder) {
-                _uiState.value = latest.copy(filteredNotes = filtered)
+            _uiState.update { latest ->
+                if (latest.searchQuery == query && latest.selectedFilter == filter && latest.sortOrder == sortOrder) {
+                    latest.copy(filteredNotes = filtered)
+                } else latest
             }
         }
     }
 
     fun onSearchQueryChanged(query: String) {
         val state = _uiState.value
-        _uiState.value = state.copy(searchQuery = query)
+        _uiState.update { it.copy(searchQuery = query) }
         scheduleFilterAndSort(state.notes, state.folders, state.foldersById, query, state.selectedFilter, state.sortOrder)
     }
 
@@ -385,30 +390,33 @@ class NotesViewModel(
         hasRestoredFolderFilter = true
         pendingRestoredFilter = null
         val state = _uiState.value
-        _uiState.value = state.copy(selectedFilter = filter)
+        _uiState.update { it.copy(selectedFilter = filter) }
         persistActiveFolderFilter(filter)
         scheduleFilterAndSort(state.notes, state.folders, state.foldersById, state.searchQuery, filter, state.sortOrder)
     }
 
     fun onSortOrderSelected(order: NoteSortOrder) {
         val state = _uiState.value
-        _uiState.value = state.copy(sortOrder = order)
+        _uiState.update { it.copy(sortOrder = order) }
         scheduleFilterAndSort(state.notes, state.folders, state.foldersById, state.searchQuery, state.selectedFilter, order)
     }
 
     fun onExplorerModeSelected(mode: NotesExplorerMode) {
-        _uiState.value = _uiState.value.copy(explorerMode = mode)
+        _uiState.update { it.copy(explorerMode = mode) }
         viewModelScope.launch {
             repository.onboardingDataStore?.setNotesExplorerMode(mode.prefValue)
         }
     }
 
     fun toggleFolderExpanded(folderId: String) {
-        val current = _uiState.value.expandedFolderIds
-        val next = if (folderId in current) current - folderId else current + folderId
-        _uiState.value = _uiState.value.copy(expandedFolderIds = next)
+        var nextIds: Set<String> = emptySet()
+        _uiState.update { state ->
+            val next = if (folderId in state.expandedFolderIds) state.expandedFolderIds - folderId else state.expandedFolderIds + folderId
+            nextIds = next
+            state.copy(expandedFolderIds = next)
+        }
         viewModelScope.launch {
-            repository.onboardingDataStore?.setExpandedFolderIds(next)
+            repository.onboardingDataStore?.setExpandedFolderIds(nextIds)
         }
     }
 
@@ -416,7 +424,7 @@ class NotesViewModel(
         val current = _uiState.value.expandedFolderIds
         val next = if (expanded) current + folderId else current - folderId
         if (next == current) return
-        _uiState.value = _uiState.value.copy(expandedFolderIds = next)
+        _uiState.update { it.copy(expandedFolderIds = next) }
         viewModelScope.launch {
             repository.onboardingDataStore?.setExpandedFolderIds(next)
         }
@@ -424,14 +432,14 @@ class NotesViewModel(
 
     fun expandAllFolders() {
         val allIds = _uiState.value.folders.map { it.id }.toSet()
-        _uiState.value = _uiState.value.copy(expandedFolderIds = allIds)
+        _uiState.update { it.copy(expandedFolderIds = allIds) }
         viewModelScope.launch {
             repository.onboardingDataStore?.setExpandedFolderIds(allIds)
         }
     }
 
     fun collapseAllFolders() {
-        _uiState.value = _uiState.value.copy(expandedFolderIds = emptySet())
+        _uiState.update { it.copy(expandedFolderIds = emptySet()) }
         viewModelScope.launch {
             repository.onboardingDataStore?.setExpandedFolderIds(emptySet())
         }
@@ -557,9 +565,11 @@ class NotesViewModel(
                     isPinned = note.isPinned
                 )
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Failed to update checklist: ${e.localizedMessage}"
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Failed to update checklist: ${e.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -691,14 +701,18 @@ class NotesViewModel(
                     )
                 }
 
-                _uiState.value = _uiState.value.copy(
-                    userMessage = alarmStatusNote ?: if (courseChangedOnStandalone) "Note moved to $normalizedCourse" else "Note saved successfully",
-                    errorMessage = null
-                )
+                _uiState.update {
+                    it.copy(
+                        userMessage = alarmStatusNote ?: if (courseChangedOnStandalone) "Note moved to $normalizedCourse" else "Note saved successfully",
+                        errorMessage = null
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Failed to save note: ${e.localizedMessage}"
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Failed to save note: ${e.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -708,9 +722,11 @@ class NotesViewModel(
             try {
                 repository.togglePinNote(naturalKey)
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Failed to toggle pin: ${e.localizedMessage}"
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Failed to toggle pin: ${e.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -738,15 +754,19 @@ class NotesViewModel(
                     pendingDeleteAppContext = null
                 }
 
-                _uiState.value = _uiState.value.copy(
-                    lastDeletedNote = snapshot,
-                    userMessage = "Note deleted",
-                    errorMessage = null
-                )
+                _uiState.update {
+                    it.copy(
+                        lastDeletedNote = snapshot,
+                        userMessage = "Note deleted",
+                        errorMessage = null
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Failed to delete note: ${e.localizedMessage}"
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Failed to delete note: ${e.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -766,15 +786,19 @@ class NotesViewModel(
                         classAlarmScheduler?.scheduleClassAlarmFromNote(target, target.alarmMinutes)
                     }
                 }
-                _uiState.value = _uiState.value.copy(
-                    lastDeletedNote = null,
-                    userMessage = "Note restored",
-                    errorMessage = null
-                )
+                _uiState.update {
+                    it.copy(
+                        lastDeletedNote = null,
+                        userMessage = "Note restored",
+                        errorMessage = null
+                    )
+                }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = "Failed to restore note: ${e.localizedMessage}"
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Failed to restore note: ${e.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -810,14 +834,18 @@ class NotesViewModel(
                 if (parentId != null) {
                     setFolderExpanded(parentId, true)
                 }
-                _uiState.value = _uiState.value.copy(
-                    userMessage = "Created folder \"${created.name}\"",
-                    errorMessage = null
-                )
+                _uiState.update {
+                    it.copy(
+                        userMessage = "Created folder \"${created.name}\"",
+                        errorMessage = null
+                    )
+                }
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = err.message ?: "Could not create folder."
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = err.message ?: "Could not create folder."
+                    )
+                }
             }
             onResult?.invoke(result)
         }
@@ -832,14 +860,18 @@ class NotesViewModel(
         viewModelScope.launch {
             val result = repository.renameOrRecolorFolder(folderId, newName, newColorHex)
             result.onSuccess { updated ->
-                _uiState.value = _uiState.value.copy(
-                    userMessage = "Updated folder \"${updated.name}\"",
-                    errorMessage = null
-                )
+                _uiState.update {
+                    it.copy(
+                        userMessage = "Updated folder \"${updated.name}\"",
+                        errorMessage = null
+                    )
+                }
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = err.message ?: "Could not update folder."
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = err.message ?: "Could not update folder."
+                    )
+                }
             }
             onResult?.invoke(result)
         }
@@ -857,14 +889,18 @@ class NotesViewModel(
                     setFolderExpanded(newParentId, true)
                 }
                 val dest = if (newParentId != null) _uiState.value.foldersById[newParentId]?.name ?: "folder" else "Root"
-                _uiState.value = _uiState.value.copy(
-                    userMessage = "Moved \"${moved.name}\" to $dest",
-                    errorMessage = null
-                )
+                _uiState.update {
+                    it.copy(
+                        userMessage = "Moved \"${moved.name}\" to $dest",
+                        errorMessage = null
+                    )
+                }
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = err.message ?: "Could not move folder."
-                )
+                _uiState.update {
+                    it.copy(
+                        errorMessage = err.message ?: "Could not move folder."
+                    )
+                }
             }
             onResult?.invoke(result)
         }
@@ -890,14 +926,16 @@ class NotesViewModel(
                     persistActiveFolderFilter(nextFilter)
                 }
                 flushPendingDeletedAttachment()
-                _uiState.value = _uiState.value.copy(
-                    selectedFilter = nextFilter,
-                    lastDeletedNote = null,
-                    lastMoveUndo = null,
-                    lastDeletedFolder = snapshot,
-                    userMessage = "Deleted \"${snapshot.folder.name}\"$noteLabel",
-                    errorMessage = null
-                )
+                _uiState.update {
+                    it.copy(
+                        selectedFilter = nextFilter,
+                        lastDeletedNote = null,
+                        lastMoveUndo = null,
+                        lastDeletedFolder = snapshot,
+                        userMessage = "Deleted \"${snapshot.folder.name}\"$noteLabel",
+                        errorMessage = null
+                    )
+                }
             }
         }
     }
@@ -906,11 +944,13 @@ class NotesViewModel(
         val snapshot = _uiState.value.lastDeletedFolder ?: return
         viewModelScope.launch {
             repository.restoreDeletedFolder(snapshot)
-            _uiState.value = _uiState.value.copy(
-                lastDeletedFolder = null,
-                userMessage = "Restored folder \"${snapshot.folder.name}\"",
-                errorMessage = null
-            )
+            _uiState.update {
+                it.copy(
+                    lastDeletedFolder = null,
+                    userMessage = "Restored folder \"${snapshot.folder.name}\"",
+                    errorMessage = null
+                )
+            }
         }
     }
 
@@ -925,7 +965,7 @@ class NotesViewModel(
             if (previous.isEmpty()) return@launch
             val changedCount = previous.count { (_, oldFid) -> oldFid != folderId }
             if (changedCount == 0) {
-                _uiState.value = _uiState.value.copy(selectedNoteKeys = emptySet())
+                _uiState.update { it.copy(selectedNoteKeys = emptySet()) }
                 return@launch
             }
             val destLabel = if (folderId != null) {
@@ -938,14 +978,16 @@ class NotesViewModel(
             }
             flushPendingDeletedAttachment()
             val msg = if (changedCount == 1) "Moved note to $destLabel" else "Moved $changedCount notes to $destLabel"
-            _uiState.value = _uiState.value.copy(
-                selectedNoteKeys = emptySet(),
-                lastDeletedNote = null,
-                lastDeletedFolder = null,
-                lastMoveUndo = MoveNotesUndoSnapshot(previous, destLabel),
-                userMessage = msg,
-                errorMessage = null
-            )
+            _uiState.update {
+                it.copy(
+                    selectedNoteKeys = emptySet(),
+                    lastDeletedNote = null,
+                    lastDeletedFolder = null,
+                    lastMoveUndo = MoveNotesUndoSnapshot(previous, destLabel),
+                    userMessage = msg,
+                    errorMessage = null
+                )
+            }
         }
     }
 
@@ -953,41 +995,48 @@ class NotesViewModel(
         val snapshot = _uiState.value.lastMoveUndo ?: return
         viewModelScope.launch {
             repository.restoreNotesFolderAssignments(snapshot.previousFolderByNoteKey)
-            _uiState.value = _uiState.value.copy(
-                lastMoveUndo = null,
-                userMessage = "Move undone",
-                errorMessage = null
-            )
+            _uiState.update {
+                it.copy(
+                    lastMoveUndo = null,
+                    userMessage = "Move undone",
+                    errorMessage = null
+                )
+            }
         }
     }
 
     fun toggleNoteSelection(naturalKey: String) {
-        val current = _uiState.value.selectedNoteKeys
-        val next = if (naturalKey in current) current - naturalKey else current + naturalKey
-        _uiState.value = _uiState.value.copy(selectedNoteKeys = next)
+        _uiState.update { state ->
+            val current = state.selectedNoteKeys
+            val next = if (naturalKey in current) current - naturalKey else current + naturalKey
+            state.copy(selectedNoteKeys = next)
+        }
     }
 
     fun selectNoteRange(targetKey: String) {
-        val visibleKeys = _uiState.value.filteredNotes.map { it.naturalKey }
-        val current = _uiState.value.selectedNoteKeys
-        val anchorKey = current.lastOrNull()
-        if (anchorKey == null) {
-            _uiState.value = _uiState.value.copy(selectedNoteKeys = setOf(targetKey))
-            return
+        _uiState.update { state ->
+            val visibleKeys = state.filteredNotes.map { it.naturalKey }
+            val current = state.selectedNoteKeys
+            val anchorKey = current.lastOrNull()
+            if (anchorKey == null) {
+                state.copy(selectedNoteKeys = setOf(targetKey))
+            } else {
+                val a = visibleKeys.indexOf(anchorKey)
+                val b = visibleKeys.indexOf(targetKey)
+                if (a == -1 || b == -1) {
+                    val next = if (targetKey in current) current - targetKey else current + targetKey
+                    state.copy(selectedNoteKeys = next)
+                } else {
+                    val range = visibleKeys.subList(minOf(a, b), maxOf(a, b) + 1)
+                    state.copy(selectedNoteKeys = current + range)
+                }
+            }
         }
-        val a = visibleKeys.indexOf(anchorKey)
-        val b = visibleKeys.indexOf(targetKey)
-        if (a == -1 || b == -1) {
-            toggleNoteSelection(targetKey)
-            return
-        }
-        val range = visibleKeys.subList(minOf(a, b), maxOf(a, b) + 1)
-        _uiState.value = _uiState.value.copy(selectedNoteKeys = current + range)
     }
 
     fun clearSelection() {
-        if (_uiState.value.selectedNoteKeys.isNotEmpty()) {
-            _uiState.value = _uiState.value.copy(selectedNoteKeys = emptySet())
+        _uiState.update { state ->
+            if (state.selectedNoteKeys.isNotEmpty()) state.copy(selectedNoteKeys = emptySet()) else state
         }
     }
 
@@ -1010,22 +1059,26 @@ class NotesViewModel(
                 pinned -> "Pinned $changedCount note(s)"
                 else -> "Unpinned $changedCount note(s)"
             }
-            _uiState.value = _uiState.value.copy(
-                selectedNoteKeys = emptySet(),
-                userMessage = msg
-            )
+            _uiState.update {
+                it.copy(
+                    selectedNoteKeys = emptySet(),
+                    userMessage = msg
+                )
+            }
         }
     }
 
     fun clearFeedback() {
         val hadPendingDelete = pendingDeleteAttachmentPath != null
-        _uiState.value = _uiState.value.copy(
-            userMessage = null,
-            errorMessage = null,
-            lastDeletedNote = null,
-            lastDeletedFolder = null,
-            lastMoveUndo = null
-        )
+        _uiState.update {
+            it.copy(
+                userMessage = null,
+                errorMessage = null,
+                lastDeletedNote = null,
+                lastDeletedFolder = null,
+                lastMoveUndo = null
+            )
+        }
         if (hadPendingDelete) {
             viewModelScope.launch { flushPendingDeletedAttachment() }
         }

@@ -47,7 +47,9 @@ object TaskDateTimeParser {
                     return parsed
                 }
             } catch (e: Exception) {
-                android.util.Log.d("TaskDateTimeParser", "Pattern '$pattern' parse skipped for '$dateStr': ${e.message}")
+                if (com.lectures.BuildConfig.DEBUG) {
+                    android.util.Log.d("TaskDateTimeParser", "Pattern '$pattern' parse skipped for '$dateStr': ${e.message}")
+                }
             }
         }
         return null

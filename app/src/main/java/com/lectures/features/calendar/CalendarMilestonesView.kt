@@ -13,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,12 +68,12 @@ internal fun AcademicMilestoneCard(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = when (milestone.phase) {
-                        AcademicPhase.EXAMINATIONS -> Color(0xFFEF4444).copy(alpha = 0.15f)
-                        AcademicPhase.MID_SEM_TESTS -> Color(0xFFF59E0B).copy(alpha = 0.15f)
-                        AcademicPhase.REVISION -> Color(0xFF8B5CF6).copy(alpha = 0.15f)
+                        AcademicPhase.EXAMINATIONS -> ext.dangerBg
+                        AcademicPhase.MID_SEM_TESTS -> ext.warningBg
+                        AcademicPhase.REVISION -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
                         AcademicPhase.TEACHING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                        AcademicPhase.ORIENTATION -> Color(0xFF10B981).copy(alpha = 0.15f)
-                        AcademicPhase.RECESS -> Color(0xFF6B7280).copy(alpha = 0.15f)
+                        AcademicPhase.ORIENTATION -> ext.successBg
+                        AcademicPhase.RECESS -> ext.surfaceElevated
                     }
                 ) {
                     Text(
@@ -82,12 +81,12 @@ internal fun AcademicMilestoneCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = when (milestone.phase) {
-                            AcademicPhase.EXAMINATIONS -> Color(0xFFEF4444)
-                            AcademicPhase.MID_SEM_TESTS -> Color(0xFFF59E0B)
-                            AcademicPhase.REVISION -> Color(0xFF8B5CF6)
+                            AcademicPhase.EXAMINATIONS -> ext.dangerText
+                            AcademicPhase.MID_SEM_TESTS -> ext.warningText
+                            AcademicPhase.REVISION -> MaterialTheme.colorScheme.tertiary
                             AcademicPhase.TEACHING -> MaterialTheme.colorScheme.primary
-                            AcademicPhase.ORIENTATION -> Color(0xFF10B981)
-                            AcademicPhase.RECESS -> Color(0xFF6B7280)
+                            AcademicPhase.ORIENTATION -> ext.successText
+                            AcademicPhase.RECESS -> ext.textMuted
                         },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
