@@ -39,9 +39,15 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
     lateinit var onboardingDataStore: OnboardingDataStore
     lateinit var repository: TimetableRepository
     lateinit var syncRepository: SyncRepository
-    lateinit var dataLoader: DataLoader
-    lateinit var feedbackManager: com.lectures.features.feedback.FeedbackManager
-    lateinit var analyticsManager: com.lectures.core.analytics.AnalyticsManager
+    val dataLoader: DataLoader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DataLoader(this, database)
+    }
+    val feedbackManager: com.lectures.features.feedback.FeedbackManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.lectures.features.feedback.FeedbackManager(this, etagStore)
+    }
+    val analyticsManager: com.lectures.core.analytics.AnalyticsManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.lectures.core.analytics.AnalyticsManager(this)
+    }
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -106,7 +112,6 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
 
         etagStore = ETagStore(this)
         onboardingDataStore = OnboardingDataStore(this)
-        dataLoader = DataLoader(this, database)
 
         // Defer FirebaseFirestore.getInstance() until first background sync call
         syncRepository = SyncRepository(database, lazyDefaultFirestore = true)
@@ -120,27 +125,22 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
             folderDao = database.noteFolderDao()
         )
 
-        feedbackManager = com.lectures.features.feedback.FeedbackManager(this, etagStore)
-        analyticsManager = com.lectures.core.analytics.AnalyticsManager(this)
-
         if (isUnitTestEnvironment()) {
             firebaseReady.complete(Unit)
         } else {
             // Move all non-frame-critical initialization off the main thread so Activity renders immediately.
             applicationScope.launch {
-                // Fast local setup that does not touch SQLite or GMS runs immediately
-                com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this@TimetableApplication)
-                com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this@TimetableApplication)
-                com.lectures.core.notification.NotificationHelper.createNotificationChannels(this@TimetableApplication)
-
-                // On returning launches, keep both SQLite seeding checks (DataLoader) and the
-                // ~80ms GMS/Play Integrity APK load out of TimetableViewModel's cold DB open and Frames 1-3.
+                // On returning launches, defer asset/prefs/NotificationManager IPC, SQLite seeding checks
+                // (DataLoader), and the ~80ms GMS/Play Integrity APK load until after Frames 1-2 render.
                 if (etagStore.isOnboardingCompleted()) {
                     kotlinx.coroutines.withTimeoutOrNull(1200L) {
                         firstContentRendered.await()
                     }
                     kotlinx.coroutines.delay(100L)
                 }
+                com.lectures.features.calendar.AcademicCalendarEngine.loadFromAssets(this@TimetableApplication)
+                com.lectures.features.calendar.AcademicCalendarEngine.loadCachedOverride(this@TimetableApplication)
+                com.lectures.core.notification.NotificationHelper.createNotificationChannels(this@TimetableApplication)
                 ensureInitialDataLoaded()
                 Log.d("StartupTrace", "initialDataReady at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms")
 

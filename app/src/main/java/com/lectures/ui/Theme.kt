@@ -1,6 +1,6 @@
 package com.lectures.ui
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
@@ -222,7 +222,7 @@ fun AppTheme(
     val (lightContainer, onLightContainer) = AccentLightContainers[safeAccentIndex]
     val (darkContainer, onDarkContainer) = AccentDarkContainers[safeAccentIndex]
 
-    val reducedMotion = rememberPrefersReducedMotion()
+    val reducedMotion = rememberPrefersReducedMotionObserver()
 
     val targetPrimary = if (isDark) primaryDark else primaryColor
     val targetOnPrimary = contrastOnColor(targetPrimary)
@@ -260,30 +260,28 @@ fun AppTheme(
         )
     }
 
-    var fromPalette by remember { mutableStateOf(targetPalette) }
-    var toPalette by remember { mutableStateOf(targetPalette) }
-    val transitionProgress = remember { Animatable(1f) }
+    var palette by remember { mutableStateOf(targetPalette) }
+    var lastTargetPalette by remember { mutableStateOf(targetPalette) }
 
     LaunchedEffect(targetPalette, reducedMotion) {
-        if (targetPalette != toPalette) {
+        if (targetPalette != lastTargetPalette) {
+            val from = palette
+            lastTargetPalette = targetPalette
             if (reducedMotion) {
-                fromPalette = targetPalette
-                toPalette = targetPalette
-                transitionProgress.snapTo(1f)
+                palette = targetPalette
             } else {
-                fromPalette = lerpThemePalette(fromPalette, toPalette, transitionProgress.value)
-                toPalette = targetPalette
-                transitionProgress.snapTo(0f)
-                transitionProgress.animateTo(1f, tween(durationMillis = MotionSpec.THEME_TRANSITION_MS))
+                animate(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = MotionSpec.THEME_TRANSITION_MS)
+                ) { value, _ ->
+                    palette = lerpThemePalette(from, targetPalette, value)
+                }
+                palette = targetPalette
             }
-        } else if (reducedMotion && transitionProgress.value < 1f) {
-            fromPalette = targetPalette
-            transitionProgress.snapTo(1f)
+        } else if (reducedMotion && palette != targetPalette) {
+            palette = targetPalette
         }
-    }
-
-    val palette = remember(fromPalette, toPalette, transitionProgress.value) {
-        lerpThemePalette(fromPalette, toPalette, transitionProgress.value)
     }
     val extendedColors = palette.extended
 
@@ -366,6 +364,7 @@ fun AppTheme(
     CompositionLocalProvider(
         LocalAppTheme provides themeState,
         LocalExtendedColors provides extendedColors,
+        LocalPrefersReducedMotion provides reducedMotion,
         LocalOverscrollConfiguration provides null
     ) {
         MaterialTheme(

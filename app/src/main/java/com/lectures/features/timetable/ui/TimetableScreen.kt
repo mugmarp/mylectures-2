@@ -134,6 +134,7 @@ fun TimetableScreen(
         }
     )
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1500L)
         val app = context.applicationContext as? TimetableApplication
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             app?.analyticsManager?.warmUpCache()

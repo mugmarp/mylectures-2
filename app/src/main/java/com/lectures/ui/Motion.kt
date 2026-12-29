@@ -21,6 +21,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,11 +137,17 @@ private fun readPrefersReducedMotion(context: android.content.Context): Boolean 
 }
 
 /**
- * Checks whether the device has animations disabled via Accessibility / Developer Options
- * (`Settings.Global.ANIMATOR_DURATION_SCALE == 0f`) and reacts dynamically to changes.
+ * CompositionLocal populated once at the theme root so downstream composables read
+ * reduced-motion preference with zero Binder IPC and zero ContentObserver registrations.
+ */
+val LocalPrefersReducedMotion = compositionLocalOf { false }
+
+/**
+ * Observes `Settings.Global.ANIMATOR_DURATION_SCALE` once for the entire composition tree.
+ * Call only from the app root (`AppTheme`) and provide via [LocalPrefersReducedMotion].
  */
 @Composable
-fun rememberPrefersReducedMotion(): Boolean {
+internal fun rememberPrefersReducedMotionObserver(): Boolean {
     val context = LocalContext.current
     var prefersReducedMotion by remember(context) {
         mutableStateOf(readPrefersReducedMotion(context))
@@ -168,6 +175,13 @@ fun rememberPrefersReducedMotion(): Boolean {
 
     return prefersReducedMotion
 }
+
+/**
+ * Returns whether the device has animations disabled via Accessibility / Developer Options
+ * (`Settings.Global.ANIMATOR_DURATION_SCALE == 0f`) from [LocalPrefersReducedMotion].
+ */
+@Composable
+fun rememberPrefersReducedMotion(): Boolean = LocalPrefersReducedMotion.current
 
 /**
  * Shared scale + alpha entrance modifier for modal dialogs and sheets.

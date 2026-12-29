@@ -102,11 +102,11 @@ class MainActivity : ComponentActivity() {
             fallbackRemove = Runnable { removeSplashOnce() }
             // Safety fallback guarantees the overlay cannot remain stuck intercepting touches
             // if the exit animation is canceled or dropped during a startup pause/config change.
-            splashScreenView.view.postDelayed(fallbackRemove, 300L)
+            splashScreenView.view.postDelayed(fallbackRemove, 180L)
             val iconView = splashScreenView.iconView
             splashScreenView.view.animate()
                 .alpha(0f)
-                .setDuration(140L)
+                .setDuration(80L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
                 .setListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: android.animation.Animator) = removeSplashOnce()
@@ -114,10 +114,10 @@ class MainActivity : ComponentActivity() {
                 })
                 .start()
             iconView?.animate()
-                ?.scaleX(1.06f)
-                ?.scaleY(1.06f)
+                ?.scaleX(1.04f)
+                ?.scaleY(1.04f)
                 ?.alpha(0f)
-                ?.setDuration(120L)
+                ?.setDuration(70L)
                 ?.start()
         }
         Log.d("StartupTrace", "MainActivity.onCreate start")
@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val app = application as? TimetableApplication
             val repo = app?.repository
-            val initialThemeModeStr = remember { repo?.getThemeMode() ?: "LIGHT" }
+            val initialThemeModeStr = startupSavedMode.name
             val initialAccentIndex = remember { repo?.etagStore?.getThemeAccent() ?: 0 }
             val themeModeStr by (repo?.themeModePref ?: flowOf(initialThemeModeStr)).collectAsStateWithLifecycle(initialValue = initialThemeModeStr)
             val accentIndex by (repo?.themeAccentPref ?: flowOf(initialAccentIndex)).collectAsStateWithLifecycle(initialValue = initialAccentIndex)
