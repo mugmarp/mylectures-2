@@ -130,6 +130,7 @@ import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.MotionSpec
 import com.lectures.ui.components.AdaptiveSheetOrDialog
 import com.lectures.ui.components.desktopHandCursor
+import com.lectures.ui.components.desktopHoverable
 import com.lectures.ui.rememberLecturesWindow
 import com.lectures.ui.rememberPrefersReducedMotion
 import kotlinx.coroutines.CoroutineScope
@@ -1497,33 +1498,16 @@ fun NoteEditorScreen(
                             )
                             if (!dockedInspectorVisible) {
                                 AssistChip(
-                                    onClick = {
-                                        showDesktopInspector = true
-                                        desktopDrawer = DesktopInspectorDrawer.TEMPLATES
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp)) },
-                                    label = { Text("Templates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.desktopHandCursor()
-                                )
-                                AssistChip(
-                                    onClick = {
-                                        showDesktopInspector = true
-                                        desktopDrawer = DesktopInspectorDrawer.GUIDE
-                                    },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                    label = { Text("Guide", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.desktopHandCursor()
-                                )
-                                AssistChip(
                                     onClick = { showClassPicker = true },
                                     leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
                                     label = {
                                         Text(
-                                            if (attachedClassText.isNotBlank()) attachedClassText.substringBefore(" · ").take(18) else "Attach Class",
+                                            if (attachedClassText.isNotBlank()) attachedClassText.substringBefore(" · ") else "Attach Class",
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 220.dp)
                                         )
                                     },
                                     shape = RoundedCornerShape(12.dp),
@@ -1540,18 +1524,10 @@ fun NoteEditorScreen(
                                     leadingIcon = { Icon(Icons.Outlined.Alarm, contentDescription = null, modifier = Modifier.size(14.dp)) },
                                     label = {
                                         val alertText = if (selectedAlarmMinutes != null) "${selectedAlarmMinutes}m alert" else "Add Alert"
-                                        Text(alertText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text(alertText, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.desktopHandCursor()
-                                )
-                            }
-                            if (effectiveTab != NoteEditorTab.PREVIEW) {
-                                FilterChip(
-                                    selected = showDesktopFormattingBar,
-                                    onClick = { showDesktopFormattingBar = !showDesktopFormattingBar },
-                                    label = { Text("Format", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
-                                    modifier = Modifier.desktopHandCursor().testTag("note_editor_format_toggle")
                                 )
                             }
                         }
@@ -1566,7 +1542,94 @@ fun NoteEditorScreen(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         ) {
-                            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                if (effectiveTab != NoteEditorTab.PREVIEW || !dockedInspectorVisible) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (effectiveTab != NoteEditorTab.PREVIEW) {
+                                            FilterChip(
+                                                selected = showDesktopFormattingBar,
+                                                onClick = { showDesktopFormattingBar = !showDesktopFormattingBar },
+                                                label = {
+                                                    Text(
+                                                        "Format",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                },
+                                                modifier = Modifier.desktopHandCursor().testTag("note_editor_format_toggle")
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.width(1.dp))
+                                        }
+                                        if (!dockedInspectorVisible) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                AssistChip(
+                                                    onClick = {
+                                                        showDesktopInspector = true
+                                                        desktopDrawer = DesktopInspectorDrawer.TEMPLATES
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            Icons.Default.AutoAwesome,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            "Templates",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.desktopHandCursor()
+                                                )
+                                                AssistChip(
+                                                    onClick = {
+                                                        showDesktopInspector = true
+                                                        desktopDrawer = DesktopInspectorDrawer.GUIDE
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            Icons.AutoMirrored.Outlined.HelpOutline,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            "Guide",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.desktopHandCursor()
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                }
+
                                 AnimatedVisibility(visible = effectiveTab != NoteEditorTab.PREVIEW && showDesktopFormattingBar) {
                                     Column {
                                         MarkdownFormattingToolbar(
@@ -1716,8 +1779,12 @@ fun NoteEditorScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(horizontal = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 listOf(
                                     DesktopInspectorDrawer.OUTLINE to "Outline",
@@ -1726,20 +1793,37 @@ fun NoteEditorScreen(
                                     DesktopInspectorDrawer.GUIDE to "Guide"
                                 ).forEach { (drawerMode, label) ->
                                     val active = desktopDrawer == drawerMode
-                                    FilterChip(
-                                        selected = active,
-                                        onClick = { desktopDrawer = drawerMode },
-                                        label = {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .desktopHandCursor()
+                                            .clickable { desktopDrawer = drawerMode },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (active) MaterialTheme.colorScheme.primaryContainer
+                                                    else Color.Transparent
+                                                )
+                                                .desktopHoverable(enabled = !active)
+                                                .padding(horizontal = 4.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                             Text(
-                                                label,
+                                                text = label,
                                                 fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = false
                                             )
-                                        },
-                                        modifier = Modifier.weight(1f).desktopHandCursor()
-                                    )
+                                        }
+                                    }
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

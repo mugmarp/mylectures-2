@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -536,17 +537,14 @@ internal fun PreClassAlertReminderCard(
                     "1h" to 60,
                     (if (selectedAlarmMinutes != null && selectedAlarmMinutes !in listOf(15, 30, 60)) "${selectedAlarmMinutes}m" else "Custom") to selectedAlarmMinutes
                 )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    reminderOptions.forEachIndexed { idx, (label, minutes) ->
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val useSingleRow = maxWidth >= 230.dp
+                    val chipContent: @Composable (Int, String, Int?, Modifier) -> Unit = { idx, label, minutes, chipModifier ->
                         val isSelected = (idx == 4 && selectedAlarmMinutes != null && selectedAlarmMinutes !in listOf(15, 30, 60)) ||
                             (idx < 4 && selectedAlarmMinutes == minutes)
                         Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
+                            modifier = chipModifier
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     if (isSelected) MaterialTheme.colorScheme.primary
@@ -561,17 +559,38 @@ internal fun PreClassAlertReminderCard(
                                         onSelectAlarmMinutes(minutes)
                                     }
                                 }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = if (useSingleRow) 4.dp else 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 12.sp,
+                                fontSize = if (useSingleRow) 11.5.sp else 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false
                             )
+                        }
+                    }
+
+                    if (useSingleRow) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            reminderOptions.forEachIndexed { idx, (label, minutes) ->
+                                chipContent(idx, label, minutes, Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            reminderOptions.forEachIndexed { idx, (label, minutes) ->
+                                chipContent(idx, label, minutes, Modifier.defaultMinSize(minWidth = 54.dp))
+                            }
                         }
                     }
                 }

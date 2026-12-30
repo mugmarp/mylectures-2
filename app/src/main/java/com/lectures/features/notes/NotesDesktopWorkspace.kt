@@ -62,6 +62,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.UnfoldLess
@@ -71,15 +72,20 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,6 +102,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -180,6 +187,20 @@ private fun parseCourseColorSafe(hex: String?, fallback: Color): Color {
  * - Center calm reading canvas with breadcrumb header and one-click Edit
  * - Optional collapsible right Outline / Backlinks sidebar (collapsed by default)
  */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DesktopIconTooltip(
+    text: String,
+    content: @Composable () -> Unit
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(text, fontSize = 11.5.sp) } },
+        state = rememberTooltipState(),
+        content = content
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun NotesDesktopWorkspace(
@@ -550,27 +571,57 @@ internal fun NotesDesktopWorkspace(
 
                     // Compact quick filter strip (shown in Courses mode; Folders mode uses smart view rows)
                     if (uiState.explorerMode == NotesExplorerMode.COURSES && filterChips.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            filterChips.take(6).forEach { (label, count) ->
-                                val selected = uiState.selectedFilter.equals(label, ignoreCase = true)
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onFilterSelected(label) },
-                                    label = {
-                                        Text(
-                                            text = if (label == "All Notes") "All ($count)" else "$label ($count)",
-                                            fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1
+                        val chipScrollState = rememberScrollState()
+                        val fadeColor = ext.surfaceCard
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(chipScrollState)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                filterChips.take(6).forEach { (label, count) ->
+                                    val selected = uiState.selectedFilter.equals(label, ignoreCase = true)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onFilterSelected(label) },
+                                        label = {
+                                            Text(
+                                                text = if (label == "All Notes") "All ($count)" else "$label ($count)",
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        modifier = Modifier.desktopHandCursor()
+                                    )
+                                }
+                            }
+                            if (chipScrollState.canScrollBackward) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .width(20.dp)
+                                        .height(48.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(fadeColor, fadeColor.copy(alpha = 0f))
+                                            )
                                         )
-                                    },
-                                    modifier = Modifier.desktopHandCursor()
+                                )
+                            }
+                            if (chipScrollState.canScrollForward) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(28.dp)
+                                        .height(48.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(fadeColor.copy(alpha = 0f), fadeColor)
+                                            )
+                                        )
                                 )
                             }
                         }
@@ -742,7 +793,7 @@ internal fun NotesDesktopWorkspace(
                         }
                     }
 
-                    // Quiet sidebar footer with programme indicator
+                    // Quiet sidebar footer with Academic Info entry point (avoids duplicating programme badge)
                     HorizontalDivider(color = ext.borderSubtle)
                     Row(
                         modifier = Modifier
@@ -755,15 +806,26 @@ internal fun NotesDesktopWorkspace(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = uiState.userProgramme.ifBlank { "Academic Profile" },
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f)
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Academic Info",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
                             text = "${uiState.notes.size} total",
                             fontSize = 11.sp,
@@ -796,19 +858,23 @@ internal fun NotesDesktopWorkspace(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    IconButton(
-                        onClick = onToggleSidebar,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .desktopHandCursor()
-                            .testTag("desktop_sidebar_toggle_btn")
+                    DesktopIconTooltip(
+                        text = if (showSidebar) "Hide notes sidebar" else "Show notes sidebar"
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.MenuOpen,
-                            contentDescription = if (showSidebar) "Hide notes sidebar" else "Show notes sidebar",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        IconButton(
+                            onClick = onToggleSidebar,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor()
+                                .testTag("desktop_sidebar_toggle_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.MenuOpen,
+                                contentDescription = if (showSidebar) "Hide notes sidebar" else "Show notes sidebar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                     if (activePreviewNote != null) {
@@ -898,97 +964,109 @@ internal fun NotesDesktopWorkspace(
                             Text("Edit", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
 
-                        IconButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val md = buildString {
-                                    activePreviewNote.title?.takeIf { it.isNotBlank() }?.let { append("# $it\n\n") }
-                                    append(activePreviewNote.content)
-                                }
-                                clipboard.setPrimaryClip(ClipData.newPlainText(activePreviewNote.title ?: "Lecture Note", md))
-                                Toast.makeText(context, "Markdown copied", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .desktopHandCursor()
-                                .testTag("notes_preview_copy_btn")
-                        ) {
-                            Icon(
-                                Icons.Outlined.ContentCopy,
-                                contentDescription = "Copy Markdown",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        DesktopIconTooltip(text = "Copy Markdown") {
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val md = buildString {
+                                        activePreviewNote.title?.takeIf { it.isNotBlank() }?.let { append("# $it\n\n") }
+                                        append(activePreviewNote.content)
+                                    }
+                                    clipboard.setPrimaryClip(ClipData.newPlainText(activePreviewNote.title ?: "Lecture Note", md))
+                                    Toast.makeText(context, "Markdown copied", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("notes_preview_copy_btn")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copy Markdown",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
-                        IconButton(
-                            onClick = { onRequestMoveNote(activePreviewNote) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .desktopHandCursor()
-                                .testTag("notes_preview_move_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
-                                contentDescription = "Move to folder",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        DesktopIconTooltip(text = "Move to folder") {
+                            IconButton(
+                                onClick = { onRequestMoveNote(activePreviewNote) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("notes_preview_move_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
+                                    contentDescription = "Move to folder",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
-                        IconButton(
-                            onClick = { onTogglePin(activePreviewNote) },
-                            modifier = Modifier.size(48.dp).desktopHandCursor()
-                        ) {
-                            Icon(
-                                imageVector = if (activePreviewNote.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                contentDescription = if (activePreviewNote.isPinned) "Unpin note" else "Pin note",
-                                tint = if (activePreviewNote.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        DesktopIconTooltip(text = if (activePreviewNote.isPinned) "Unpin note" else "Pin note") {
+                            IconButton(
+                                onClick = { onTogglePin(activePreviewNote) },
+                                modifier = Modifier.size(48.dp).desktopHandCursor()
+                            ) {
+                                Icon(
+                                    imageVector = if (activePreviewNote.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = if (activePreviewNote.isPinned) "Unpin note" else "Pin note",
+                                    tint = if (activePreviewNote.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
-                        IconButton(
-                            onClick = { onDeleteNote(activePreviewNote) },
-                            modifier = Modifier.size(48.dp).desktopHandCursor()
-                        ) {
-                            Icon(
-                                Icons.Outlined.DeleteOutline,
-                                contentDescription = "Delete note",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        DesktopIconTooltip(text = "Delete note") {
+                            IconButton(
+                                onClick = { onDeleteNote(activePreviewNote) },
+                                modifier = Modifier.size(48.dp).desktopHandCursor()
+                            ) {
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Delete note",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
-                        IconButton(
-                            onClick = onClearSelection,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .desktopHandCursor()
-                                .testTag("notes_preview_close_btn")
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Close preview",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        DesktopIconTooltip(text = "Close preview") {
+                            IconButton(
+                                onClick = onClearSelection,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("notes_preview_close_btn")
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Close preview",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
 
-                    IconButton(
-                        onClick = { showOutline = !showOutline },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .desktopHandCursor()
-                            .testTag("notes_outline_toggle")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.FormatListBulleted,
-                            contentDescription = if (showOutline) "Hide outline" else "Show outline",
-                            tint = if (showOutline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    DesktopIconTooltip(text = if (showOutline) "Hide outline" else "Show outline") {
+                        IconButton(
+                            onClick = { showOutline = !showOutline },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor()
+                                .testTag("notes_outline_toggle")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.FormatListBulleted,
+                                contentDescription = if (showOutline) "Hide outline" else "Show outline",
+                                tint = if (showOutline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
             }
