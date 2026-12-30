@@ -360,6 +360,138 @@ object MarkdownUtils {
         return lines.joinToString("\n")
     }
 
+    data class TextEditResult(
+        val text: String,
+        val selectionStart: Int,
+        val selectionEnd: Int
+    )
+
+    private fun selectedLineSpan(text: String, rawStart: Int, rawEnd: Int): Pair<Int, Int> {
+        val len = text.length
+        val start = rawStart.coerceIn(0, len)
+        val end = rawEnd.coerceIn(start, len)
+        val lineStart = if (start == 0) 0 else text.lastIndexOf('\n', start - 1).let { if (it == -1) 0 else it + 1 }
+        val effectiveEnd = if (end > start && text.getOrNull(end - 1) == '\n') end - 1 else end
+        val lineEnd = text.indexOf('\n', effectiveEnd).let { if (it == -1) len else it }
+        return lineStart to lineEnd
+    }
+
+    /**
+     * Obsidian-style Ctrl+L checkbox toggle across the active line or selection:
+     * plain text -> `- [ ] text`, bullet -> `- [ ] text`,
+     * `- [ ] text` -> `- [x] text`, `- [x]`/`- [X]` -> `- [ ] text`.
+     */
+    fun toggleTaskCheckboxInSelection(text: String, rawStart: Int, rawEnd: Int): TextEditResult {
+        val (lineStart, lineEnd) = selectedLineSpan(text, rawStart, rawEnd)
+        val slice = text.substring(lineStart, lineEnd)
+        val lines = slice.split("\n")
+        val updatedLines = lines.map { line ->
+            val indent = line.takeWhile { it == ' ' || it == '\t' }
+            val rest = line.substring(indent.length)
+            when {
+                rest == "- [ ]" || rest == "* [ ]" -> "$indent- [x]"
+                rest == "- [x]" || rest == "- [X]" || rest == "* [x]" || rest == "* [X]" -> "$indent- [ ]"
+                rest.startsWith("- [ ] ") -> "$indent- [x] ${rest.removePrefix("- [ ] ")}"
+                rest.startsWith("* [ ] ") -> "$indent- [x] ${rest.removePrefix("* [ ] ")}"
+                rest.startsWith("- [x] ") -> "$indent- [ ] ${rest.removePrefix("- [x] ")}"
+                rest.startsWith("- [X] ") -> "$indent- [ ] ${rest.removePrefix("- [X] ")}"
+                rest.startsWith("* [x] ") -> "$indent- [ ] ${rest.removePrefix("* [x] ")}"
+                rest.startsWith("* [X] ") -> "$indent- [ ] ${rest.removePrefix("* [X] ")}"
+                rest.startsWith("- ") -> "$indent- [ ] ${rest.removePrefix("- ")}"
+                rest.startsWith("* ") -> "$indent- [ ] ${rest.removePrefix("* ")}"
+                rest.startsWith("• ") -> "$indent- [ ] ${rest.removePrefix("• ")}"
+                rest.isEmpty() -> "$indent- [ ] "
+                else -> "$indent- [ ] $rest"
+            }
+        }
+        val replacement = updatedLines.joinToString("\n")
+        val newText = text.substring(0, lineStart) + replacement + text.substring(lineEnd)
+        val isCollapsed = rawStart == rawEnd
+        return if (isCollapsed) {
+            val delta = replacement.length - slice.length
+            val cursor = (rawStart.coerceIn(0, text.length) + delta).coerceIn(lineStart, lineStart + replacement.length)
+            TextEditResult(newText, cursor, cursor)
+        } else {
+            TextEditResult(newText, lineStart, lineStart + replacement.length)
+        }
+    }
+
+    /**
+     * Indents the active line or every line in selection by [spaces] spaces.
+     */
+    fun indentLinesInSelection(text: String, rawStart: Int, rawEnd: Int, spaces: Int = 2): TextEditResult {
+        val pad = " ".repeat(spaces.coerceAtLeast(1))
+        val (lineStart, lineEnd) = selectedLineSpan(text, rawStart, rawEnd)
+        val slice = text.substring(lineStart, lineEnd)
+        val updatedLines = slice.split("\n").map { "$pad$it" }
+        val replacement = updatedLines.joinToString("\n")
+        val newText = text.substring(0, lineStart) + replacement + text.substring(lineEnd)
+        val isCollapsed = rawStart == rawEnd
+        return if (isCollapsed) {
+            val cursor = (rawStart.coerceIn(0, text.length) + pad.length).coerceIn(0, newText.length)
+            TextEditResult(newText, cursor, cursor)
+        } else {
+            TextEditResult(newText, lineStart, lineStart + replacement.length)
+        }
+    }
+
+    /**
+     * Outdents the active line or every line in selection by up to [spaces] leading spaces (or one tab).
+     */
+    fun outdentLinesInSelection(text: String, rawStart: Int, rawEnd: Int, spaces: Int = 2): TextEditResult {
+        val maxSpaces = spaces.coerceAtLeast(1)
+        val (lineStart, lineEnd) = selectedLineSpan(text, rawStart, rawEnd)
+        val slice = text.substring(lineStart, lineEnd)
+        val originalLines = slice.split("\n")
+        var firstRemoved = 0
+        val updatedLines = originalLines.mapIndexed { idx, line ->
+            val removed = when {
+                line.startsWith("\t") -> 1
+                else -> line.take(maxSpaces).takeWhile { it == ' ' }.length
+            }
+            if (idx == 0) firstRemoved = removed
+            line.substring(removed)
+        }
+        val replacement = updatedLines.joinToString("\n")
+        if (replacement == slice) {
+            val s = rawStart.coerceIn(0, text.length)
+            val e = rawEnd.coerceIn(s, text.length)
+            return TextEditResult(text, s, e)
+        }
+        val newText = text.substring(0, lineStart) + replacement + text.substring(lineEnd)
+        val isCollapsed = rawStart == rawEnd
+        return if (isCollapsed) {
+            val cursor = (rawStart.coerceIn(0, text.length) - firstRemoved).coerceAtLeast(lineStart)
+            TextEditResult(newText, cursor, cursor)
+        } else {
+            TextEditResult(newText, lineStart, lineStart + replacement.length)
+        }
+    }
+
+    /**
+     * Deletes the active line or every line touched by the selection (Obsidian Ctrl+D behavior).
+     */
+    fun deleteLinesInSelection(text: String, rawStart: Int, rawEnd: Int): TextEditResult {
+        if (text.isEmpty()) return TextEditResult("", 0, 0)
+        val (lineStart, lineEnd) = selectedLineSpan(text, rawStart, rawEnd)
+        val deleteFrom: Int
+        val deleteTo: Int
+        if (lineEnd < text.length) {
+            deleteFrom = lineStart
+            deleteTo = lineEnd + 1
+        } else if (lineStart > 0) {
+            deleteFrom = lineStart - 1
+            deleteTo = lineEnd
+        } else {
+            deleteFrom = 0
+            deleteTo = text.length
+        }
+        val newText = text.removeRange(deleteFrom, deleteTo)
+        val nextCursor = if (lineEnd < text.length) lineStart else deleteFrom
+        val clamped = nextCursor.coerceIn(0, newText.length)
+        return TextEditResult(newText, clamped, clamped)
+    }
+
     /**
      * Parses markdown text into a structured list of blocks for rendering,
      * fully supporting Obsidian Callouts, Markdown Tables, Math Blocks, and H1..H6.

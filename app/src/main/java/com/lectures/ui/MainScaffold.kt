@@ -37,9 +37,12 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1009,11 +1012,21 @@ fun MainScaffold(
                 }
             }
 
+            val rootFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(windowInfo.useNavigationRail) {
+                if (windowInfo.useNavigationRail) {
+                    runCatching { rootFocusRequester.requestFocus() }
+                }
+            }
+
             if (windowInfo.useNavigationRail) {
                 Row(
-                    modifier = desktopShortcutModifier
+                    modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
+                        .then(desktopShortcutModifier)
+                        .focusRequester(rootFocusRequester)
+                        .focusable()
                 ) {
                     AdaptiveNavigationRailOrSidebar(
                         expandedSidebar = windowInfo.useExpandedSidebar,

@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
@@ -309,19 +311,35 @@ internal fun NotesShortcutsDialog(
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    val shortcuts = remember {
+    val workspaceShortcuts = remember {
         listOf(
-            "Ctrl + K" to "Open Quick Switcher",
+            "Ctrl + O" to "Open Quick Switcher (Ctrl + K alias in browser)",
             "Ctrl + N" to "Create new note",
             "Ctrl + Shift + N" to "Create new folder",
             "Ctrl + F" to "Focus search bar",
-            "Ctrl + E" to "Edit active note",
+            "Ctrl + E" to "Edit active note / toggle Preview",
             "Ctrl + Shift + M" to "Move active or selected notes to folder",
+            "Ctrl + 1–6 / Ctrl + ," to "Switch tabs / open Settings",
             "↑ / ↓" to "Select previous / next note (when search unfocused)",
             "Enter" to "Edit active note (when search unfocused)",
             "Delete" to "Delete active note (when search unfocused)",
-            "Ctrl + /" to "Show keyboard shortcuts",
+            "Ctrl + /" to "Show keyboard shortcuts / guide",
             "Esc" to "Close dialog, clear selection, or clear search"
+        )
+    }
+    val editorShortcuts = remember {
+        listOf(
+            "Ctrl + S" to "Save note",
+            "Ctrl + E" to "Toggle Write / Split ↔ Preview",
+            "Ctrl + L" to "Toggle checkbox / task item",
+            "Ctrl + K" to "Insert [[Wiki link]]",
+            "Ctrl + B / Ctrl + I" to "Bold / Italic",
+            "Ctrl + ` / Ctrl + Shift + K" to "Inline code",
+            "Ctrl + Shift + H" to "Highlight ==text==",
+            "Ctrl + Shift + S" to "Strikethrough ~~text~~",
+            "Tab / Shift + Tab" to "Indent / Outdent line(s)",
+            "Ctrl + D" to "Delete current line(s)",
+            "Ctrl + Z / Ctrl + Y" to "Undo / Redo"
         )
     }
 
@@ -329,7 +347,7 @@ internal fun NotesShortcutsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
-            .widthIn(min = 340.dp, max = 480.dp)
+            .widthIn(min = 360.dp, max = 520.dp)
             .onEscapeKey(onDismiss)
             .testTag("notes_shortcuts_dialog"),
         icon = {
@@ -343,8 +361,20 @@ internal fun NotesShortcutsDialog(
             Text(text = "Keyboard Shortcuts", fontWeight = FontWeight.Bold)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                shortcuts.forEach { (keys, description) ->
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "WORKSPACE",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    letterSpacing = 0.6.sp
+                )
+                workspaceShortcuts.forEach { (keys, description) ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -366,6 +396,47 @@ internal fun NotesShortcutsDialog(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = ext.borderSubtle)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "EDITOR",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    letterSpacing = 0.6.sp
+                )
+                editorShortcuts.forEach { (keys, description) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = description,
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = ext.surfaceElevated,
+                            border = BorderStroke(1.dp, ext.borderSubtle)
+                        ) {
+                            Text(
+                                text = keys,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }

@@ -36,10 +36,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
@@ -134,6 +137,14 @@ fun NotesScreen(
     var isDesktopSearchFocused by remember { mutableStateOf(false) }
     var showDesktopSidebar by rememberSaveable { mutableStateOf(true) }
     var pendingSearchFocus by remember { mutableStateOf(false) }
+    var editorIsDirty by remember { mutableStateOf(false) }
+    var pendingQuickSwitchNote by remember { mutableStateOf<LectureNote?>(null) }
+    var discardedDraftKeyToClear by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(discardedDraftKeyToClear) {
+        val keyToClear = discardedDraftKeyToClear ?: return@LaunchedEffect
+        NoteDraftStore.clear(context, keyToClear)
+        discardedDraftKeyToClear = null
+    }
 
     val noteToEdit = remember(editingNoteKey, uiState.filteredNotes, uiState.notes) {
         val targetKey = editingNoteKey ?: return@remember null
@@ -181,6 +192,7 @@ fun NotesScreen(
     val listState = rememberLazyListState()
     val tabletGridState = rememberLazyGridState()
     val searchFocusRequester = remember { FocusRequester() }
+    val workspaceFocusRequester = remember { FocusRequester() }
     var desktopPreviewKey by rememberSaveable { mutableStateOf<String?>(null) }
     var desktopPreviewDismissed by rememberSaveable { mutableStateOf(false) }
 
@@ -273,6 +285,9 @@ fun NotesScreen(
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 },
                 onWikiLinkExists = { linkTitle -> viewModel.findNoteByTitle(linkTitle) != null },
+                onOpenQuickSwitcher = if (windowInfo.isWideWorkspace) {
+                    { showQuickSwitcher = true }
+                } else null,
                 onWikiLinkClick = { linkTitle ->
                     val target = viewModel.findNoteByTitle(linkTitle)
                     if (target != null) {
@@ -312,16 +327,26 @@ fun NotesScreen(
                     editingNoteKey = null
                     pendingCreateNoteFolderId = null
                 },
-                onDirtyChanged = onDirtyEditingChanged
+                onDirtyChanged = { dirty ->
+                    editorIsDirty = dirty
+                    onDirtyEditingChanged(dirty)
+                }
             )
         } else {
         val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showQuickSwitcher || showShortcutsDialog
+        LaunchedEffect(windowInfo.isWideWorkspace, hasOverlayOpen, isDesktopSearchFocused) {
+            if (windowInfo.isWideWorkspace && !hasOverlayOpen && !isDesktopSearchFocused) {
+                runCatching { workspaceFocusRequester.requestFocus() }
+            }
+        }
         Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier
+            .focusRequester(workspaceFocusRequester)
+            .focusable(enabled = windowInfo.isWideWorkspace)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
-                    val cmd = event.isCtrlPressed || event.isMetaPressed
+                    val cmd = (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
                     val shift = event.isShiftPressed
                     when {
                         event.key == Key.Escape && hasOverlayOpen -> {
@@ -340,11 +365,11 @@ fun NotesScreen(
                             viewModel.clearSelection()
                             true
                         }
-                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && event.key == Key.K -> {
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && (event.key == Key.O || event.key == Key.K) -> {
                             showQuickSwitcher = true
                             true
                         }
-                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && event.key == Key.Slash -> {
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && event.key == Key.Slash -> {
                             showShortcutsDialog = true
                             true
                         }
@@ -362,11 +387,11 @@ fun NotesScreen(
                             }
                             true
                         }
-                        !hasOverlayOpen && cmd && event.key == Key.N -> {
+                        !hasOverlayOpen && cmd && !shift && event.key == Key.N -> {
                             startCreateNote()
                             true
                         }
-                        !hasOverlayOpen && cmd && event.key == Key.F -> {
+                        !hasOverlayOpen && cmd && !shift && event.key == Key.F -> {
                             if (windowInfo.isWideWorkspace && !showDesktopSidebar) {
                                 showDesktopSidebar = true
                                 pendingSearchFocus = true
@@ -381,7 +406,7 @@ fun NotesScreen(
                             }
                             true
                         }
-                        !hasOverlayOpen && cmd && event.key == Key.E && activePreviewNote != null -> {
+                        !hasOverlayOpen && cmd && !shift && event.key == Key.E && activePreviewNote != null -> {
                             openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
                             true
                         }
@@ -1203,22 +1228,57 @@ fun NotesScreen(
         )
     }
 
+    if (showShortcutsDialog) {
+        NotesShortcutsDialog(onDismiss = { showShortcutsDialog = false })
+    }
+        }
+    }
+
     if (showQuickSwitcher) {
         NotesQuickSwitcherDialog(
             notes = uiState.notes,
             foldersById = uiState.foldersById,
             onDismiss = { showQuickSwitcher = false },
             onSelectNote = { selected ->
-                desktopPreviewKey = selected.naturalKey
-                desktopPreviewDismissed = false
                 showQuickSwitcher = false
+                if (isEditing) {
+                    if (selected.naturalKey != editingNoteKey) {
+                        if (editorIsDirty) {
+                            pendingQuickSwitchNote = selected
+                        } else {
+                            openNoteInEditor(selected, NoteEditorTab.WRITE)
+                        }
+                    }
+                } else {
+                    desktopPreviewKey = selected.naturalKey
+                    desktopPreviewDismissed = false
+                }
             }
         )
     }
 
-    if (showShortcutsDialog) {
-        NotesShortcutsDialog(onDismiss = { showShortcutsDialog = false })
-    }
-        }
+    pendingQuickSwitchNote?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingQuickSwitchNote = null },
+            title = { Text("Unsaved changes") },
+            text = { Text("Discard unsaved edits and switch to \"${target.title?.ifBlank { "Untitled Note" } ?: "Untitled Note"}\"?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingQuickSwitchNote = null
+                        val oldKey = editingNoteKey ?: "__new__"
+                        openNoteInEditor(target, NoteEditorTab.WRITE)
+                        discardedDraftKeyToClear = oldKey
+                    }
+                ) {
+                    Text("Discard & Switch", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingQuickSwitchNote = null }) {
+                    Text("Keep Editing")
+                }
+            }
+        )
     }
 }

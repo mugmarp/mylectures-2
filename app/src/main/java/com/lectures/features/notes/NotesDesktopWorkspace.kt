@@ -1297,7 +1297,7 @@ internal fun NotesDesktopWorkspace(
                         .padding(horizontal = 4.dp)
                 ) {
                     Text(
-                        text = "Ctrl+K Switcher · Ctrl+N New · Ctrl+F Search · Ctrl+E Edit · Ctrl+/ Shortcuts",
+                        text = "Ctrl+O Switcher · Ctrl+N New · Ctrl+F Search · Ctrl+E Edit · Ctrl+/ Shortcuts",
                         fontSize = 11.sp,
                         color = ext.textMuted,
                         maxLines = 1,

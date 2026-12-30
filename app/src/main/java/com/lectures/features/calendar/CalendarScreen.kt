@@ -35,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -238,8 +241,18 @@ fun CalendarScreen(
         showProfileSheet || detailActivityId != null || detailLectureKey != null ||
         eventToDelete != null || taskToDelete != null
 
+    val screenFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(windowInfo.useNavigationRail, hasOverlayOpen) {
+        if (windowInfo.useNavigationRail && !hasOverlayOpen) {
+            runCatching { screenFocusRequester.requestFocus() }
+        }
+    }
+
     Scaffold(
-        modifier = Modifier.onKeyEvent { event ->
+        modifier = Modifier
+            .focusRequester(screenFocusRequester)
+            .focusable(enabled = windowInfo.useNavigationRail)
+            .onKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {
                 val cmdOrCtrl = event.isCtrlPressed || event.isMetaPressed
                 when {
