@@ -242,7 +242,7 @@ class AlarmScheduler(private val context: Context) {
     fun scheduleClassAlarm(
         entry: TimetableEntry,
         minutesBefore: Int,
-        isAlarm: Boolean = true,
+        isAlarm: Boolean = false,
         minLeadMs: Long = 0L,
         preserveImminentExisting: Boolean = false,
         trackImmediately: Boolean = true
@@ -444,6 +444,7 @@ class AlarmScheduler(private val context: Context) {
     fun scheduleClassAlarmFromNote(
         note: com.lectures.features.timetable.domain.LectureNote,
         minutesBefore: Int,
+        isAlarm: Boolean = false,
         preserveImminentExisting: Boolean = false
     ): Boolean {
         val schedule = resolveNoteSchedule(note) ?: return false
@@ -469,7 +470,7 @@ class AlarmScheduler(private val context: Context) {
         return scheduleClassAlarm(
             entry = syntheticEntry,
             minutesBefore = minutesBefore,
-            isAlarm = true,
+            isAlarm = isAlarm,
             preserveImminentExisting = preserveImminentExisting
         )
     }
@@ -552,7 +553,8 @@ class AlarmScheduler(private val context: Context) {
     fun scheduleCustomEventAlarm(
         event: CustomEvent,
         minLeadMs: Long = 0L,
-        preserveImminentExisting: Boolean = false
+        preserveImminentExisting: Boolean = false,
+        isAlarm: Boolean = false
     ): Boolean {
         if (alarmManager == null) {
             Log.e(TAG, "AlarmManager service not available")
@@ -617,7 +619,7 @@ class AlarmScheduler(private val context: Context) {
             putExtra("START_TIME", event.startTime)
             putExtra("LECTURER", "")
             putExtra("MINUTES_BEFORE", minutesBefore)
-            putExtra("IS_ALARM", true)
+            putExtra("IS_ALARM", isAlarm)
             putExtra("IS_RECURRING", event.repeatWeekly)
             putExtra("IS_CUSTOM_EVENT", true)
             putExtra("IS_TEST", false)
@@ -633,8 +635,8 @@ class AlarmScheduler(private val context: Context) {
         val scheduled = scheduleRtcWakeupWithFallback(
             triggerMillis = triggerMillis,
             pendingIntent = pendingIntent,
-            label = "custom activity alarm for ${event.title}",
-            useAlarmClock = true
+            label = if (isAlarm) "custom activity alarm for ${event.title}" else "custom activity reminder for ${event.title}",
+            useAlarmClock = isAlarm
         )
         if (scheduled) {
             trackCustomEventId(event.id)
@@ -720,6 +722,7 @@ class AlarmScheduler(private val context: Context) {
         leadMinutes: Int,
         isAlarm: Boolean = false,
         customAlarmNotes: Map<String, Int> = emptyMap(),
+        explicitAlarmKeys: Set<String> = emptySet(),
         preserveImminentExisting: Boolean = false
     ): Int {
         if (alarmManager == null || classes.isEmpty()) return 0
@@ -731,7 +734,7 @@ class AlarmScheduler(private val context: Context) {
         for (entry in uniqueClasses) {
             val customLead = customAlarmNotes[entry.naturalKey]
             val effectiveLead = customLead ?: leadMinutes
-            val effectiveIsAlarm = if (customLead != null) true else isAlarm
+            val effectiveIsAlarm = if (entry.naturalKey in explicitAlarmKeys) true else isAlarm
             val ok = scheduleClassAlarm(
                 entry = entry,
                 minutesBefore = effectiveLead,
@@ -773,7 +776,8 @@ class AlarmScheduler(private val context: Context) {
         naturalKey: String? = null,
         dayOfWeek: String? = null,
         isCustomEvent: Boolean = false,
-        customEventId: Long = -1L
+        customEventId: Long = -1L,
+        isAlarm: Boolean = false
     ) {
         if (alarmManager == null) return
         val triggerMillis = System.currentTimeMillis() + (snoozeMinutes * 60 * 1000L)
@@ -791,7 +795,7 @@ class AlarmScheduler(private val context: Context) {
             if (customEventId > 0L) putExtra("CUSTOM_EVENT_ID", customEventId)
             naturalKey?.let { putExtra("NATURAL_KEY", it) }
             dayOfWeek?.let { putExtra("DAY_OF_WEEK", it) }
-            putExtra("IS_ALARM", true)
+            putExtra("IS_ALARM", isAlarm)
             putExtra("IS_RECURRING", false)
             putExtra("IS_TEST", false)
             putExtra("IS_SNOOZED", true)
@@ -806,8 +810,8 @@ class AlarmScheduler(private val context: Context) {
         scheduleRtcWakeupWithFallback(
             triggerMillis = triggerMillis,
             pendingIntent = pendingIntent,
-            label = "snooze alarm for $courseCode",
-            useAlarmClock = true
+            label = if (isAlarm) "snooze alarm for $courseCode" else "snooze reminder for $courseCode",
+            useAlarmClock = isAlarm
         )
     }
 }

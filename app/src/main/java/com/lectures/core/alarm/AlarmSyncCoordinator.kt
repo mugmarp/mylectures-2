@@ -59,6 +59,9 @@ object AlarmSyncCoordinator {
                 emptyList()
             }
             val notesWithAlarms = repository.getNotesWithAlarms()
+            val explicitAlarmKeysRaw = repository.etagStore.getExplicitClassAlarmKeys()
+            val activeNoteAlarmKeys = notesWithAlarms.mapNotNull { note -> note.alarmMinutes?.let { note.naturalKey } }.toSet()
+            val explicitAlarmKeys = explicitAlarmKeysRaw.intersect(activeNoteAlarmKeys)
             val customEvents = repository.getCustomEventsSync()
             val assignments = repository.getAssignmentsSync()
 
@@ -80,6 +83,7 @@ object AlarmSyncCoordinator {
                 append(notesWithAlarms.size).append(':')
                 notesWithAlarms.forEach { append(it.naturalKey).append('=').append(it.alarmMinutes).append(',') }
                 append('|')
+                append(explicitAlarmKeys.sorted().joinToString(",")).append('|')
                 append(customEvents.size).append(':')
                 customEvents.forEach {
                     append(it.id).append('@').append(it.updatedAt).append('=').append(it.alarmMinutes).append(',')
@@ -157,10 +161,13 @@ object AlarmSyncCoordinator {
                 taskScheduler.cancelTaskReminder(staleTaskId)
             }
 
-            // 3. Enrolled Classes + Custom Note Alarms + orphan pruning
+            // 3. Enrolled Classes + Custom Note Reminders/Alarms + orphan pruning
             val customNoteMap = notesWithAlarms
                 .mapNotNull { note -> note.alarmMinutes?.let { note.naturalKey to it } }
                 .toMap()
+            if (explicitAlarmKeysRaw != explicitAlarmKeys) {
+                repository.etagStore.pruneExplicitClassAlarmKeys(customNoteMap.keys)
+            }
             val enrolledKeys = enrolledClasses.map { it.naturalKey }.toSet()
             val desiredClassKeys = enrolledKeys + customNoteMap.keys
 
@@ -174,13 +181,14 @@ object AlarmSyncCoordinator {
                     leadMinutes = leadMinutes,
                     isAlarm = false,
                     customAlarmNotes = customNoteMap,
+                    explicitAlarmKeys = explicitAlarmKeys,
                     preserveImminentExisting = preserveImminentExisting
                 )
             } else {
                 0
             }
 
-            // Count only note alarms that actually armed (enrolled overrides only count when enrolled classes scheduled)
+            // Count only note alerts that actually armed (enrolled overrides only count when enrolled classes scheduled)
             var scheduledCustomNoteCount = if (enrolledCount > 0) {
                 enrolledKeys.count { it in customNoteMap }
             } else {
@@ -191,17 +199,19 @@ object AlarmSyncCoordinator {
                 if (note.naturalKey !in enrolledKeys) {
                     val mins = note.alarmMinutes ?: return@forEach
                     val entry = repository.getTimetableEntryByNaturalKey(note.naturalKey)
+                    val isExplicitAlarm = note.naturalKey in explicitAlarmKeys
                     val ok = if (entry != null) {
                         classScheduler.scheduleClassAlarm(
                             entry = entry,
                             minutesBefore = mins,
-                            isAlarm = true,
+                            isAlarm = isExplicitAlarm,
                             preserveImminentExisting = preserveImminentExisting
                         )
                     } else {
                         classScheduler.scheduleClassAlarmFromNote(
                             note = note,
                             minutesBefore = mins,
+                            isAlarm = isExplicitAlarm,
                             preserveImminentExisting = preserveImminentExisting
                         )
                     }

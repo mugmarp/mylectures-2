@@ -73,7 +73,7 @@ class DataLoader(
                         content = "Keep track of your course schedules, lecture notes, revision tasks, and assignment deadlines all in one place.\n• Attach your notes to your scheduled timetable lectures.\n• Set customizable pre-class alerts so you never miss a lecture.\n• Use markdown formatting and attach key study files.",
                         updatedAt = System.currentTimeMillis() - 3600000L,
                         colourTag = "#2563EB",
-                        alarmMinutes = 30,
+                        alarmMinutes = null,
                         tag = "Study Guide",
                         attachedClass = "GEN101: University Studies · Monday, 09:00 – 11:00",
                         isPinned = true
@@ -89,7 +89,7 @@ class DataLoader(
                             title = "Semester Coursework Assignment",
                             courseCode = "GEN101",
                             dueDate = "Friday",
-                            reminderMinutes = 60,
+                            reminderMinutes = null,
                             priority = "Medium",
                             notes = "Check course outline and submit deliverables before the deadline.",
                             completed = false

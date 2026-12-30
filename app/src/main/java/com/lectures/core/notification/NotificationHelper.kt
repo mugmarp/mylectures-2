@@ -371,7 +371,10 @@ object NotificationHelper {
         minutesBefore: Int = 30,
         lecturer: String = "",
         naturalKey: String? = null,
-        dayOfWeek: String? = null
+        dayOfWeek: String? = null,
+        isSnoozed: Boolean = false,
+        isCustomEvent: Boolean = false,
+        customEventId: Long = -1L
     ): Boolean {
         ensureNotificationChannels(context)
 
@@ -385,7 +388,11 @@ object NotificationHelper {
             data = Uri.parse("lectures://nav/class_reminder/$notificationId")
             putExtra(EXTRA_NAV_TAB, 0) // Timetable tab
             dayOfWeek?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_DAY_OF_WEEK, it) }
-            naturalKey?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_LECTURE_KEY, it) }
+            if (isCustomEvent && customEventId > 0L) {
+                putExtra(EXTRA_CUSTOM_EVENT_ID, customEventId)
+            } else {
+                naturalKey?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_LECTURE_KEY, it) }
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -406,7 +413,12 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = "Upcoming class"
+        val title = when {
+            isCustomEvent && isSnoozed -> "Snoozed activity reminder"
+            isCustomEvent -> "Upcoming activity"
+            isSnoozed -> "Snoozed class reminder"
+            else -> "Upcoming class"
+        }
         val headerSubject = if (courseTitle.isNotBlank() && courseTitle != courseCode) {
             "$courseTitle - $courseCode"
         } else {
@@ -433,14 +445,14 @@ object NotificationHelper {
             .setContentIntent(contentPendingIntent)
             .setColor(Color.parseColor("#10B981"))
             .addAction(R.drawable.ic_stat_notification, "Dismiss", dismissPendingIntent)
-            .addAction(R.drawable.ic_stat_notification, "View Class", contentPendingIntent)
+            .addAction(R.drawable.ic_stat_notification, if (isCustomEvent) "View Activity" else "View Class", contentPendingIntent)
 
         return try {
             val posted = postNotificationIfPermitted(context, notificationId, builder.build())
             if (posted) {
                 InAppNotificationStore.getInstance(context).recordNotification(
                     type = NotificationItemType.CLASS_REMINDER,
-                    title = "Upcoming class: $headerSubject",
+                    title = "$title: $headerSubject",
                     message = subtitle,
                     relatedKey = courseCode,
                     navTab = 0,
@@ -519,6 +531,7 @@ object NotificationHelper {
             putExtra("MINUTES_BEFORE", minutesBefore)
             putExtra("LECTURER", lecturer)
             putExtra("IS_CUSTOM_EVENT", isCustomEvent)
+            putExtra("IS_ALARM", true)
             if (customEventId > 0L) putExtra("CUSTOM_EVENT_ID", customEventId)
             naturalKey?.let { putExtra("NATURAL_KEY", it) }
             dayOfWeek?.let { putExtra("DAY_OF_WEEK", it) }

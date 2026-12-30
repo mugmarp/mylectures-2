@@ -87,6 +87,7 @@ fun TimetableRoute(
         isLoading = uiState.isLoading,
         onDaySelected = { viewModel.selectDay(it) },
         onSaveNote = { entry, note, reminder -> viewModel.saveNote(entry, note, reminder) },
+        onSetClassAlarm = { entry, minutes -> viewModel.setClassAlarm(entry, minutes) },
         onAddActivity = { viewModel.addCustomEvent(it) },
         onDeleteActivity = { viewModel.deleteCustomEvent(it) },
         onAddTask = { title, course, dueDate, priority, reminder, notes ->

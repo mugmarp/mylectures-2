@@ -229,22 +229,23 @@ class AppAuditComprehensiveTest {
 
         // 1. Initial load seeds sample data
         loader.loadInitialDataIfNeeded()
-        val initialNotes = db.timetableDao().getNotesWithAlarms()
+        val initialNotes = db.timetableDao().getAllNotesRawSync().filter { !it.isDeleted }
         val initialAssignments = db.assignmentDao().getCount()
         assertEquals(1, initialNotes.size)
         assertEquals(1, initialAssignments)
+        assertNull("Seeded sample note must not pre-arm an alarm", initialNotes[0].alarmMinutes)
 
         // 2. User deletes the note and assignment
         db.timetableDao().deleteNote(initialNotes[0].naturalKey)
         db.assignmentDao().deleteAll()
-        assertEquals(0, db.timetableDao().getNotesWithAlarms().size)
+        assertEquals(0, db.timetableDao().getAllNotesRawSync().count { !it.isDeleted })
         assertEquals(0, db.assignmentDao().getCount())
 
         // 3. App re-launches / loader called again
         loader.loadInitialDataIfNeeded()
 
         // 4. Must NOT resurrect the deleted items!
-        assertEquals("Deleted notes must NOT be resurrected on subsequent app launches", 0, db.timetableDao().getNotesWithAlarms().size)
+        assertEquals("Deleted notes must NOT be resurrected on subsequent app launches", 0, db.timetableDao().getAllNotesRawSync().count { !it.isDeleted })
         assertEquals("Deleted assignments must NOT be resurrected on subsequent app launches", 0, db.assignmentDao().getCount())
     }
 

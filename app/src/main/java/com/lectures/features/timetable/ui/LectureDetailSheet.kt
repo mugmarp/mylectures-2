@@ -217,7 +217,7 @@ fun LectureDetailContent(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Notifications, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Class Alarm Reminder", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = textColor)
+                Text("Class Reminder", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = textColor)
             }
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -369,7 +369,7 @@ fun LectureDetailContent(
                 )
             ) {
                 Text(
-                    text = if (effectiveMinutesToSave != null) "Save Note & Set ${effectiveMinutesToSave}m Alarm" else "Save Note",
+                    text = if (effectiveMinutesToSave != null) "Save Note & Set ${effectiveMinutesToSave}m Reminder" else "Save Note",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )

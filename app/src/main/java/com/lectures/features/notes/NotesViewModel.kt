@@ -635,32 +635,38 @@ class NotesViewModel(
                             title = title,
                             attachedClass = attachedClass
                         )
+                        val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(key)
+                        val kind = if (isExplicitAlarm) "Alarm" else "Reminder"
                         val scheduled = if (entry != null) {
-                            classAlarmScheduler.scheduleClassAlarm(entry, alarmMinutes)
+                            classAlarmScheduler.scheduleClassAlarm(entry, alarmMinutes, isAlarm = isExplicitAlarm)
                         } else {
-                            classAlarmScheduler.scheduleClassAlarmFromNote(syntheticNote, alarmMinutes)
+                            classAlarmScheduler.scheduleClassAlarmFromNote(syntheticNote, alarmMinutes, isAlarm = isExplicitAlarm)
                         }
                         if (scheduled) {
                             val academicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
                             alarmStatusNote = if (academicContext.isLecturesPaused) {
-                                "Note saved • Alarm queued (${alarmMinutes}m before, resumes ${academicContext.phase.resumePhrase})"
+                                "Note saved • $kind queued (${alarmMinutes}m before, resumes ${academicContext.phase.resumePhrase})"
                             } else {
-                                "Note saved • Alarm set (${alarmMinutes}m before)"
+                                "Note saved • $kind set (${alarmMinutes}m before)"
                             }
                         } else if (entry != null || classAlarmScheduler.hasSchedulableSchedule(syntheticNote)) {
                             // Valid class is linked, but no upcoming instructional day is configured yet.
                             // Preserve the user's saved alarmMinutes so it auto-arms once the next calendar loads.
-                            alarmStatusNote = "Note saved • Alarm saved (awaiting next semester calendar)"
+                            alarmStatusNote = "Note saved • $kind saved (awaiting next semester calendar)"
                         } else {
-                            // Avoid storing an unschedulable alarm when no class day/time is linked
+                            // Avoid storing an unschedulable alert when no class day/time is linked
                             savedAlarmMinutes = null
+                            repository.etagStore.setExplicitClassAlarm(key, false)
                             classAlarmScheduler.cancelClassAlarm(key)
-                            alarmStatusNote = "Note saved (attach a timetable class to arm alerts)"
+                            alarmStatusNote = "Note saved (attach a timetable class to arm reminders)"
                         }
                     } else {
-                        alarmStatusNote = "Note saved • Alarm set (${alarmMinutes}m before)"
+                        val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(key)
+                        val kind = if (isExplicitAlarm) "Alarm" else "Reminder"
+                        alarmStatusNote = "Note saved • $kind set (${alarmMinutes}m before)"
                     }
                 } else {
+                    repository.etagStore.setExplicitClassAlarm(key, false)
                     classAlarmScheduler?.cancelClassAlarm(key)
                 }
 
@@ -779,11 +785,12 @@ class NotesViewModel(
                 pendingDeleteAppContext = null
                 repository.restoreNote(target)
                 if (target.alarmMinutes != null && repository.etagStore.isNotificationsEnabled()) {
+                    val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(target.naturalKey)
                     val entry = repository.getTimetableEntryByNaturalKey(target.naturalKey)
                     if (entry != null) {
-                        classAlarmScheduler?.scheduleClassAlarm(entry, target.alarmMinutes)
+                        classAlarmScheduler?.scheduleClassAlarm(entry, target.alarmMinutes, isAlarm = isExplicitAlarm)
                     } else {
-                        classAlarmScheduler?.scheduleClassAlarmFromNote(target, target.alarmMinutes)
+                        classAlarmScheduler?.scheduleClassAlarmFromNote(target, target.alarmMinutes, isAlarm = isExplicitAlarm)
                     }
                 }
                 _uiState.update {

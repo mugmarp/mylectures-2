@@ -332,13 +332,13 @@ class TimetableViewModel(
                 if (repository.etagStore.isNotificationsEnabled()) {
                     val ok = classAlarmScheduler?.scheduleCustomEventAlarm(savedEvent) ?: false
                     _userMessage.value = if (ok) {
-                        "Activity saved • Alert set (${alarmMins}m before)"
+                        "Activity saved • Reminder set (${alarmMins}m before)"
                     } else {
                         "Activity saved"
                     }
                 } else {
                     classAlarmScheduler?.cancelCustomEventAlarm(resolvedId)
-                    _userMessage.value = "Activity saved (Quiet Mode active — alert paused)"
+                    _userMessage.value = "Activity saved (Quiet Mode active — reminder paused)"
                 }
             } else if (resolvedId > 0L) {
                 classAlarmScheduler?.cancelCustomEventAlarm(resolvedId)
@@ -410,7 +410,7 @@ class TimetableViewModel(
         viewModelScope.launch {
             alarmScheduler?.cancelTaskReminder(id)
             repository.deleteAssignment(id)
-            _userMessage.value = "Task deleted • Alarm cancelled"
+            _userMessage.value = "Task deleted • Reminder cancelled"
         }
     }
 
@@ -421,27 +421,55 @@ class TimetableViewModel(
         _userMessage.value = null
     }
 
-    fun saveNote(entry: TimetableEntry, noteText: String, reminderMinutes: Int?) {
+    fun setClassAlarm(entry: TimetableEntry, alarmMinutes: Int?) {
+        val currentNoteContent = _uiState.value.notes[entry.naturalKey]?.content ?: ""
+        saveNote(
+            entry = entry,
+            noteText = currentNoteContent,
+            reminderMinutes = alarmMinutes,
+            ringAsAlarm = alarmMinutes != null
+        )
+    }
+
+    fun saveNote(
+        entry: TimetableEntry,
+        noteText: String,
+        reminderMinutes: Int?,
+        ringAsAlarm: Boolean? = null
+    ) {
         viewModelScope.launch {
-            val hadAlarmBefore = _uiState.value.notes[entry.naturalKey]?.alarmMinutes != null
+            val hadAlertBefore = _uiState.value.notes[entry.naturalKey]?.alarmMinutes != null
+            val wasExplicitAlarm = repository.etagStore.isExplicitClassAlarm(entry.naturalKey)
+            val effectiveIsAlarm = if (reminderMinutes != null) {
+                ringAsAlarm ?: wasExplicitAlarm
+            } else {
+                false
+            }
+            repository.etagStore.setExplicitClassAlarm(entry.naturalKey, effectiveIsAlarm)
             repository.saveQuickClassNote(entry.naturalKey, noteText, reminderMinutes)
+            val kind = if (effectiveIsAlarm) "Alarm" else "Reminder"
             if (reminderMinutes != null) {
                 if (!repository.etagStore.isNotificationsEnabled()) {
                     classAlarmScheduler?.cancelClassAlarm(entry.naturalKey)
-                    _userMessage.value = "Note saved (Quiet Mode active — alarm paused)"
+                    _userMessage.value = "Note saved (Quiet Mode active — ${kind.lowercase()} paused)"
                 } else {
-                    val ok = classAlarmScheduler?.scheduleClassAlarm(entry, reminderMinutes, isAlarm = true) ?: true
+                    val ok = classAlarmScheduler?.scheduleClassAlarm(
+                        entry = entry,
+                        minutesBefore = reminderMinutes,
+                        isAlarm = effectiveIsAlarm
+                    ) ?: true
                     val academicContext = com.lectures.features.calendar.AcademicCalendarEngine.getCurrentAcademicContext()
                     _userMessage.value = when {
-                        !ok -> "Alarm saved for ${entry.courseCode} (awaiting next semester calendar)"
-                        academicContext.isLecturesPaused -> "Alarm queued for ${entry.courseCode} (${reminderMinutes}m before, resumes ${academicContext.phase.resumePhrase})"
-                        else -> "Alarm scheduled for ${entry.courseCode} (${reminderMinutes}m before)"
+                        !ok -> "$kind saved for ${entry.courseCode} (awaiting next semester calendar)"
+                        academicContext.isLecturesPaused -> "$kind queued for ${entry.courseCode} (${reminderMinutes}m before, resumes ${academicContext.phase.resumePhrase})"
+                        else -> "$kind scheduled for ${entry.courseCode} (${reminderMinutes}m before)"
                     }
                 }
             } else {
                 classAlarmScheduler?.cancelClassAlarm(entry.naturalKey)
+                val previousKind = if (wasExplicitAlarm) "Alarm" else "Reminder"
                 _userMessage.value = when {
-                    hadAlarmBefore -> "Alarm turned off for ${entry.courseCode}"
+                    hadAlertBefore -> "$previousKind turned off for ${entry.courseCode}"
                     noteText.isNotBlank() -> "Note saved for ${entry.courseCode}"
                     else -> "Updated ${entry.courseCode}"
                 }

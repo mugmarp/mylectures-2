@@ -388,7 +388,23 @@ class Phase3AlarmAndNotificationTest {
         assertFalse("Routine enrolled class should use reminder channel (isAlarm=false)", regularIntent.getBooleanExtra("IS_ALARM", true))
 
         assertEquals(15, customIntent.getIntExtra("MINUTES_BEFORE", -1))
-        assertTrue("Class with custom note alert should preserve isAlarm=true", customIntent.getBooleanExtra("IS_ALARM", false))
+        assertFalse("Custom note reminder must default to notification (isAlarm=false)", customIntent.getBooleanExtra("IS_ALARM", true))
+
+        // Only explicitly armed keys use alarm mode (isAlarm=true)
+        shadowAlarmManager.scheduledAlarms.clear()
+        val explicitCount = scheduler.scheduleAllEnrolledClassAlarms(
+            classes = listOf(entryRegular, entryWithCustomNote),
+            leadMinutes = 30,
+            isAlarm = false,
+            customAlarmNotes = mapOf(entryWithCustomNote.naturalKey to 15),
+            explicitAlarmKeys = setOf(entryWithCustomNote.naturalKey)
+        )
+        assertEquals(2, explicitCount)
+        val explicitIntents = shadowAlarmManager.scheduledAlarms.map { shadowOf(it.operation).savedIntent }
+        val explicitRegular = explicitIntents.first { it.getStringExtra("COURSE_CODE") == "CSC1101" }
+        val explicitCustom = explicitIntents.first { it.getStringExtra("COURSE_CODE") == "CSC1102" }
+        assertFalse("Unarmed class must remain notification-only", explicitRegular.getBooleanExtra("IS_ALARM", true))
+        assertTrue("Explicitly armed class alarm must set isAlarm=true", explicitCustom.getBooleanExtra("IS_ALARM", false))
     }
 
     @Test
@@ -844,6 +860,7 @@ class Phase3AlarmAndNotificationTest {
         assertTrue(scheduler.scheduleClassAlarm(entry, minutesBefore = 15, isAlarm = true))
         assertNotNull("Urgent class alarm must register AlarmClockInfo", alarmManager.nextAlarmClock)
 
+        scheduler.cancelClassAlarm(entry.naturalKey)
         shadowAlarmManager.scheduledAlarms.clear()
         val event = CustomEvent(
             id = 88L,
@@ -856,9 +873,19 @@ class Phase3AlarmAndNotificationTest {
             alarmMinutes = 15,
             repeatWeekly = true
         )
+        // Default custom activity alert is a notification reminder (no AlarmClockInfo)
         assertTrue(scheduler.scheduleCustomEventAlarm(event))
-        assertNotNull("Custom event alarm must register AlarmClockInfo", alarmManager.nextAlarmClock)
+        assertNull("Default custom event reminder must not register AlarmClockInfo", alarmManager.nextAlarmClock)
+        assertFalse(
+            "Default custom event reminder must have IS_ALARM=false",
+            shadowOf(shadowAlarmManager.scheduledAlarms.single().operation).savedIntent.getBooleanExtra("IS_ALARM", true)
+        )
 
+        shadowAlarmManager.scheduledAlarms.clear()
+        assertTrue(scheduler.scheduleCustomEventAlarm(event, isAlarm = true))
+        assertNotNull("Explicit custom event alarm must register AlarmClockInfo", alarmManager.nextAlarmClock)
+
+        scheduler.cancelCustomEventAlarm(event.id)
         shadowAlarmManager.scheduledAlarms.clear()
         scheduler.scheduleSnoozeAlarm(
             courseCode = "CSC3601",
@@ -869,7 +896,20 @@ class Phase3AlarmAndNotificationTest {
             naturalKey = entry.naturalKey,
             dayOfWeek = entry.dayOfWeek
         )
-        assertNotNull("Snooze alarm must register AlarmClockInfo", alarmManager.nextAlarmClock)
+        assertNull("Default snoozed reminder must not register AlarmClockInfo", alarmManager.nextAlarmClock)
+
+        shadowAlarmManager.scheduledAlarms.clear()
+        scheduler.scheduleSnoozeAlarm(
+            courseCode = "CSC3601",
+            courseTitle = "Network Security",
+            room = "Lab 4",
+            startTime = "09:00",
+            snoozeMinutes = 10,
+            naturalKey = entry.naturalKey,
+            dayOfWeek = entry.dayOfWeek,
+            isAlarm = true
+        )
+        assertNotNull("Explicit snooze alarm must register AlarmClockInfo", alarmManager.nextAlarmClock)
 
         // When exact alarm permission is revoked, fall back gracefully without crashing
         scheduler.cancelClassAlarm(entry.naturalKey)
@@ -1033,5 +1073,83 @@ class Phase3AlarmAndNotificationTest {
             digestChannel.importance = originalImportance
             app.etagStore.setDailyDigestEnabled(true)
         }
+    }
+
+    @Test
+    fun seededSampleDataHasNoUnrequestedAlarmsOrReminders() = runBlocking {
+        val prefsName = "fresh_seed_test_prefs"
+        val prefs = app.getSharedPreferences(prefsName, android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        app.database.timetableDao().deleteAllNotes()
+        app.database.assignmentDao().deleteAll()
+
+        val loader = com.lectures.features.timetable.data.DataLoader(app, app.database, prefsName = prefsName)
+        loader.loadInitialDataIfNeeded()
+
+        val seededNotes = app.database.timetableDao().getAllNotesRawSync()
+        assertFalse(seededNotes.isEmpty())
+        assertTrue(
+            "Seeded notes must not have pre-armed alarmMinutes",
+            seededNotes.all { it.alarmMinutes == null }
+        )
+
+        val seededAssignments = app.database.assignmentDao().getAllActiveSync()
+        assertFalse(seededAssignments.isEmpty())
+        assertTrue(
+            "Seeded assignments must not have pre-armed reminderMinutes",
+            seededAssignments.all { it.reminderMinutes == null }
+        )
+    }
+
+    @Test
+    fun coordinatorRespectsAndPrunesExplicitClassAlarmKeys() = runBlocking {
+        val keyReminderOnly = "BCS I|CSC2101|Monday|09:00|Room 1"
+        val keyExplicitAlarm = "BCS I|CSC2102|Tuesday|11:00|Room 2"
+        app.etagStore.setNotificationsEnabled(true)
+        app.etagStore.setProgrammePref("NONE_TEST")
+        app.etagStore.setExplicitClassAlarm(keyReminderOnly, false)
+        app.etagStore.setExplicitClassAlarm(keyExplicitAlarm, true)
+
+        app.repository.saveNote(
+            naturalKey = keyReminderOnly,
+            content = "Just a reminder",
+            alarmMinutes = 15,
+            title = "Reminder Note",
+            attachedClass = "CSC2101: DS · Monday, 09:00 – 11:00"
+        )
+        app.repository.saveNote(
+            naturalKey = keyExplicitAlarm,
+            content = "User armed alarm",
+            alarmMinutes = 20,
+            title = "Alarm Note",
+            attachedClass = "CSC2102: OS · Tuesday, 11:00 – 13:00"
+        )
+
+        shadowAlarmManager.scheduledAlarms.clear()
+        AlarmSyncCoordinator.resyncAll(
+            context = app,
+            repository = app.repository,
+            force = true,
+            reason = "test_explicit_alarms"
+        )
+
+        val intents = shadowAlarmManager.scheduledAlarms.map { shadowOf(it.operation).savedIntent }
+        val reminderIntent = intents.first { it.getStringExtra("NATURAL_KEY") == keyReminderOnly }
+        val alarmIntent = intents.first { it.getStringExtra("NATURAL_KEY") == keyExplicitAlarm }
+        assertFalse("Note reminder without explicit alarm opt-in must stay notification-only", reminderIntent.getBooleanExtra("IS_ALARM", true))
+        assertTrue("Note with explicit alarm opt-in must keep IS_ALARM=true across resync", alarmIntent.getBooleanExtra("IS_ALARM", false))
+
+        // Clearing alarmMinutes clears the explicit opt-in key
+        app.repository.saveNote(
+            naturalKey = keyExplicitAlarm,
+            content = "User armed alarm",
+            alarmMinutes = null,
+            title = "Alarm Note",
+            attachedClass = "CSC2102: OS · Tuesday, 11:00 – 13:00"
+        )
+        assertFalse(
+            "Clearing alarmMinutes must clear explicit alarm opt-in",
+            app.etagStore.isExplicitClassAlarm(keyExplicitAlarm)
+        )
     }
 }

@@ -262,4 +262,33 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
     fun setHasSeededSampleData(seeded: Boolean) {
         prefs.edit().putBoolean("has_seeded_sample_data", seeded).apply()
     }
+
+    private val EXPLICIT_CLASS_ALARM_KEYS = "explicit_class_alarm_keys"
+
+    fun getExplicitClassAlarmKeys(): Set<String> {
+        return prefs.getStringSet(EXPLICIT_CLASS_ALARM_KEYS, emptySet())
+            ?.toSet()
+            ?: emptySet()
+    }
+
+    fun isExplicitClassAlarm(naturalKey: String): Boolean {
+        if (naturalKey.isBlank()) return false
+        return naturalKey in getExplicitClassAlarmKeys()
+    }
+
+    fun setExplicitClassAlarm(naturalKey: String, enabled: Boolean) {
+        if (naturalKey.isBlank()) return
+        val current = HashSet(prefs.getStringSet(EXPLICIT_CLASS_ALARM_KEYS, emptySet()) ?: emptySet())
+        val changed = if (enabled) current.add(naturalKey) else current.remove(naturalKey)
+        if (changed) {
+            prefs.edit().putStringSet(EXPLICIT_CLASS_ALARM_KEYS, current).apply()
+        }
+    }
+
+    fun pruneExplicitClassAlarmKeys(validKeys: Set<String>) {
+        val current = HashSet(prefs.getStringSet(EXPLICIT_CLASS_ALARM_KEYS, emptySet()) ?: emptySet())
+        if (current.retainAll(validKeys)) {
+            prefs.edit().putStringSet(EXPLICIT_CLASS_ALARM_KEYS, current).apply()
+        }
+    }
 }

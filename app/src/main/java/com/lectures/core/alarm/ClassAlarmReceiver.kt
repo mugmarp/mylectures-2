@@ -88,6 +88,7 @@ class ClassAlarmReceiver : BroadcastReceiver() {
             val dayOfWeek = intent.getStringExtra("DAY_OF_WEEK")
             val isCustomEvent = intent.getBooleanExtra("IS_CUSTOM_EVENT", false)
             val customEventId = intent.getLongExtra("CUSTOM_EVENT_ID", -1L)
+            val isAlarm = intent.getBooleanExtra("IS_ALARM", false)
 
             AlarmScheduler(context).scheduleSnoozeAlarm(
                 courseCode = courseCode,
@@ -100,9 +101,10 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                 naturalKey = naturalKey,
                 dayOfWeek = dayOfWeek,
                 isCustomEvent = isCustomEvent,
-                customEventId = customEventId
+                customEventId = customEventId,
+                isAlarm = isAlarm
             )
-            Log.d("ClassAlarmReceiver", "Snoozed alert for $courseCode for 10 minutes (custom=$isCustomEvent)")
+            Log.d("ClassAlarmReceiver", "Snoozed alert for $courseCode for 10 minutes (custom=$isCustomEvent, isAlarm=$isAlarm)")
             return
         }
 
@@ -147,23 +149,40 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                             return@withTimeout
                         }
                         val lead = event.alarmMinutes ?: minutesBefore
-                        NotificationHelper.showClassAlarmNotification(
-                            context = context,
-                            courseCode = event.category.ifBlank { courseCode },
-                            courseTitle = event.title,
-                            room = event.location.ifBlank { "Personal Activity" },
-                            startTime = event.startTime,
-                            minutesBefore = lead,
-                            lecturer = "",
-                            naturalKey = "custom_event_${event.id}",
-                            dayOfWeek = event.dayOfWeek,
-                            isSnoozed = isSnoozed,
-                            isCustomEvent = true,
-                            customEventId = event.id
-                        )
+                        if (isAlarm) {
+                            NotificationHelper.showClassAlarmNotification(
+                                context = context,
+                                courseCode = event.category.ifBlank { courseCode },
+                                courseTitle = event.title,
+                                room = event.location.ifBlank { "Personal Activity" },
+                                startTime = event.startTime,
+                                minutesBefore = lead,
+                                lecturer = "",
+                                naturalKey = "custom_event_${event.id}",
+                                dayOfWeek = event.dayOfWeek,
+                                isSnoozed = isSnoozed,
+                                isCustomEvent = true,
+                                customEventId = event.id
+                            )
+                        } else {
+                            NotificationHelper.showClassReminderNotification(
+                                context = context,
+                                courseCode = event.category.ifBlank { courseCode },
+                                courseTitle = event.title,
+                                room = event.location.ifBlank { "Personal Activity" },
+                                startTime = event.startTime,
+                                minutesBefore = lead,
+                                lecturer = "",
+                                naturalKey = "custom_event_${event.id}",
+                                dayOfWeek = event.dayOfWeek,
+                                isSnoozed = isSnoozed,
+                                isCustomEvent = true,
+                                customEventId = event.id
+                            )
+                        }
                         val scheduler = AlarmScheduler(context)
                         if (isRecurring && !isSnoozed && event.repeatWeekly) {
-                            scheduler.scheduleCustomEventAlarm(event, minLeadMs = 60_000L)
+                            scheduler.scheduleCustomEventAlarm(event, minLeadMs = 60_000L, isAlarm = isAlarm)
                         } else if (!event.repeatWeekly && !isSnoozed) {
                             // One-time activity fired: disarm alarmMinutes through repository so reboot/resync and cloud sync stay consistent
                             app.repository.saveCustomEvent(
@@ -224,7 +243,11 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                         val resolvedLecturer = enrolledEntry?.lecturer ?: lecturer
                         val resolvedDay = enrolledEntry?.dayOfWeek ?: dayOfWeek
                         val resolvedLead = note?.alarmMinutes ?: minutesBefore
-                        val resolvedIsAlarm = if (!isSnoozed && hasNoteAlarm) true else isAlarm
+                        val resolvedIsAlarm = if (!isSnoozed && hasNoteAlarm) {
+                            etagStore.isExplicitClassAlarm(naturalKey)
+                        } else {
+                            isAlarm
+                        }
 
                         if (!isSnoozed && isClassOccurrencePaused(resolvedLead, expectedDayOfWeek = resolvedDay)) {
                             Log.d("ClassAlarmReceiver", "Academic calendar paused; suppressing lecture alert for $resolvedCode and advancing to next instructional date")

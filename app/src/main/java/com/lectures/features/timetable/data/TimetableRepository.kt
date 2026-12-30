@@ -714,6 +714,9 @@ class TimetableRepository(
             folderId = resolvedFolderId
         )
         dao.upsertNote(note)
+        if (alarmMinutes == null) {
+            etagStore.setExplicitClassAlarm(naturalKey, false)
+        }
         scheduleNoteAutoPush(naturalKey)
     }
 
@@ -1047,6 +1050,7 @@ class TimetableRepository(
     }
 
     suspend fun deleteNote(naturalKey: String) {
+        etagStore.setExplicitClassAlarm(naturalKey, false)
         dao.softDeleteNote(naturalKey)
         scheduleNoteAutoPush(naturalKey)
     }
@@ -1055,8 +1059,15 @@ class TimetableRepository(
         val owner = newNote.ownerId ?: currentUserIdProvider()
         dao.upsertNote(newNote.copy(ownerId = owner, isDeleted = false))
         if (oldKey != newNote.naturalKey) {
+            val wasExplicitAlarm = etagStore.isExplicitClassAlarm(oldKey)
+            etagStore.setExplicitClassAlarm(oldKey, false)
+            if (wasExplicitAlarm && newNote.alarmMinutes != null) {
+                etagStore.setExplicitClassAlarm(newNote.naturalKey, true)
+            }
             dao.softDeleteNote(oldKey)
             scheduleNoteAutoPush(oldKey)
+        } else if (newNote.alarmMinutes == null) {
+            etagStore.setExplicitClassAlarm(newNote.naturalKey, false)
         }
         scheduleNoteAutoPush(newNote.naturalKey)
     }

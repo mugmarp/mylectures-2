@@ -211,6 +211,7 @@ class ClassAlarmAndNotificationTriggerTest {
             putExtra("LECTURER", "Dr. Andrew")
             putExtra("NATURAL_KEY", "SWE2101|OOP|Monday|10:00|SFL01")
             putExtra("DAY_OF_WEEK", "Monday")
+            putExtra("IS_ALARM", true)
         }
 
         receiver.onReceive(context, snoozeIntent)

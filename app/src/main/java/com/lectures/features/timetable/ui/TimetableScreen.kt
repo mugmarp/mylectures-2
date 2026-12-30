@@ -91,6 +91,7 @@ fun TimetableScreen(
     isLoading: Boolean = false,
     onDaySelected: (String) -> Unit,
     onSaveNote: (TimetableEntry, String, Int?) -> Unit = { _, _, _ -> },
+    onSetClassAlarm: ((TimetableEntry, Int?) -> Unit)? = null,
     onAddActivity: (CustomEvent) -> Unit = {},
     onDeleteActivity: (Long) -> Unit = {},
     onAddTask: (title: String, courseCode: String, dueDate: String, priority: String, reminderMinutes: Int?, notes: String) -> Unit = { _, _, _, _, _, _ -> },
@@ -895,8 +896,12 @@ fun TimetableScreen(
             entry = entry,
             currentMinutes = currentRem,
             onConfirm = { chosenMinutes ->
-                val currentNoteContent = notes[entry.naturalKey]?.content ?: ""
-                onSaveNote(entry, currentNoteContent, chosenMinutes)
+                if (onSetClassAlarm != null) {
+                    onSetClassAlarm(entry, chosenMinutes)
+                } else {
+                    val currentNoteContent = notes[entry.naturalKey]?.content ?: ""
+                    onSaveNote(entry, currentNoteContent, chosenMinutes)
+                }
                 alarmLectureKey = null
             },
             onDismiss = { alarmLectureKey = null }
