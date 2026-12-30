@@ -755,6 +755,354 @@ class SyncMustPortalTests(unittest.TestCase):
         self.assertEqual(wed["lecturer"], "Samuel Jjunju")
         self.assertEqual(wed["room"], "Wards")
 
+    def test_canonical_hash_and_release_id(self) -> None:
+        e1 = {"natural_key": "BIT I|CSC1101|Monday|08:00", "course_code": "CSC1101", "room": "LT1"}
+        e2 = {"natural_key": "BIT I|MTH1102|Tuesday|10:00", "course_code": "MTH1102", "room": "LT2"}
+        e1_reordered = {"room": "LT1", "course_code": "CSC1101", "natural_key": "BIT I|CSC1101|Monday|08:00"}
+
+        h1 = sync.compute_entries_hash([e1, e2])
+        h2 = sync.compute_entries_hash([e2, e1_reordered])
+        self.assertTrue(h1.startswith("sha256:"))
+        self.assertEqual(h1, h2)
+
+        e2_edited = dict(e2, room="PLT")
+        self.assertNotEqual(h1, sync.compute_entries_hash([e1, e2_edited]))
+
+        draft_id = sync.build_release_id(
+            {"academic_year": "2026/2027", "semester": "Semester 1", "is_final": False, "draft_number": 3},
+            h1,
+        )
+        final_id = sync.build_release_id(
+            {"academic_year": "2026/2027", "semester": "Semester 2", "is_final": True, "draft_number": None},
+            h1,
+        )
+        short = h1.removeprefix("sha256:")[:10]
+        self.assertEqual(draft_id, f"2026-2027_semester1_draft3_{short}")
+        self.assertEqual(final_id, f"2026-2027_semester2_final_{short}")
+
+    def test_benign_placeholders_and_teaching_telemetry(self) -> None:
+        for placeholder in ("", "  ", "-", "—", "FREE", "Break", "LUNCH", "TBD", "TBA", "N/A", "Vacant", "No classes"):
+            self.assertTrue(sync._is_benign_empty_cell(placeholder), f"Expected benign: {placeholder!r}")
+        for meaningful in ("CSC1101 Programming", "Unstructured notice text", "Check department board"):
+            self.assertFalse(sync._is_benign_empty_cell(meaningful), f"Expected meaningful: {meaningful!r}")
+
+        html_doc = """
+        <html><head><title>2026/2027 SEMESTER I DRAFT 1 TEACHING TIMETABLE</title></head>
+        <body><h1>2026/2027 SEMESTER I DRAFT 1 TEACHING TIMETABLE</h1>
+        <table><caption>BIT I</caption>
+          <tr><th>Time</th><th>Monday</th><th>Tuesday</th><th>Wednesday</th></tr>
+          <tr>
+            <td>08:00-10:00</td>
+            <td>CSC1101<br>Programming<br>Dr. Kato<br>LT1</td>
+            <td>FREE</td>
+            <td>Mystery unparseable cell text</td>
+          </tr>
+          <tr>
+            <td>14:00-12:00</td>
+            <td>MTH1102<br>Calculus<br>Dr. B<br>LT2</td>
+            <td>-</td>
+            <td>BREAK</td>
+          </tr>
+        </table></body></html>
+        """
+        parsed = sync.parse_teaching_html(html_doc)
+        self.assertEqual(len(parsed.entries), 2)
+        self.assertEqual(parsed.non_empty_cells, 3)
+        self.assertEqual(parsed.unparsed_cells, 1)
+        self.assertEqual(len(parsed.unparsed_samples), 1)
+        self.assertIn("Mystery unparseable cell text", parsed.unparsed_samples[0])
+        self.assertEqual(parsed.invalid_time_ranges, 1)
+
+    def test_draft_monotonic_regression_guard_and_unnumbered_draft_preservation(self) -> None:
+        entries = [
+            {
+                "natural_key": f"BIT I|CSC{1100 + i}|Monday|08:00",
+                "program_group": "BIT I",
+                "course_code": f"CSC{1100 + i}",
+                "day": "Monday",
+                "start_time": "08:00",
+                "end_time": "10:00",
+                "room": "LT1",
+            }
+            for i in range(10)
+        ]
+        existing_meta = {
+            "version_label": "Draft 2",
+            "status": "Draft",
+            "is_final": False,
+            "draft_number": 2,
+            "academic_year": "2026/2027",
+            "semester": "Semester 1",
+            "total_sessions": 10,
+            "last_updated": 1800000000000,
+        }
+
+        # Same-term Draft 2 -> Draft 1 must be blocked
+        regressed = sync.TeachingParseResult(
+            status="DRAFT",
+            draft_number=1,
+            academic_year="2026/2027",
+            semester_number=1,
+            version_label="2026/2027 Semester I Draft 1",
+            entries=entries,
+        )
+        _, _, changed_reg, notes_reg = sync.evaluate_teaching_update(
+            existing_meta, entries, regressed, allow_shrink=True, now_ms=1801000000000
+        )
+        self.assertFalse(changed_reg)
+        self.assertTrue(any("Blocked draft regression" in n for n in notes_reg))
+
+        # Unnumbered draft on same term keeps existing draft_number (2) instead of resetting to 1
+        updated_entries = [dict(e) for e in entries]
+        updated_entries[0]["room"] = "PLT"
+        unnumbered = sync.TeachingParseResult(
+            status="DRAFT",
+            draft_number=None,
+            academic_year="2026/2027",
+            semester_number=1,
+            version_label="2026/2027 Semester I Provisional Teaching Timetable",
+            entries=updated_entries,
+        )
+        new_meta, _, changed_un, _ = sync.evaluate_teaching_update(
+            existing_meta, entries, unnumbered, allow_shrink=True, now_ms=1802000000000
+        )
+        self.assertTrue(changed_un)
+        self.assertEqual(new_meta["draft_number"], 2)
+        self.assertEqual(new_meta["version_label"], "Draft 2")
+        self.assertEqual(new_meta["schema_version"], 1)
+        self.assertTrue(new_meta["content_hash"].startswith("sha256:"))
+        self.assertIn("2026-2027_semester1_draft2_", new_meta["release_id"])
+
+        # Re-evaluating the exact same release is a semantic no-op despite differing metadata fields
+        _, _, changed_noop, _ = sync.evaluate_teaching_update(
+            new_meta, updated_entries, unnumbered, allow_shrink=True, now_ms=1803000000000
+        )
+        self.assertFalse(changed_noop)
+
+    def test_compute_teaching_diff_tracks_cohorts_and_drops(self) -> None:
+        existing = [
+            {"natural_key": f"BIT I|CSC10{i}|Monday|08:00", "program_group": "BIT I", "course_code": f"CSC10{i}", "day": "Monday", "start_time": "08:00", "end_time": "10:00", "room": "LT1"}
+            for i in range(6)
+        ] + [
+            {"natural_key": "BCS I|CSC200|Tuesday|08:00", "program_group": "BCS I", "course_code": "CSC200", "day": "Tuesday", "start_time": "08:00", "end_time": "10:00", "room": "LT2"}
+        ]
+        incoming = [
+            dict(existing[0], room="PLT"),  # modified
+            existing[1],
+            existing[2],
+            existing[3],  # BIT I dropped from 6 -> 4 (33% drop, 2 lost)
+            {"natural_key": "BSE I|SWE300|Wednesday|08:00", "program_group": "BSE I", "course_code": "SWE300", "day": "Wednesday", "start_time": "08:00", "end_time": "10:00", "room": "LAB1"},
+        ]
+        diff = sync.compute_teaching_diff(existing, incoming)
+        self.assertEqual(diff["added_count"], 1)
+        self.assertEqual(diff["removed_count"], 3)
+        self.assertEqual(diff["changed_count"], 1)
+        self.assertEqual(diff["field_changes"], {"room": 1})
+        self.assertEqual(diff["cohorts_added"], ["BSE I"])
+        self.assertEqual(diff["cohorts_removed"], ["BCS I"])
+        self.assertEqual(len(diff["cohort_drops"]), 1)
+        self.assertEqual(diff["cohort_drops"][0]["cohort"], "BIT I")
+        self.assertTrue(diff["sample_changes"])
+
+    def test_classify_release_risk_green_yellow_red_and_unchanged(self) -> None:
+        base_meta = {
+            "academic_year": "2026/2027",
+            "semester": "Semester 1",
+            "is_final": False,
+            "draft_number": 1,
+        }
+        clean_draft = sync.TeachingParseResult(
+            status="DRAFT",
+            draft_number=2,
+            academic_year="2026/2027",
+            semester_number=1,
+            non_empty_cells=100,
+            unparsed_cells=0,
+            invalid_time_ranges=0,
+        )
+        small_diff = {
+            "existing_total": 100,
+            "incoming_total": 102,
+            "added_count": 2,
+            "removed_count": 0,
+            "changed_count": 1,
+            "total_changed": 3,
+            "change_ratio": 0.03,
+            "cohorts_added": [],
+            "cohorts_removed": [],
+            "cohort_drops": [],
+        }
+
+        # UNCHANGED
+        tier, reasons = sync.classify_release_risk(
+            base_meta, clean_draft, None, False, False, [], []
+        )
+        self.assertEqual((tier, reasons), ("UNCHANGED", []))
+
+        # GREEN
+        tier, _ = sync.classify_release_risk(
+            base_meta, clean_draft, small_diff, False, True, [], []
+        )
+        self.assertEqual(tier, "GREEN")
+
+        # YELLOW cases
+        yellow_cases = [
+            # Term rollover
+            (
+                dict(base_meta, is_final=True, draft_number=None),
+                sync.TeachingParseResult(status="DRAFT", draft_number=1, academic_year="2026/2027", semester_number=2, non_empty_cells=50),
+                small_diff, False, True, [], [],
+            ),
+            # Unnumbered draft over Draft 2
+            (
+                dict(base_meta, draft_number=2),
+                sync.TeachingParseResult(status="DRAFT", draft_number=None, academic_year="2026/2027", semester_number=1, non_empty_cells=50),
+                small_diff, False, True, [], [],
+            ),
+            # Cohort removed
+            (
+                base_meta, clean_draft,
+                dict(small_diff, cohorts_removed=["BCS I"]), False, True, [], [],
+            ),
+            # Cohort drop >20%
+            (
+                base_meta, clean_draft,
+                dict(small_diff, cohort_drops=[{"cohort": "BIT I", "before": 10, "after": 7, "drop_ratio": 0.3}]), False, True, [], [],
+            ),
+            # Total diff >= 15%
+            (
+                base_meta, clean_draft,
+                dict(small_diff, total_changed=15, change_ratio=0.15), False, True, [], [],
+            ),
+            # Unparsed <= 10%
+            (
+                base_meta,
+                sync.TeachingParseResult(status="DRAFT", draft_number=2, academic_year="2026/2027", semester_number=1, non_empty_cells=100, unparsed_cells=5),
+                small_diff, False, True, [], [],
+            ),
+            # Monitoring cross-check mismatch
+            (
+                base_meta, clean_draft, small_diff, True, False,
+                ["Cross-check warning: monitoring team exam bounds differ"], [],
+            ),
+            # Outlier date repair
+            (
+                base_meta, clean_draft, small_diff, True, False, [],
+                ["Repaired outlier year 2023-12-10 -> 2026-12-10"],
+            ),
+        ]
+        for idx, case in enumerate(yellow_cases):
+            tier, reasons = sync.classify_release_risk(*case)
+            self.assertEqual(tier, "YELLOW", f"Case {idx} expected YELLOW, got {tier}: {reasons}")
+
+        # RED cases
+        red_cases = [
+            # Draft regression
+            (base_meta, clean_draft, None, False, False, ["Blocked draft regression for 2026/2027 Semester 1: Draft 2 -> Draft 1."], [], False),
+            # FINAL -> DRAFT block
+            (base_meta, clean_draft, None, False, False, ["Preserved FINAL teaching timetable; blocked incoming DRAFT scrape."], [], False),
+            # Duplicate natural_key
+            (base_meta, clean_draft, None, False, False, ["Rejected teaching scrape containing empty or duplicate natural_key values."], [], False),
+            # Collapsed scrape
+            (base_meta, clean_draft, None, False, False, ["Rejected collapsed teaching scrape (4 entries < minimum 100)."], [], False),
+            # Schema abort
+            (base_meta, clean_draft, None, False, False, [], [], True),
+            # Unparsed ratio > 10%
+            (
+                base_meta,
+                sync.TeachingParseResult(status="DRAFT", draft_number=2, academic_year="2026/2027", semester_number=1, non_empty_cells=100, unparsed_cells=11),
+                small_diff, False, True, [], [], False,
+            ),
+            # Invalid time ranges > 5%
+            (
+                base_meta,
+                sync.TeachingParseResult(status="DRAFT", draft_number=2, academic_year="2026/2027", semester_number=1, non_empty_cells=100, invalid_time_ranges=6),
+                small_diff, False, True, [], [], False,
+            ),
+        ]
+        for idx, case in enumerate(red_cases):
+            tier, reasons = sync.classify_release_risk(*case)
+            self.assertEqual(tier, "RED", f"Case {idx} expected RED, got {tier}: {reasons}")
+
+    def test_cli_decision_file_outputs_risk_hash_release_id_and_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            assets = tmp_path / "assets"
+            assets.mkdir()
+            (assets / "academic_calendar.json").write_text(
+                json.dumps(sample_calendar(), indent=2), encoding="utf-8"
+            )
+            # Start from 10 sessions in Draft 1
+            base_entries = [
+                {
+                    "natural_key": f"CVE I|CVE{1100 + i}|Monday|08:00",
+                    "program_group": "CVE I",
+                    "day": "Monday",
+                    "time_slot": "08:00-10:00",
+                    "start_time": "08:00",
+                    "end_time": "10:00",
+                    "course_code": f"CVE{1100 + i}",
+                    "course_title": "Structural Analysis",
+                    "session_type": "THEORY",
+                    "lecturer": "Dr. Okello",
+                    "room": "LT1",
+                    "shared_with": [],
+                }
+                for i in range(10)
+            ]
+            base_meta = {
+                "version_label": "Draft 1",
+                "status": "Draft",
+                "is_final": False,
+                "draft_number": 1,
+                "academic_year": "2026/2027",
+                "semester": "Semester 1",
+                "total_sessions": 10,
+                "last_updated": 1800000000000,
+            }
+            (assets / "timetable_export.json").write_text(json.dumps(base_entries), encoding="utf-8")
+            (assets / "timetable_metadata.json").write_text(json.dumps(base_meta), encoding="utf-8")
+
+            root_fixture = tmp_path / "root.html"
+            root_fixture.write_text('<a href="index_teaching.html">Teaching</a>', encoding="utf-8")
+
+            # Change only 1 room out of 10 (10% churn < 15%), advance Draft 1 -> Draft 2 => GREEN
+            rows = ["<tr><th>Time</th><th>Monday</th></tr>"]
+            for i in range(10):
+                room = "PLT" if i == 0 else "LT1"
+                rows.append(
+                    f"<tr><td>08:00-10:00</td><td>CVE{1100 + i}<br>Structural Analysis<br>THEORY<br>Dr. Okello<br>{room}</td></tr>"
+                )
+            teaching_fixture = tmp_path / "teaching.html"
+            teaching_fixture.write_text(
+                f"<html><head><title>2026/2027 SEMESTER I DRAFT 2 TEACHING TIMETABLE</title></head>"
+                f"<body><h1>2026/2027 SEMESTER I DRAFT 2 TEACHING TIMETABLE</h1>"
+                f"<table><caption>CVE I</caption>{''.join(rows)}</table></body></html>",
+                encoding="utf-8",
+            )
+            summary_file = tmp_path / "summary.md"
+            decision_file = tmp_path / "decision.json"
+
+            rc = sync.main([
+                "--assets-dir", str(assets),
+                "--root-file", str(root_fixture),
+                "--teaching-file", str(teaching_fixture),
+                "--allow-shrink",
+                "--dry-run",
+                "--summary-file", str(summary_file),
+                "--decision-file", str(decision_file),
+            ])
+            self.assertEqual(rc, 0)
+            decision = json.loads(decision_file.read_text(encoding="utf-8"))
+            self.assertEqual(decision["risk_tier"], "GREEN")
+            self.assertTrue(decision["content_hash"].startswith("sha256:"))
+            self.assertIn("2026-2027_semester1_draft2_", decision["release_id"])
+            self.assertEqual(decision["diff"]["changed_count"], 1)
+            self.assertEqual(decision["diff"]["existing_total"], 10)
+            self.assertEqual(decision["diff"]["incoming_total"], 10)
+            self.assertIn("Release decision | **`GREEN`**", summary_file.read_text(encoding="utf-8"))
+            self.assertIn("Teaching Diff Summary", summary_file.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

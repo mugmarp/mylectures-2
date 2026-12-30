@@ -29,6 +29,7 @@ import argparse
 import calendar as py_calendar
 import datetime as dt
 import gzip
+import hashlib
 import html
 import io
 import json
@@ -512,6 +513,10 @@ class TeachingParseResult:
     version_label: str = ""
     table_count: int = 0
     entries: list[dict[str, Any]] = field(default_factory=list)
+    non_empty_cells: int = 0
+    unparsed_cells: int = 0
+    unparsed_samples: list[str] = field(default_factory=list)
+    invalid_time_ranges: int = 0
     warnings: list[str] = field(default_factory=list)
 
 
@@ -1230,6 +1235,19 @@ def aggregate_shared_cohorts(entries: list[dict[str, Any]]) -> list[dict[str, An
     return result
 
 
+_BENIGN_EMPTY_CELL_RE = re.compile(
+    r"^(?:[-–—_./\\*]+|n/?a|tbd|tba|nil|none|free|break|lunch|tea|vacant|no\s+class(?:es)?|reserved|chapel|assembly|sports?)$",
+    re.IGNORECASE,
+)
+
+
+def _is_benign_empty_cell(text: str) -> bool:
+    cleaned = clean_text(text)
+    if not cleaned:
+        return True
+    return bool(_BENIGN_EMPTY_CELL_RE.match(cleaned))
+
+
 def _ingest_teaching_cell(
     cell_obj: HtmlCell,
     day: str,
@@ -1240,6 +1258,7 @@ def _ingest_teaching_cell(
     nk_group: str,
     dedup: dict[str, dict[str, Any]],
     seen_cells: dict[int, list[dict[str, Any]]],
+    telemetry: TeachingParseResult | None = None,
 ) -> None:
     cell_id = id(cell_obj)
     if cell_id in seen_cells:
@@ -1248,8 +1267,22 @@ def _ingest_teaching_cell(
                 existing["end_time"] = end_time
         return
 
+    raw_cleaned = clean_text(cell_obj.text)
+    is_meaningful = bool(raw_cleaned) and not _is_benign_empty_cell(raw_cleaned)
+    if is_meaningful and telemetry is not None:
+        telemetry.non_empty_cells += 1
+
+    if is_meaningful and end_time <= start_time and telemetry is not None:
+        telemetry.invalid_time_ranges += 1
+
     parsed_entries = _parse_teaching_cell_entries(cell_obj.text)
     if not parsed_entries:
+        if is_meaningful and telemetry is not None:
+            telemetry.unparsed_cells += 1
+            if len(telemetry.unparsed_samples) < 10:
+                snippet = raw_cleaned[:80]
+                telemetry.unparsed_samples.append(f"{program_group} [{day} {slot}]: {snippet}")
+        seen_cells[cell_id] = []
         return
 
     registered: list[dict[str, Any]] = []
@@ -1390,6 +1423,7 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                     _ingest_teaching_cell(
                         row[c_idx], day, slot, start_time, end_time,
                         program_group, nk_group, dedup, seen_cells,
+                        telemetry=result,
                     )
         # Mode B: columns are time slots, column 0 holds day names (merge colspan blocks sharing same HtmlCell)
         elif time_cols:
@@ -1407,6 +1441,7 @@ def parse_teaching_html(raw_html: str | None) -> TeachingParseResult:
                     _ingest_teaching_cell(
                         row[c_idx], day, slot, start_time, end_time,
                         program_group, nk_group, dedup, seen_cells,
+                        telemetry=result,
                     )
 
     aggregated = aggregate_shared_cohorts(list(dedup.values()))
@@ -1597,6 +1632,118 @@ def merge_exam_into_calendar(
     return updated, changed, notes
 
 
+def compute_entries_hash(entries: list[dict[str, Any]]) -> str:
+    """Compute canonical order-independent SHA-256 hash over timetable entries."""
+    canonical = sorted(
+        entries,
+        key=lambda e: (
+            str(e.get("natural_key", "")),
+            str(e.get("program_group", "")),
+            str(e.get("day", "")),
+            str(e.get("start_time", "")),
+        ),
+    )
+    payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return f"sha256:{digest}"
+
+
+def build_release_id(metadata: dict[str, Any], content_hash: str) -> str:
+    year = str(metadata.get("academic_year") or "unknown").replace("/", "-")
+    sem = str(metadata.get("semester") or "sem").lower().replace(" ", "")
+    if metadata.get("is_final"):
+        ver = "final"
+    else:
+        dn = metadata.get("draft_number") or 1
+        ver = f"draft{dn}"
+    short_hash = content_hash.removeprefix("sha256:")[:10]
+    return f"{year}_{sem}_{ver}_{short_hash}"
+
+
+def compute_teaching_diff(
+    existing_entries: list[dict[str, Any]],
+    incoming_entries: list[dict[str, Any]],
+    sample_limit: int = 10,
+) -> dict[str, Any]:
+    """Compute structured session- and cohort-level diff between two timetable snapshots."""
+    existing_by_key = {str(e["natural_key"]): e for e in existing_entries if e.get("natural_key")}
+    incoming_by_key = {str(e["natural_key"]): e for e in incoming_entries if e.get("natural_key")}
+
+    existing_keys = set(existing_by_key)
+    incoming_keys = set(incoming_by_key)
+    added_keys = sorted(incoming_keys - existing_keys)
+    removed_keys = sorted(existing_keys - incoming_keys)
+    common_keys = sorted(existing_keys & incoming_keys)
+
+    changed_keys: list[str] = []
+    field_changes = Counter()
+    samples: list[str] = []
+
+    def _fmt_entry(e: dict[str, Any]) -> str:
+        return f"{e.get('program_group', '?')} {e.get('course_code', '?')} {e.get('day', '?')} {e.get('start_time', '?')}-{e.get('end_time', '?')} @ {e.get('room') or 'TBD'}"
+
+    for k in common_keys:
+        old = existing_by_key[k]
+        new = incoming_by_key[k]
+        if old == new:
+            continue
+        changed_keys.append(k)
+        diffs: list[str] = []
+        for fld in ("start_time", "end_time", "day", "room", "lecturer", "course_title", "session_type", "shared_with"):
+            if old.get(fld) != new.get(fld):
+                field_changes[fld] += 1
+                if fld in ("start_time", "end_time", "day", "room"):
+                    diffs.append(f"{fld}: {old.get(fld)} → {new.get(fld)}")
+        if len(samples) < sample_limit:
+            detail = ", ".join(diffs) if diffs else "metadata updated"
+            samples.append(f"~ {new.get('program_group', '?')} {new.get('course_code', '?')}: {detail}")
+
+    for k in added_keys:
+        if len(samples) >= sample_limit:
+            break
+        samples.append(f"+ {_fmt_entry(incoming_by_key[k])}")
+
+    for k in removed_keys:
+        if len(samples) >= sample_limit:
+            break
+        samples.append(f"- {_fmt_entry(existing_by_key[k])}")
+
+    existing_cohorts = Counter(str(e.get("program_group", "")) for e in existing_entries if e.get("program_group"))
+    incoming_cohorts = Counter(str(e.get("program_group", "")) for e in incoming_entries if e.get("program_group"))
+    cohorts_added = sorted(set(incoming_cohorts) - set(existing_cohorts))
+    cohorts_removed = sorted(set(existing_cohorts) - set(incoming_cohorts))
+
+    cohort_drops: list[dict[str, Any]] = []
+    for cohort in sorted(set(existing_cohorts) & set(incoming_cohorts)):
+        old_n = existing_cohorts[cohort]
+        new_n = incoming_cohorts[cohort]
+        lost = old_n - new_n
+        if old_n > 0 and lost >= 2 and (lost / old_n) > 0.20:
+            cohort_drops.append({
+                "cohort": cohort,
+                "before": old_n,
+                "after": new_n,
+                "drop_ratio": round(lost / old_n, 4),
+            })
+
+    total_changed = len(added_keys) + len(removed_keys) + len(changed_keys)
+    denom = max(1, len(existing_entries))
+    return {
+        "existing_total": len(existing_entries),
+        "incoming_total": len(incoming_entries),
+        "added_count": len(added_keys),
+        "removed_count": len(removed_keys),
+        "changed_count": len(changed_keys),
+        "total_changed": total_changed,
+        "change_ratio": round(total_changed / denom, 4) if existing_entries else 1.0,
+        "field_changes": dict(field_changes),
+        "cohorts_added": cohorts_added,
+        "cohorts_removed": cohorts_removed,
+        "cohort_drops": cohort_drops,
+        "sample_changes": samples,
+    }
+
+
 def evaluate_teaching_update(
     existing_metadata: dict[str, Any],
     existing_entries: list[dict[str, Any]],
@@ -1616,6 +1763,7 @@ def evaluate_teaching_update(
     existing_is_final = bool(existing_metadata.get("is_final", False))
     existing_year = existing_metadata.get("academic_year")
     existing_sem = existing_metadata.get("semester")
+    existing_draft = existing_metadata.get("draft_number")
     incoming_sem_label = (
         f"Semester {teaching_result.semester_number}"
         if teaching_result.semester_number in (1, 2)
@@ -1633,6 +1781,20 @@ def evaluate_teaching_update(
         )
         return existing_metadata, existing_entries, False, notes
 
+    if (
+        same_term
+        and not existing_is_final
+        and teaching_result.status == "DRAFT"
+        and isinstance(existing_draft, int)
+        and isinstance(teaching_result.draft_number, int)
+        and teaching_result.draft_number < existing_draft
+    ):
+        notes.append(
+            f"Blocked draft regression for {existing_year} {existing_sem}: "
+            f"Draft {existing_draft} -> Draft {teaching_result.draft_number}."
+        )
+        return existing_metadata, existing_entries, False, notes
+
     min_expected = max(100, int(len(existing_entries) * 0.5)) if existing_entries else 1
     if not allow_shrink and len(teaching_result.entries) < min_expected:
         notes.append(
@@ -1647,11 +1809,13 @@ def evaluate_teaching_update(
         status_label = "Official Final"
         draft_number = None
     else:
-        draft_number = teaching_result.draft_number or 1
+        draft_number = teaching_result.draft_number or (existing_draft if same_term and isinstance(existing_draft, int) else 1)
         version_label = f"Draft {draft_number}"
         status_label = "Draft"
 
+    content_hash = compute_entries_hash(teaching_result.entries)
     new_meta = {
+        "schema_version": 1,
         "version_label": version_label,
         "status": status_label,
         "is_final": is_final,
@@ -1661,10 +1825,12 @@ def evaluate_teaching_update(
         "release_notes": teaching_result.version_label or existing_metadata.get("release_notes"),
         "source": "MUST Academic Registrar (timetable.must.ac.ug)",
         "total_sessions": len(teaching_result.entries),
+        "content_hash": content_hash,
         "last_updated": int(now_ms if now_ms is not None else time.time() * 1000),
     }
+    new_meta["release_id"] = build_release_id(new_meta, content_hash)
 
-    # Compare semantically (ignore last_updated/source) so identical daily scrapes are no-ops
+    # Compare semantically (ignore last_updated/source/release_id/content_hash) so identical daily scrapes are no-ops
     def semantic_meta(m: dict[str, Any]) -> tuple[Any, ...]:
         return (
             m.get("version_label"),
@@ -1708,6 +1874,129 @@ def evaluate_teaching_update(
         f"{new_meta['version_label']} ({len(teaching_result.entries)} sessions)."
     )
     return new_meta, teaching_result.entries, True, notes
+
+
+def classify_release_risk(
+    existing_metadata: dict[str, Any],
+    teaching_result: TeachingParseResult,
+    teaching_diff: dict[str, Any] | None,
+    calendar_changed: bool,
+    teaching_changed: bool,
+    notes: list[str],
+    repairs: list[str],
+    schema_aborted: bool = False,
+) -> tuple[str, list[str]]:
+    """
+    Classify a sync run into UNCHANGED | GREEN | YELLOW | RED using strict safety rules.
+    - RED: hard block (never publish automatically or via PR).
+    - YELLOW: hold in a rolling PR for human review.
+    - GREEN: safe to auto-promote.
+    """
+    red_reasons: list[str] = []
+    yellow_reasons: list[str] = []
+
+    if schema_aborted:
+        red_reasons.append("Calendar schema validation failed.")
+
+    for note in notes:
+        low = note.lower()
+        if (
+            "rejected collapsed teaching scrape" in low
+            or "duplicate natural_key" in low
+            or "blocked draft regression" in low
+            or "blocked incoming" in low
+        ):
+            red_reasons.append(note)
+        elif "cross-check warning:" in low:
+            yellow_reasons.append(note)
+        elif "differs from active calendar" in low:
+            yellow_reasons.append(note)
+
+    if teaching_result.non_empty_cells > 0:
+        unparsed_ratio = teaching_result.unparsed_cells / teaching_result.non_empty_cells
+        invalid_time_ratio = teaching_result.invalid_time_ranges / teaching_result.non_empty_cells
+        if unparsed_ratio > 0.10:
+            red_reasons.append(
+                f"High unparsed cell ratio: {teaching_result.unparsed_cells}/{teaching_result.non_empty_cells} "
+                f"({unparsed_ratio:.1%} > 10%)."
+            )
+        elif teaching_result.unparsed_cells > 0:
+            yellow_reasons.append(
+                f"Detected {teaching_result.unparsed_cells} unparsed non-empty teaching cell(s) "
+                f"({unparsed_ratio:.1%})."
+            )
+        if invalid_time_ratio > 0.05:
+            red_reasons.append(
+                f"High invalid time-range ratio: {teaching_result.invalid_time_ranges}/{teaching_result.non_empty_cells} "
+                f"({invalid_time_ratio:.1%} > 5%)."
+            )
+        elif teaching_result.invalid_time_ranges > 0:
+            yellow_reasons.append(
+                f"Detected {teaching_result.invalid_time_ranges} invalid time range(s) (end <= start)."
+            )
+
+    if red_reasons:
+        return "RED", red_reasons
+
+    if not calendar_changed and not teaching_changed:
+        return "UNCHANGED", []
+
+    if repairs:
+        yellow_reasons.append(f"Applied {len(repairs)} outlier date repair(s).")
+
+    if teaching_changed:
+        existing_year = existing_metadata.get("academic_year")
+        existing_sem = existing_metadata.get("semester")
+        existing_draft = existing_metadata.get("draft_number")
+        incoming_sem = (
+            f"Semester {teaching_result.semester_number}"
+            if teaching_result.semester_number in (1, 2)
+            else existing_sem
+        )
+        term_changed = (
+            (bool(teaching_result.academic_year) and bool(existing_year) and teaching_result.academic_year != existing_year)
+            or (bool(incoming_sem) and bool(existing_sem) and incoming_sem != existing_sem)
+        )
+        if term_changed:
+            yellow_reasons.append(
+                f"Term rollover detected ({existing_year} {existing_sem} -> "
+                f"{teaching_result.academic_year or existing_year} {incoming_sem})."
+            )
+        elif (
+            not existing_metadata.get("is_final")
+            and teaching_result.status == "DRAFT"
+            and isinstance(existing_draft, int)
+            and existing_draft >= 2
+            and teaching_result.draft_number is None
+        ):
+            yellow_reasons.append(
+                f"Incoming draft has no explicit draft number while active release is Draft {existing_draft}."
+            )
+
+        if teaching_diff:
+            if teaching_diff["cohorts_removed"]:
+                yellow_reasons.append(
+                    f"Removed cohort(s): {', '.join(teaching_diff['cohorts_removed'][:6])}."
+                )
+            if teaching_diff["cohorts_added"]:
+                yellow_reasons.append(
+                    f"Added cohort(s): {', '.join(teaching_diff['cohorts_added'][:6])}."
+                )
+            if teaching_diff["cohort_drops"]:
+                formatted = ", ".join(
+                    f"{d['cohort']} ({d['before']}->{d['after']})"
+                    for d in teaching_diff["cohort_drops"][:5]
+                )
+                yellow_reasons.append(f"Cohort session drop >20%: {formatted}.")
+            if teaching_diff["existing_total"] > 0 and teaching_diff["change_ratio"] >= 0.15:
+                yellow_reasons.append(
+                    f"Large teaching diff: {teaching_diff['total_changed']}/{teaching_diff['existing_total']} "
+                    f"({teaching_diff['change_ratio']:.1%} >= 15%)."
+                )
+
+    if yellow_reasons:
+        return "YELLOW", yellow_reasons
+    return "GREEN", ["All safety, completeness, monotonic version, and diff thresholds passed."]
 
 
 # ---------------------------------------------------------------------------
@@ -1822,17 +2111,45 @@ def write_json_pair_atomic(first_path: Path, first_data: Any, second_path: Path,
 
 
 def build_markdown_summary(report: dict[str, Any]) -> str:
+    risk_tier = report.get("risk_tier", "UNCHANGED")
     lines = [
         "### MUST Portal Sync Summary",
         "",
         "| Check | Status | Details |",
         "|---|---|---|",
+        f"| Release decision | **`{risk_tier}`** | {report.get('release_id') or 'no release change'} |",
         f"| Exam timetable | `{report['exam_status']}` | {report['exam_detail']} |",
         f"| Monitoring team cross-check | `{report['monitoring_status']}` | {report['monitoring_detail']} |",
         f"| Teaching timetable | `{report['teaching_status']}` | {report['teaching_detail']} |",
         f"| Calendar asset changed | `{'yes' if report['calendar_changed'] else 'no'}` | `academic_calendar.json` |",
         f"| Timetable assets changed | `{'yes' if report['teaching_changed'] else 'no'}` | `timetable_metadata.json`, `timetable_export.json` |",
     ]
+    if report.get("risk_reasons"):
+        lines.extend(["", f"#### Gate Evaluation (`{risk_tier}`)", ""])
+        for reason in report["risk_reasons"]:
+            lines.append(f"- {reason}")
+    diff = report.get("diff")
+    if diff:
+        lines.extend([
+            "",
+            "#### Teaching Diff Summary",
+            "",
+            f"- Sessions: {diff['existing_total']} → {diff['incoming_total']} "
+            f"(+{diff['added_count']} added, -{diff['removed_count']} removed, ~{diff['changed_count']} modified; "
+            f"{diff['change_ratio']:.1%} churn)",
+        ])
+        if diff.get("cohorts_added"):
+            lines.append(f"- Cohorts added: {', '.join(diff['cohorts_added'])}")
+        if diff.get("cohorts_removed"):
+            lines.append(f"- Cohorts removed: {', '.join(diff['cohorts_removed'])}")
+        if diff.get("sample_changes"):
+            lines.append("- Sample changes:")
+            for s in diff["sample_changes"][:10]:
+                lines.append(f"  - `{s}`")
+    if report.get("unparsed_samples"):
+        lines.extend(["", "#### Unparsed Teaching Cells (Sample)", ""])
+        for sample in report["unparsed_samples"]:
+            lines.append(f"- `{sample}`")
     if report["repairs"]:
         lines.extend(["", "#### Outlier Date Repairs", ""])
         for item in report["repairs"]:
@@ -1924,6 +2241,8 @@ def run_sync(args: argparse.Namespace) -> int:
     # 4. Teaching timetable
     teaching_changed = False
     teaching_result = TeachingParseResult()
+    teaching_diff: dict[str, Any] | None = None
+    new_meta = existing_metadata
     if not args.skip_teaching_export:
         if args.teaching_file:
             teaching_html, teaching_err = read_local_html(args.teaching_file)
@@ -1940,13 +2259,33 @@ def run_sync(args: argparse.Namespace) -> int:
             allow_shrink=args.allow_shrink,
         )
         notes.extend(teach_notes)
+        if teaching_changed:
+            teaching_diff = compute_teaching_diff(existing_entries, new_entries)
         if teaching_changed and not args.dry_run:
             write_json_pair_atomic(export_path, new_entries, metadata_path, new_meta)
+
+    risk_tier, risk_reasons = classify_release_risk(
+        existing_metadata=existing_metadata,
+        teaching_result=teaching_result,
+        teaching_diff=teaching_diff,
+        calendar_changed=calendar_changed,
+        teaching_changed=teaching_changed,
+        notes=notes,
+        repairs=repairs,
+        schema_aborted=schema_aborted,
+    )
 
     if root_err and not args.root_file:
         print(f"::warning::Portal root fetch failed: {root_err}", file=sys.stderr)
 
+    content_hash = new_meta.get("content_hash") if teaching_changed else existing_metadata.get("content_hash")
+    release_id = new_meta.get("release_id") if teaching_changed else existing_metadata.get("release_id")
+
     report = {
+        "risk_tier": risk_tier,
+        "risk_reasons": risk_reasons,
+        "release_id": release_id,
+        "content_hash": content_hash,
         "exam_status": exam_result.status,
         "exam_detail": (
             f"{exam_result.exam_start} – {exam_result.exam_end} ({exam_result.table_count} tables)"
@@ -1961,12 +2300,18 @@ def run_sync(args: argparse.Namespace) -> int:
         ),
         "teaching_status": teaching_result.status if not args.skip_teaching_export else "SKIPPED",
         "teaching_detail": (
-            f"{len(teaching_result.entries)} entries ({teaching_result.table_count} tables)"
+            f"{len(teaching_result.entries)} entries ({teaching_result.table_count} tables, "
+            f"{teaching_result.unparsed_cells} unparsed)"
             if not args.skip_teaching_export
             else "Skipped by flag"
         ),
         "calendar_changed": calendar_changed,
         "teaching_changed": teaching_changed,
+        "diff": teaching_diff,
+        "unparsed_cells": teaching_result.unparsed_cells,
+        "non_empty_cells": teaching_result.non_empty_cells,
+        "unparsed_samples": teaching_result.unparsed_samples,
+        "invalid_time_ranges": teaching_result.invalid_time_ranges,
         "repairs": repairs,
         "notes": notes,
     }
@@ -1979,6 +2324,9 @@ def run_sync(args: argparse.Namespace) -> int:
         with args.summary_file.open("a", encoding="utf-8") as fh:
             fh.write(summary_md)
 
+    if args.decision_file:
+        atomic_write_json(args.decision_file, report)
+
     return 2 if schema_aborted else 0
 
 
@@ -1987,6 +2335,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--assets-dir", type=Path, default=DEFAULT_ASSETS_DIR)
     ap.add_argument("--dry-run", action="store_true", help="Parse and report without modifying files.")
     ap.add_argument("--summary-file", type=Path, default=None, help="Append Markdown summary to file.")
+    ap.add_argument("--decision-file", type=Path, default=None, help="Write machine-readable JSON decision report.")
     ap.add_argument("--root-file", type=Path, default=None, help="Local HTML fixture for portal root.")
     ap.add_argument("--exam-file", type=Path, default=None, help="Local HTML fixture for exam timetable.")
     ap.add_argument(
