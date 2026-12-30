@@ -115,6 +115,7 @@ class NotesViewModel(
 
     private var pendingDeleteAttachmentPath: String? = null
     private var pendingDeleteAppContext: Context? = null
+    private var lastDeletedWasExplicitAlarm: Boolean = false
     private var filterJob: Job? = null
     private var derivedMetaCache: Map<String, NoteDerivedMeta> = emptyMap()
     private var hasRestoredFolderFilter = false
@@ -635,7 +636,8 @@ class NotesViewModel(
                             title = title,
                             attachedClass = attachedClass
                         )
-                        val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(key)
+                        val optInSourceKey = if (courseChangedOnStandalone) naturalKey else key
+                        val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(optInSourceKey)
                         val kind = if (isExplicitAlarm) "Alarm" else "Reminder"
                         val scheduled = if (entry != null) {
                             classAlarmScheduler.scheduleClassAlarm(entry, alarmMinutes, isAlarm = isExplicitAlarm)
@@ -656,16 +658,19 @@ class NotesViewModel(
                         } else {
                             // Avoid storing an unschedulable alert when no class day/time is linked
                             savedAlarmMinutes = null
+                            naturalKey?.let { repository.etagStore.setExplicitClassAlarm(it, false) }
                             repository.etagStore.setExplicitClassAlarm(key, false)
                             classAlarmScheduler.cancelClassAlarm(key)
                             alarmStatusNote = "Note saved (attach a timetable class to arm reminders)"
                         }
                     } else {
-                        val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(key)
+                        val optInSourceKey = if (courseChangedOnStandalone) naturalKey ?: key else key
+                        val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(optInSourceKey)
                         val kind = if (isExplicitAlarm) "Alarm" else "Reminder"
                         alarmStatusNote = "Note saved • $kind set (${alarmMinutes}m before)"
                     }
                 } else {
+                    naturalKey?.let { repository.etagStore.setExplicitClassAlarm(it, false) }
                     repository.etagStore.setExplicitClassAlarm(key, false)
                     classAlarmScheduler?.cancelClassAlarm(key)
                 }
@@ -748,6 +753,9 @@ class NotesViewModel(
                 flushPendingDeletedAttachment()
 
                 val snapshot = _uiState.value.notes.firstOrNull { it.naturalKey == naturalKey }
+                val wasExplicitAlarm = snapshot?.alarmMinutes != null &&
+                    repository.etagStore.isExplicitClassAlarm(naturalKey)
+                lastDeletedWasExplicitAlarm = wasExplicitAlarm
                 classAlarmScheduler?.cancelClassAlarm(naturalKey)
                 val targetPath = attachmentPath ?: snapshot?.attachmentPath
                 repository.deleteNote(naturalKey)
@@ -779,18 +787,25 @@ class NotesViewModel(
 
     fun undoDeleteNote() {
         val target = _uiState.value.lastDeletedNote ?: return
+        val restoreAsExplicitAlarm = lastDeletedWasExplicitAlarm
         viewModelScope.launch {
             try {
                 pendingDeleteAttachmentPath = null
                 pendingDeleteAppContext = null
+                lastDeletedWasExplicitAlarm = false
                 repository.restoreNote(target)
-                if (target.alarmMinutes != null && repository.etagStore.isNotificationsEnabled()) {
-                    val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(target.naturalKey)
-                    val entry = repository.getTimetableEntryByNaturalKey(target.naturalKey)
-                    if (entry != null) {
-                        classAlarmScheduler?.scheduleClassAlarm(entry, target.alarmMinutes, isAlarm = isExplicitAlarm)
-                    } else {
-                        classAlarmScheduler?.scheduleClassAlarmFromNote(target, target.alarmMinutes, isAlarm = isExplicitAlarm)
+                if (target.alarmMinutes != null) {
+                    if (restoreAsExplicitAlarm) {
+                        repository.etagStore.setExplicitClassAlarm(target.naturalKey, true)
+                    }
+                    if (repository.etagStore.isNotificationsEnabled()) {
+                        val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(target.naturalKey)
+                        val entry = repository.getTimetableEntryByNaturalKey(target.naturalKey)
+                        if (entry != null) {
+                            classAlarmScheduler?.scheduleClassAlarm(entry, target.alarmMinutes, isAlarm = isExplicitAlarm)
+                        } else {
+                            classAlarmScheduler?.scheduleClassAlarmFromNote(target, target.alarmMinutes, isAlarm = isExplicitAlarm)
+                        }
                     }
                 }
                 _uiState.update {

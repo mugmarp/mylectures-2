@@ -598,31 +598,35 @@ internal fun NotesDesktopWorkspace(
                                     )
                                 }
                             }
-                            if (chipScrollState.canScrollBackward) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .width(20.dp)
-                                        .height(48.dp)
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                colors = listOf(fadeColor, fadeColor.copy(alpha = 0f))
-                                            )
+                            if (chipScrollState.canScrollBackward || chipScrollState.canScrollForward) {
+                                Box(modifier = Modifier.matchParentSize()) {
+                                    if (chipScrollState.canScrollBackward) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .width(20.dp)
+                                                .fillMaxHeight()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(fadeColor, fadeColor.copy(alpha = 0f))
+                                                    )
+                                                )
                                         )
-                                )
-                            }
-                            if (chipScrollState.canScrollForward) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .width(28.dp)
-                                        .height(48.dp)
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                colors = listOf(fadeColor.copy(alpha = 0f), fadeColor)
-                                            )
+                                    }
+                                    if (chipScrollState.canScrollForward) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .width(28.dp)
+                                                .fillMaxHeight()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(fadeColor.copy(alpha = 0f), fadeColor)
+                                                    )
+                                                )
                                         )
-                                )
+                                    }
+                                }
                             }
                         }
                     }

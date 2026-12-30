@@ -243,10 +243,11 @@ class ClassAlarmReceiver : BroadcastReceiver() {
                         val resolvedLecturer = enrolledEntry?.lecturer ?: lecturer
                         val resolvedDay = enrolledEntry?.dayOfWeek ?: dayOfWeek
                         val resolvedLead = note?.alarmMinutes ?: minutesBefore
-                        val resolvedIsAlarm = if (!isSnoozed && hasNoteAlarm) {
-                            etagStore.isExplicitClassAlarm(naturalKey)
-                        } else {
-                            isAlarm
+                        val resolvedIsAlarm = when {
+                            !isAlarm && isSnoozed -> false
+                            !isSnoozed && hasNoteAlarm -> etagStore.isExplicitClassAlarm(naturalKey)
+                            isSnoozed && hasNoteAlarm -> isAlarm && etagStore.isExplicitClassAlarm(naturalKey)
+                            else -> isAlarm
                         }
 
                         if (!isSnoozed && isClassOccurrencePaused(resolvedLead, expectedDayOfWeek = resolvedDay)) {

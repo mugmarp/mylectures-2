@@ -94,6 +94,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -112,6 +113,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -893,13 +895,13 @@ fun NoteEditorScreen(
                 val cmd = (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
                 val shift = event.isShiftPressed
                 val alt = event.isAltPressed
-                val canEditText = effectiveTab != NoteEditorTab.PREVIEW
+                val canEditBody = effectiveTab != NoteEditorTab.PREVIEW && editorHasFocus && !hasEditorOverlayOpen
                 when {
-                    cmd && !shift && event.key == Key.S -> {
+                    cmd && !shift && !hasEditorOverlayOpen && event.key == Key.S -> {
                         saveNoteAction()
                         true
                     }
-                    cmd && shift && canEditText && event.key == Key.S -> {
+                    cmd && shift && canEditBody && event.key == Key.S -> {
                         applyMarkdown("~~", "~~", "Strikethrough")
                         true
                     }
@@ -916,35 +918,35 @@ fun NoteEditorScreen(
                         onOpenQuickSwitcher()
                         true
                     }
-                    cmd && canEditText && event.key == Key.Z -> {
+                    cmd && canEditBody && event.key == Key.Z -> {
                         if (shift) performRedo() else performUndo()
                         true
                     }
-                    cmd && canEditText && event.key == Key.Y -> {
+                    cmd && canEditBody && event.key == Key.Y -> {
                         performRedo()
                         true
                     }
-                    cmd && !shift && canEditText && event.key == Key.B -> {
+                    cmd && !shift && canEditBody && event.key == Key.B -> {
                         applyMarkdown("**", "**", "Bold text")
                         true
                     }
-                    cmd && !shift && canEditText && event.key == Key.I -> {
+                    cmd && !shift && canEditBody && event.key == Key.I -> {
                         applyMarkdown("*", "*", "Italic text")
                         true
                     }
-                    cmd && !shift && canEditText && event.key == Key.K -> {
+                    cmd && !shift && canEditBody && event.key == Key.K -> {
                         applyMarkdown("[[", "]]", "Course Note")
                         true
                     }
-                    cmd && canEditText && (event.key == Key.Grave || (shift && event.key == Key.K)) -> {
+                    cmd && canEditBody && (event.key == Key.Grave || (shift && event.key == Key.K)) -> {
                         applyMarkdown("`", "`", "code")
                         true
                     }
-                    cmd && shift && canEditText && event.key == Key.H -> {
+                    cmd && shift && canEditBody && event.key == Key.H -> {
                         applyMarkdown("==", "==", "highlight")
                         true
                     }
-                    cmd && !shift && canEditText && event.key == Key.L -> {
+                    cmd && !shift && canEditBody && event.key == Key.L -> {
                         applyLineEdit(
                             MarkdownUtils.toggleTaskCheckboxInSelection(
                                 contentValue.text,
@@ -954,7 +956,7 @@ fun NoteEditorScreen(
                         )
                         true
                     }
-                    cmd && !shift && canEditText && event.key == Key.D && editorHasFocus -> {
+                    cmd && !shift && canEditBody && event.key == Key.D -> {
                         applyLineEdit(
                             MarkdownUtils.deleteLinesInSelection(
                                 contentValue.text,
@@ -964,7 +966,7 @@ fun NoteEditorScreen(
                         )
                         true
                     }
-                    !cmd && !alt && canEditText && editorHasFocus && !hasEditorOverlayOpen && event.key == Key.Tab -> {
+                    !cmd && !alt && canEditBody && event.key == Key.Tab -> {
                         val res = if (shift) {
                             MarkdownUtils.outdentLinesInSelection(
                                 contentValue.text,
@@ -981,7 +983,7 @@ fun NoteEditorScreen(
                         applyLineEdit(res)
                         true
                     }
-                    cmd && !shift && event.key == Key.Slash -> {
+                    cmd && !shift && !hasEditorOverlayOpen && event.key == Key.Slash -> {
                         if (useDesktopSplitWorkspace) {
                             if (showDesktopInspector && desktopDrawer == DesktopInspectorDrawer.GUIDE) {
                                 desktopDrawer = DesktopInspectorDrawer.DETAILS
@@ -1002,6 +1004,10 @@ fun NoteEditorScreen(
                             }
                             useDesktopSplitWorkspace && showDesktopInspector && desktopDrawer != DesktopInspectorDrawer.DETAILS -> {
                                 desktopDrawer = DesktopInspectorDrawer.DETAILS
+                                true
+                            }
+                            useDesktopSplitWorkspace && showDesktopInspector -> {
+                                showDesktopInspector = false
                                 true
                             }
                             !showTemplatesSheet && !showHelpSheet && !showCoursePickerModal && !showTagPicker && !showFolderPicker && !showQuickCreateFolderDialog && !showClassPicker && !showCustomReminderDialog && !showDiscardConfirmDialog -> {
@@ -1623,6 +1629,15 @@ fun NoteEditorScreen(
                                                     modifier = Modifier.desktopHandCursor()
                                                 )
                                             }
+                                        } else {
+                                            Text(
+                                                text = if (effectiveTab == NoteEditorTab.SPLIT) "Markdown · Split" else "Markdown",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -1798,7 +1813,11 @@ fun NoteEditorScreen(
                                             .weight(1f)
                                             .defaultMinSize(minHeight = 48.dp)
                                             .desktopHandCursor()
-                                            .clickable { desktopDrawer = drawerMode },
+                                            .selectable(
+                                                selected = active,
+                                                role = Role.Tab,
+                                                onClick = { desktopDrawer = drawerMode }
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(
@@ -1820,7 +1839,8 @@ fun NoteEditorScreen(
                                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
-                                                softWrap = false
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }

@@ -538,7 +538,7 @@ internal fun PreClassAlertReminderCard(
                     (if (selectedAlarmMinutes != null && selectedAlarmMinutes !in listOf(15, 30, 60)) "${selectedAlarmMinutes}m" else "Custom") to selectedAlarmMinutes
                 )
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val useSingleRow = maxWidth >= 230.dp
+                    val useSingleRow = maxWidth >= 300.dp
                     val chipContent: @Composable (Int, String, Int?, Modifier) -> Unit = { idx, label, minutes, chipModifier ->
                         val isSelected = (idx == 4 && selectedAlarmMinutes != null && selectedAlarmMinutes !in listOf(15, 30, 60)) ||
                             (idx < 4 && selectedAlarmMinutes == minutes)
@@ -559,7 +559,7 @@ internal fun PreClassAlertReminderCard(
                                         onSelectAlarmMinutes(minutes)
                                     }
                                 }
-                                .padding(horizontal = if (useSingleRow) 4.dp else 12.dp, vertical = 8.dp),
+                                .padding(horizontal = if (useSingleRow) 6.dp else 8.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -568,7 +568,8 @@ internal fun PreClassAlertReminderCard(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -583,13 +584,25 @@ internal fun PreClassAlertReminderCard(
                             }
                         }
                     } else {
-                        FlowRow(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            reminderOptions.forEachIndexed { idx, (label, minutes) ->
-                                chipContent(idx, label, minutes, Modifier.defaultMinSize(minWidth = 54.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                reminderOptions.take(3).forEachIndexed { idx, (label, minutes) ->
+                                    chipContent(idx, label, minutes, Modifier.weight(1f))
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                reminderOptions.drop(3).forEachIndexed { offset, (label, minutes) ->
+                                    chipContent(3 + offset, label, minutes, Modifier.weight(1f))
+                                }
                             }
                         }
                     }

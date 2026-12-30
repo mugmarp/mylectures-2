@@ -394,13 +394,13 @@ class TimetableViewModel(
             repository.updateAssignmentCompletion(task.id, newCompleted)
             if (newCompleted) {
                 alarmScheduler?.cancelTaskReminder(task.id)
-                _userMessage.value = "Task completed • Alarm cancelled"
+                _userMessage.value = "Task completed • Reminder cancelled"
             } else if (task.reminderMinutes != null) {
                 if (repository.etagStore.isNotificationsEnabled()) {
                     alarmScheduler?.scheduleTaskReminder(task.copy(completed = false))
-                    _userMessage.value = "Task reactivated • Alarm restored"
+                    _userMessage.value = "Task reactivated • Reminder restored"
                 } else {
-                    _userMessage.value = "Task reactivated (Quiet Mode active — alert paused)"
+                    _userMessage.value = "Task reactivated (Quiet Mode active — reminder paused)"
                 }
             }
         }
