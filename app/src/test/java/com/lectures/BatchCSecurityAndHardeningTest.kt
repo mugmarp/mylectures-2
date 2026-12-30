@@ -67,7 +67,7 @@ class BatchCSecurityAndHardeningTest {
         assertTrue(rules.contains("function isValidUserProfile()"))
         assertTrue(rules.contains("d.keys().size() > 0"))
         assertTrue(rules.contains("d.total_launches <= 1000000"))
-        assertTrue(rules.contains("d.features_used.size() <= 100"))
+        assertTrue(rules.contains("d.features_used.size() <= 50"))
         assertTrue(rules.contains("d.submittedAt <= request.time.toMillis() + 86400000"))
         assertTrue(rules.contains("d.class_alarm_lead_minutes <= 1440"))
         assertTrue(rules.contains("d.task_reminder_lead_hours <= 720"))

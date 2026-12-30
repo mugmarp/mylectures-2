@@ -513,6 +513,11 @@ fun MainScaffold(
                 if (!(currentDestination == MainScreenDestination.TABS && selectedTab == 3) && pendingHighlightTaskId != null) {
                     pendingHighlightTaskId = null
                 }
+                if (!(currentDestination == MainScreenDestination.TABS && selectedTab == 0)) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    androidx.compose.runtime.withFrameNanos { }
+                    app.notifyFirstContentRendered()
+                }
             }
 
             val navigateToTabSafely: (Int) -> Unit = { targetTab ->

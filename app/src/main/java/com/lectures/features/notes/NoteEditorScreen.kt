@@ -236,9 +236,11 @@ fun NoteEditorScreen(
 ) {
     val context = LocalContext.current
     val noteKey = initialNote?.naturalKey ?: "__new__"
-    val initialCourse = initialNote?.naturalKey?.split("|")?.firstOrNull()
+    val resolvedCourseDefault = initialNote?.naturalKey?.split("|")?.firstOrNull()
         ?: availableCourses.firstOrNull()?.code
         ?: "GEN101"
+    var initialCourse by remember(noteKey) { mutableStateOf(resolvedCourseDefault) }
+    var courseExplicitlySelected by remember(noteKey) { mutableStateOf(false) }
     val initialTitleVal = initialNote?.title ?: ""
     val initialContentVal = initialNote?.content ?: ""
     val initialAlarm = initialNote?.alarmMinutes
@@ -272,6 +274,15 @@ fun NoteEditorScreen(
 
     var selectedCourse by remember(noteKey) {
         mutableStateOf(restoredDraft?.courseCode?.takeIf { it.isNotBlank() } ?: initialCourse)
+    }
+    LaunchedEffect(noteKey, availableCourses) {
+        if (initialNote == null && restoredDraft == null && !courseExplicitlySelected) {
+            val firstCourse = availableCourses.firstOrNull()?.code
+            if (firstCourse != null && selectedCourse == initialCourse && initialCourse == "GEN101") {
+                initialCourse = firstCourse
+                selectedCourse = firstCourse
+            }
+        }
     }
     var title by remember(noteKey) { mutableStateOf(restoredDraft?.title ?: initialTitleVal) }
     var contentValue by remember(noteKey) {
@@ -632,7 +643,10 @@ fun NoteEditorScreen(
         NoteCoursePickerDialog(
             selectedCourse = selectedCourse,
             availableCourses = availableCourses,
-            onSelectCourse = { selectedCourse = it },
+            onSelectCourse = {
+                courseExplicitlySelected = true
+                selectedCourse = it
+            },
             onDismiss = { showCoursePickerModal = false }
         )
     }
