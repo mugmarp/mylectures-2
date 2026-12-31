@@ -618,9 +618,15 @@ internal fun SelectedDayHorizonCard(
                     color = if (isPublicHoliday) ext.dangerBg else accent.copy(alpha = 0.08f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
                         .let { mod ->
-                            if (onOpenMilestone != null) mod.desktopHandCursor().clickable { onOpenMilestone(milestone) } else mod
+                            if (onOpenMilestone != null) {
+                                mod.minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .desktopHandCursor()
+                                    .clickable { onOpenMilestone(milestone) }
+                            } else {
+                                mod.clip(RoundedCornerShape(10.dp))
+                            }
                         }
                 ) {
                     Row(

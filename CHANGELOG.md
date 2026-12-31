@@ -4,6 +4,20 @@ All notable documented milestones and releases for **Lectures** (`com.lectures.m
 
 ---
 
+## [Unreleased]
+
+### Academic Calendar & Timetable Sync
+- Switched timetable distribution to the metadata trigger + SHA-256 verified JSON bundle pattern (`docs/TIMETABLE_SYNC_ARCHITECTURE.md`), reducing fresh-install Firestore reads from ~1,304 to 2 while keeping instant updates and adding `GITHUB_ONLY` and rollback support.
+- Automated Uganda statutory/Easter/provisional Eid holiday syncing and stricter calendar schema validation in `tools/sync_must_portal.py` (routed to review PRs on change).
+- Redesigned the Academic Calendar month grid with period background tints, single-day university event corner markers, max 3 bottom dots, a tappable mobile/desktop legend, an `Events` filter, compact Calendar-native agenda rows with quick detail dialogs, date-accurate deadline headers (`Due on <Month Day>`), an inline mobile `+` action replacing the overlapping FAB, and a grouped, collapsible Milestones timeline.
+
+### Notes Redesign & Study Tools
+- Streamlined note cards to a three-row hierarchy and removed emojis from all five academic note templates.
+- Upgraded the mobile editor to a full-bleed writing canvas with a compact metadata pill opening `NoteDetailsBottomSheet` and a dedicated `NoteOutlineAndLinksSheet`; made desktop outline headings clickable.
+- Added `[[` wiki-link autocomplete, incoming backlinks, in-note Find (`Ctrl+F`), undoable inline whiteboard image insertion rendered via `MarkdownBlock.Image`, and Markdown/PDF sharing via `FileProvider`.
+
+---
+
 ## [1.1.1] — Current Release (`versionCode = 3`, Room DB `v12`)
 
 ### Cloud Sync, Accounts & Backups

@@ -457,7 +457,13 @@ fun NoteEditorScreen(
                     val pos = contentValue.selection.start.coerceIn(0, currentText.length)
                     val prefix = if (pos > 0 && currentText[pos - 1] != '\n') "\n\n" else ""
                     val updated = currentText.substring(0, pos) + prefix + imageSnippet + "\n" + currentText.substring(pos)
-                    contentValue = TextFieldValue(updated, TextRange((pos + prefix.length + imageSnippet.length + 1).coerceIn(0, updated.length)))
+                    commitContentEdit(
+                        TextFieldValue(
+                            updated,
+                            TextRange((pos + prefix.length + imageSnippet.length + 1).coerceIn(0, updated.length))
+                        ),
+                        true
+                    )
                 } else {
                     onAttachmentError?.invoke("Could not attach photo (file unreadable or over 25 MB)")
                 }
@@ -2316,6 +2322,7 @@ fun NoteEditorScreen(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         modifier = Modifier
                             .weight(1f, fill = false)
+                            .minimumInteractiveComponentSize()
                             .defaultMinSize(minHeight = 40.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { showDetailsSheet = true }

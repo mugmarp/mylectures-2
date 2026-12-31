@@ -115,14 +115,15 @@
 ## 4. Obsidian-Grade Markdown Notes & Attachments
 
 * **`MarkdownUtils` (`features/notes/MarkdownUtils.kt`)**:
-  * **AST Block Parser (`parseBlocks`)**: Parses multi-line Obsidian callouts (`CalloutType`), GitHub-flavored tables (`MarkdownBlock.Table`), math blocks (`$$...$$`), H1–H6 headers, bulleted/numbered lists, checklists, fenced code blocks, and dividers into strongly typed sealed classes.
+  * **AST Block Parser (`parseBlocks`)**: Parses multi-line Obsidian callouts (`CalloutType`), GitHub-flavored tables (`MarkdownBlock.Table`), math blocks (`$$...$$`), standalone inline images (`MarkdownBlock.Image`), H1–H6 headers, bulleted/numbered lists, checklists, fenced code blocks, and dividers into strongly typed sealed classes.
   * **Inline Parser (`renderInlineMarkdown`)**: Tokenizes inline styles into Compose `AnnotatedString` spans for bold, italic, strikethrough, highlights (`==`), WikiLinks (`[[`), and LaTeX math (`$`).
   * **Live Preview Syntax Transformation (`MarkdownLiveVisualTransformation`)**: Implements `VisualTransformation` with `OffsetMapping.Identity` for Compose `BasicTextField` with 1:1 character mapping.
-* **Desktop Master-Detail & 3-Zone Editor (`NotesScreen`, `NoteEditorScreen`)**:
-  * Compact/medium screens switch cleanly between the notes library and full-screen editor (`BackHandler`-managed).
-  * Wide workspaces (`windowInfo.isWideWorkspace`) present a split library/preview pane on `NotesScreen`, plus a 3-mode editor (`Split` / `Write` / `Preview`), live word/read-time counter, keyboard shortcuts (`Ctrl+B`, `Ctrl+I`, `Ctrl+K`, `Ctrl+S`, `Ctrl+/`, `Esc`), and docked `Inspector` pane for course tags, class alarms, and attachments.
+* **Adaptive Notes Workspace & Editor Tools (`NotesScreen`, `NoteEditorScreen`, `NoteEditorComponents`)**:
+  * Compact screens use a full-bleed writing canvas with a compact metadata pill opening `NoteDetailsBottomSheet`, plus `NoteOutlineAndLinksSheet` for clickable headings, wiki-links, and incoming backlinks.
+  * Wide workspaces (`windowInfo.isWideWorkspace`) present a split library/preview pane on `NotesScreen`, plus a 3-mode editor (`Split` / `Write` / `Preview`), keyboard shortcuts (`Ctrl+B`, `Ctrl+I`, `Ctrl+K`, `Ctrl+F`, `Ctrl+S`, `Ctrl+/`, `Esc`), live `[[` wiki-link autocomplete, and a docked `Inspector` pane with clickable outline headings and backlinks.
+  * `NoteExportHelper` writes temporary `.md` and paginated A4 `.pdf` files (`android.graphics.pdf.PdfDocument`) to `cache/exports/` and shares them through `FileProvider` (`res/xml/file_paths.xml`).
 * **`AttachmentStore` (`core/storage/AttachmentStore.kt`)**:
-  * Copies picked documents via zero-permission Android SAF / Photo Picker (`ActivityResultContracts.OpenDocument`) into internal `files/attachments/` storage, enforces size/filename sanitization, and deletes orphaned files cleanly when notes are deleted.
+  * Copies picked documents and photos via zero-permission Android SAF / Photo Picker (`ActivityResultContracts.OpenDocument` / `PickVisualMedia`) into internal `files/attachments/` storage, enforces size/filename sanitization, and deletes orphaned files cleanly when notes are deleted. Inline Markdown image blocks decode bitmaps asynchronously via `produceState` on `Dispatchers.IO`.
 
 ---
 
@@ -148,8 +149,9 @@
 
 ## 7. Automated Verification & Visual Regression Architecture
 
-The test suite under `app/src/test/java/com/lectures/` (41 test files, 310 `@Test` cases) covers six integrated verification layers:
-* **Phase 1–2**: Firestore rules parity, multi-user sync & conflict resolution (`Phase1SecurityAndSyncAuditTest`, `SyncConflictResolverTest`), Room schema migrations v2–v12, and DataStore/prefs consistency (`Phase2PersistenceAndMigrationTest`, `DatabaseMigrationTest`).
-* **Phase 3–4**: Deterministic alarm/boot recovery, permission non-nagging, Calendar/Room/Markdown/Attachment/`InAppUpdateManager` boundary suites (`Phase3AlarmAndNotificationTest`, `Phase4DomainAndUpdaterTest`).
-* **Phase 5 & Roborazzi**: Compose CUJs across phone (`360x800`), foldable (`674x841`), and desktop (`1280x800` + `fontScale = 1.5f`) qualifiers (`Phase5UiAndAdaptiveTabletTest`, `RoborazziVisualSnapshotTest` with 6 snapshot targets).
-* **Phase 6**: R8/ProGuard keep rules, manifest/export/Play Policy compliance, and release APK assembly (`Phase6BuildHardeningAndPlayPolicyTest`).
+The test suite under `app/src/test/java/com/lectures/` covers these verification layers:
+* **Security, Sync & Persistence**: Firestore rules parity, multi-user sync & conflict resolution (`Phase1SecurityAndSyncAuditTest`, `SyncConflictResolverTest`, `Phase2BundleSyncTest`), Room schema migrations v2–v12, and DataStore/prefs consistency (`Phase2PersistenceAndMigrationTest`, `DatabaseMigrationTest`).
+* **Scheduling, Alarms & Domain Logic**: Deterministic alarm/boot recovery, academic-phase pausing, permission non-nagging, Calendar/Room/Markdown/Attachment/`InAppUpdateManager` suites (`Phase2AlarmPauseTest`, `Phase3CalendarSyncTest`, `Phase3AlarmAndNotificationTest`, `Phase4DomainAndUpdaterTest`, `NotesAndSettingsFixesTest`).
+* **Adaptive UI & Visual Snapshots**: Compose CUJs across phone (`320dp`/`360dp`), foldable (`674x841`), and desktop (`1280x800` + `fontScale = 1.5f`) qualifiers (`Phase5UiAndAdaptiveTabletTest`, `Phase6CUiPolishTest`, `DesktopAdaptiveLayoutTest`, `RoborazziVisualSnapshotTest`).
+* **Build Hardening & Policy**: R8/ProGuard keep rules, manifest/export/Play Policy compliance, and release APK assembly (`Phase6BuildHardeningAndPlayPolicyTest`).
+* **Python Sync Tooling**: `tools/tests/` verifies portal parsing, holiday sync, schema validation, risk gating, and Firestore REST publishing (40 unit tests).

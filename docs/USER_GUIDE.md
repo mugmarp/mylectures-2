@@ -78,34 +78,39 @@ Lectures features a full Obsidian-grade Markdown editor with real-time Live Prev
 5. **Math Formulas**:
    * Write inline math with single dollar signs: `$f(x) = \sin(x)$`.
    * Write centered block equations with double dollar signs: `$$E = mc^2$$`.
-6. **Text Highlights & WikiLinks**:
+6. **Text Highlights, WikiLinks & Backlinks**:
    * Highlight key definitions with `==important term==`.
-   * Create links to other courses or topics with `[[Course Code or Concept]]`.
-7. **Smart List Auto-Continuation & Desktop Shortcuts**:
+   * Type `[[` to open live autocomplete suggestions for existing notes. Linked notes also show incoming **Backlinks** in the Outline & Links view.
+7. **Smart List Auto-Continuation, Find & Shortcuts**:
    * Start a checklist `- [ ] `, bullet `- `, or number `1. ` — pressing **Enter** automatically continues your list on the next line. Press Enter again on an empty line to cleanly clear it.
-   * On keyboards, press `Ctrl+B` (bold), `Ctrl+I` (italic), `Ctrl+K` (insert `[[ ]]` WikiLink), `Ctrl+S` (save), `Ctrl+/` (toggle Markdown Guide), and `Esc` (close drawer/back).
-8. **Cornell Template & Quick Toolbar**:
-   * Tap the **Templates** button to insert a ready-to-use Cornell note-taking structure with cues, lecture notes, math blocks, and summary tables.
-   * Tap `?` for a quick Markdown syntax reference cheat sheet.
-9. **Class Linkage, Attachments & Alarms**:
-   * Tag with your course subject, attach a timetable lecture with pre-class alerts, or attach PDF/document files saved safely inside private app storage.
+   * Use **Find in note** (menu on mobile, search icon or `Ctrl+F` on desktop) to step through matches.
+   * On keyboards, press `Ctrl+B` (bold), `Ctrl+I` (italic), `Ctrl+K` (insert `[[ ]]` WikiLink), `Ctrl+F` (find in note), `Ctrl+S` (save), `Ctrl+/` (toggle Markdown Guide), and `Esc` (close drawer/back).
+8. **Academic Templates & Formatting Toolbar**:
+   * Pick structured, emoji-free templates (Cornell Lecture, Lab Log, Assignment Tracker, Exam Revision Sheet, or Quick Scratchpad) from the editor menu or desktop inspector.
+   * Open **Syntax Guide** anytime for a quick Markdown reference.
+9. **Details, Inline Photos, Attachments & Export**:
+   * On mobile, tap the compact metadata pill above the canvas to open **Note Details** (Course, Folder, Category, Attach Class, Pre-Class Alert, Attachments, and Backlinks).
+   * Tap the **Outline & Links** icon to jump straight to any heading, wiki-link, or backlink.
+   * Attaching a whiteboard photo inserts an inline Markdown image that renders right inside **Preview**.
+   * Use the editor menu (`⋮`) to **Share Markdown** (`.md`) or **Export PDF**.
 
 ---
 
-## 5. Using the Academic Calendar & Semester Horizon
+## 5. Using the Academic Calendar & Milestones Timeline
 
 1. Tap the **Calendar** tab in the bottom floating dock.
 2. **Switching Modes**:
-   * **Month Planner**: View the monthly matrix with colored workload indicators (Red for Deadlines, Blue for Lectures, Green for Activities, Purple for Milestones). Tap any day to inspect its schedule and workload diagnostic pills.
-   * **Semester Milestones**: Tap to open the full academic year roadmap (Orientation, Teaching Commencement, Continuous Assessment Tests, Revision Week, Final Examinations, and Recess). Tap any milestone to immediately jump to its start date on the calendar.
-3. **Deadlines Due Today**:
-   * Any assignments due on the selected date appear prominently in the **Deadlines Due Today** banner at the top of the agenda. Check the checkbox to mark completed.
-4. **Scheduling Personal Activities**:
-   * Tap **Schedule Activity** (or `+` / `Ctrl+N`).
-   * Choose your activity category (*Study & Revision*, *Lab & Practical*, *Sports*, *Club*, etc.).
-   * Set your start and end times or use the duration chips (`+1 hr`, `+1.5 hrs`, `+2 hrs`).
-   * Tap **Add Activity** (or **Save Changes** when editing) to add it to your agenda.
-5. **Jump to Today**: Tap the **Today** chip in the top bar from any month to return to the current date.
+   * **Month Planner**: View the monthly matrix with distinct visual cues — soft cell tints for multi-day university periods (recess, exams, teaching), a top-right square corner marker for single-day university events and public holidays, and up to three bottom dots for Classes, Tasks, and Personal activities.
+   * **Milestones**: Browse the academic year as a grouped, collapsible vertical timeline with **All Year / Sem 1 / Sem 2** tabs, category filter chips, a **Show past events** toggle (collapsed by default), **Now** / **Next up** highlights, and expandable event details with **Open in Month Planner**.
+3. **Interactive Legend & Filters**:
+   * Tap any item in the legend strip below the month grid (`Classes`, `Tasks`, `Personal`, `University`) to toggle filtering for that category, or use the filter chips (`All`, `Classes`, `Events`, `Tasks`, `Personal`).
+4. **Compact Day Agenda & Quick Details**:
+   * Deadlines appear under **Due on `<Month Day>`** with a quick completion toggle.
+   * Tap any class, deadline, or university event row to open a lightweight detail dialog (with quick links to **Edit**, **Complete**, or jump to the **Timetable**).
+5. **Scheduling Personal Activities**:
+   * On mobile, tap the inline `+` button in the selected day card (avoiding overlap with the bottom dock). On wide desktop layouts, use **Schedule Activity** or `Ctrl+N`.
+   * Choose your category, start/end times or duration chips (`+1 hr`, `+1.5 hrs`, `+2 hrs`), and save.
+6. **Jump to Today**: Tap the **Today** chip in the top bar from any month to return to the current date.
 
 ---
 

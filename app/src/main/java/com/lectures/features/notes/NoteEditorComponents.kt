@@ -184,6 +184,7 @@ internal fun WikiLinkAutocompleteStrip(
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, ext.borderSubtle),
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .defaultMinSize(minHeight = 40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onSelectNoteTitle(candidateTitle) }
@@ -596,6 +597,7 @@ internal fun NoteOutlineAndLinksSheet(
                         color = androidx.compose.ui.graphics.Color.Transparent,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                             .defaultMinSize(minHeight = 44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
@@ -639,6 +641,7 @@ internal fun NoteOutlineAndLinksSheet(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                             .defaultMinSize(minHeight = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {

@@ -69,10 +69,10 @@ All calendar/phase decisions flow from **`app/src/main/assets/academic_calendar.
 | Phase | Top Bar & Sidebar | Hero Card (`TimetableScreen`) | `AcademicProfileSheet` Badge | Teaching Lecture Cards | Recurring Lecture Alarms | Tasks / Custom Events / Personal Notes |
 |---|---|---|---|---|---|---|
 | `TEACHING` / `MID_SEM_TESTS` | `Week X • Sem N` | Live / `NEXT UP` lecture | `Active` | Shown normally | Active | Active |
-| `REVISION` | `Revision • Sem N` | Countdown to exams (Phase 1) | `Revision` | Paused (banner shown) | Paused (Phase 2) | Active |
-| `EXAMINATIONS` | `Exams • Sem N` | Exam Period countdown to end of semester (Phase 1) | `Exams` | Paused (banner shown) | Paused (Phase 2) | Active |
-| `RECESS` | `Academic Recess` | Semester Break + countdown to next semester start (Phase 1) | `On Break` | Paused (banner shown) | Paused (Phase 2) | Active |
-| `ORIENTATION` | `Orientation • Sem N` | Countdown to lectures commencing | `Orientation` | Paused until teaching starts | Paused (Phase 2) | Active |
+| `REVISION` | `Revision • Sem N` | Countdown to exams | `Revision` | Paused (banner shown) | Paused | Active |
+| `EXAMINATIONS` | `Exams • Sem N` | Exam Period countdown to end of semester | `Exams` | Paused (banner shown) | Paused | Active |
+| `RECESS` | `Academic Recess` | Semester Break + countdown to next semester start | `On Break` | Paused (banner shown) | Paused | Active |
+| `ORIENTATION` | `Orientation • Sem N` | Countdown to lectures commencing | `Orientation` | Paused until teaching starts | Paused | Active |
 
 *(User-authored notes, assignments, and custom activities are **never** deleted during phase transitions or semester rollover.)*
 
@@ -97,18 +97,12 @@ Both `on.push` and `on.pull_request` exclude non-code files so CI minutes are no
 
 ---
 
-## 5. Phased Implementation Roadmap
+## 5. Implementation Status
 
-- **Phase 1 (Current — Approved):**
-  - Document analysis and CI actions (this file).
-  - Align `.github/workflows/android-ci.yml` secrets, add `paths-ignore`, and read `System.getenv("RELEASE_KEY_ALIAS")` dynamically in `app/build.gradle.kts`.
-  - Add `app/src/main/assets/academic_calendar.json` with verified MUST 2026/2027 dates (`MUST 5/13` + live exam dates `Nov 27 – Dec 12, 2026`).
-  - Make `AcademicCalendarEngine` JSON-backed (with matching JVM defaults) and expose countdown/status helpers.
-  - Route `TimeUtil` through `AcademicCalendarEngine` as a single source of truth.
-  - Pause lecture display/`NEXT UP` and show phase-aware Break / Exam / Revision / Orientation countdown hero cards on `TimetableScreen`, `TimetableDesktopWorkspace`, `AcademicProfileSheet`, and a subtle notice on `VacantRoomsScreen` (leaving Vacant Rooms mobile header untouched).
-- **Phase 2 (Next):**
-  - Pause recurring weekly lecture alarms and lecture-only morning digest items during `ORIENTATION`, `REVISION`, `EXAMINATIONS`, and `RECESS` in `AlarmSyncCoordinator`, `ClassAlarmReceiver`, and `DailyReminderReceiver`, while preserving tasks, custom events, and personal note alarms, and auto-resuming when `next_semester_start` arrives.
-- **Phase 3 (Next):**
-  - Fix `TimetableSyncWorker` remote URLs to point to `app/src/main/assets/...` and sync `academic_calendar.json` (plus optional Firestore `/timetable/calendar`).
-- **Phase 4 (Next):**
-  - Add a separate scheduled `.github/workflows/sync-timetable.yml` workflow + Python portal scraper covering `index_teaching.html`, `index_end_of_semseter.html`, and `index_examination_monitoring_team.html` with HTML-comment stripping, `#`/404 guards, final-only promotion, and dominant-year outlier date repair.
+All four parts of this plan are implemented and covered by unit tests:
+
+- **Calendar & UI awareness:** `app/src/main/assets/academic_calendar.json` is the single source of truth for `AcademicCalendarEngine` and `TimeUtil`. `TimetableScreen`, `TimetableDesktopWorkspace`, `AcademicProfileSheet`, and `VacantRoomsScreen` reflect non-instructional phases cleanly without hiding student tasks or personal events.
+- **Alarm & digest pausing:** `AlarmSyncCoordinator`, `ClassAlarmReceiver`, and `DailyReminderReceiver` pause recurring lecture alerts during `ORIENTATION`, `REVISION`, `EXAMINATIONS`, and `RECESS`, while keeping assignment, custom event, and personal note reminders active.
+- **Remote sync:** `TimetableSyncWorker` and `SyncRepository` use the metadata trigger + verified JSON bundle pattern documented in [TIMETABLE_SYNC_ARCHITECTURE.md](TIMETABLE_SYNC_ARCHITECTURE.md) and sync `academic_calendar.json` independently from `app/src/main/assets/`.
+- **Portal automation & CI:** `.github/workflows/sync-timetable.yml`, `.github/workflows/publish-merged-timetable.yml`, `.github/workflows/rollback-timetable.yml`, and `tools/sync_must_portal.py` cover teaching/exam scraping, outlier year repair, Uganda public holiday sync, schema validation, and risk-gated publishing.
+- **CI secret alignment:** `.github/workflows/android-ci.yml` and `app/build.gradle.kts` read the configured GitHub Secrets and skip docs/images via `paths-ignore`.

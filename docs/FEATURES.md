@@ -95,12 +95,12 @@ This document details the functional specifications, user interface behaviors, a
 ### A. Notes Dashboard (`NotesScreen`)
 * **Real-Time Search & Course Filtering**: Search across note titles and content with horizontal course pill selectors (`All Notes`, `BCS 2101`, `BIT 2104`...).
 * **Master-Detail Desktop Workspace (`>= 960dp` pane width)**: Side-by-side notes library and interactive preview pane with 1-click **Open Split Editor** launch and proper FAB bottom-clearance.
-* **Note Cards**: Displays note title, preview snippet with stripped markdown, course code badge, linked timetable session badge, attachment indicator, and class alarm status.
+* **Note Cards**: Clean three-row hierarchy showing title (with subtle pin and overflow menu), stripped 2-line content preview, and a compact metadata footer for course/folder, checklist progress, alert/attachment icons, and relative timestamp.
 * **Bottom Navigation Clearance**: Floating Action Button clears both mobile floating pill docks and tablet/desktop side rails cleanly.
 
 ### B. Dedicated Markdown Editor (`NoteEditorScreen`) & Live Preview
-* **Segmented Editor Modes**: Switch between **`Split`** (side-by-side live editor and rendered Markdown preview on wide workspaces), **`Write`**, and **`Preview`** with 48dp accessible tab touch targets.
-* **Docked Desktop Inspector & Keyboard Shortcuts**: Dedicated sidebar/drawer for course tagging, pre-class session attachment, reminder lead time, and persistent file attachments (`AttachmentStore`), plus `Ctrl+B` (Bold), `Ctrl+I` (Italic), `Ctrl+K` (insert `[[ ]]` WikiLink), `Ctrl+S` (Save), `Ctrl+/` (toggle Markdown Guide), and `Esc` (close drawer/back).
+* **Distraction-Free Mobile Canvas & Desktop Split Modes**: Mobile provides a full-bleed writing surface with a single compact metadata pill opening **Note Details** (Course, Folder, Category, Class Link, Pre-Class Alert, Attachments, and Backlinks) and a dedicated **Outline & Links** sheet. Wide workspaces present **`Split`** / **`Write`** / **`Preview`** alongside a docked Inspector pane with clickable outline headings.
+* **Keyboard Shortcuts & In-Note Find**: `Ctrl+B` (Bold), `Ctrl+I` (Italic), `Ctrl+K` (insert `[[ ]]` WikiLink), `Ctrl+F` (in-note Find with match counter and prev/next navigation), `Ctrl+S` (Save), `Ctrl+/` (toggle Markdown Guide), and `Esc` (close drawer/back).
 * **Live Preview Syntax Highlighting (`MarkdownLiveVisualTransformation`)**:
   * Real-time 1:1 mapped syntax coloring inside the Compose `BasicTextField` without cursor drift or jump.
   * Formats headers (`#` to `######`), bold (`**`), italics (`*`), strikethrough (`~~`), inline code (`` ` ``), highlights (`==`), WikiLinks (`[[`), and callouts (`>`).
@@ -112,48 +112,45 @@ This document details the functional specifications, user interface behaviors, a
   * Horizontally scrollable container with distinct header tint and alternating row styling.
 * **LaTeX-Style Math Equations**:
   * Inline math (`$formula$`) and centered block math (`$$equation$$`) rendered in serif italic typography with a 1-tap formula copy button.
-* **Text Highlighting & Internal WikiLinks**:
+* **Text Highlighting, `[[` Autocomplete & Backlinks**:
   * Warm amber highlight tint for `==important text==`.
-  * Tappable primary underlined links for `[[Lecture Topic]]`.
+  * Live autocomplete strip above the toolbar when typing `[[`, tappable underlined links for `[[Lecture Topic]]`, and incoming backlinks shown in both the desktop Inspector and mobile sheets.
 * **Smart Enter Key Auto-Continuation**:
   * Automatically continues checklist items (`- [ ] `), bullet points (`- `, `* `), numbered lists (`1. `), and callouts (`> `).
   * Clears the prefix when Enter is pressed on an empty item.
 * **1-Tap Copyable Code Blocks**:
   * Fenced code blocks (` ```kotlin `) render with syntax language badge and 1-tap clipboard copy button.
 * **Quick Action Toolbar & Read-Time Stats**:
-  * Insert Markdown syntax with 1 tap: Bold, Italic, Strikethrough, Heading, Bullets, Checklists, Highlight (`==`), Callout (`[!Note]`), Table, Math (`$$`), and Link (`[[]]`), paired with live word/read-time estimation.
-* **Cornell Note-Taking Template**:
-  * Pre-structured template with cues, notes, math block, summary table, and action items.
-* **Session, Attachment & Pre-Class Alarm Linkage**:
-  * Link notes to specific timetable lectures with pre-class reminder alarms (10m, 15m, 30m, 45m, 60m) and internal app-scoped document attachments (`files/attachments/`).
+  * Insert Markdown syntax with 1 tap: Bold, Italic, Strikethrough, Heading, Bullets, Checklists, Highlight (`==`), Callout (`[!Note]`), Table, Math (`$$`), and Link (`[[]]`), paired with live word counts.
+* **Clean Academic Note Templates**:
+  * Five emoji-free structured templates (Cornell Lecture, Lab & Practical Log, Assignment Tracker, Exam Revision Sheet, and Quick Scratchpad).
+* **Inline Images, Attachments & Export**:
+  * Picking a whiteboard photo stores it safely in `files/attachments/` and inserts `![alt](attachments/...)` (undoable) so it renders inline inside Preview (`MarkdownBlock.Image`).
+  * Export or share any note directly as Markdown (`.md`) or paginated PDF (`PdfDocument` via `FileProvider` from `cache/exports/`).
 
 ---
 
-## 4. 📆 Academic Calendar & Semester Horizon
+## 4. Academic Calendar & Milestones Timeline
 
-The Academic Calendar is the student's unified macro-planning horizon, bridging official university academic milestones, coursework deadlines, scheduled classes, and personal study sessions.
+The Academic Calendar bridges official university milestones, Uganda public holidays, coursework deadlines, scheduled classes, and personal study sessions.
 
 * **Dual-Mode Planner Switcher**:
-  * **Month Planner**: Interactive monthly matrix displaying workload indicators, multi-category badges, and a day agenda.
-  * **Semester Milestones**: Chronological roadmap of the academic year (Orientation, Teaching Commencement, Add/Drop Deadlines, Continuous Assessment Tests, Revision Week, Final Examinations, and Recess).
+  * **Month Planner**: Interactive monthly matrix with distinct visual indicators and a compact day agenda.
+  * **Milestones**: Grouped, collapsible vertical timeline with **All Year / Sem 1 / Sem 2** tabs, category filter chips, an auto-collapsed **Show past events** toggle, **Now** / **Next up** highlights, and expandable descriptions with **Open in Month Planner**.
 * **Academic Calendar Engine (`AcademicCalendarEngine`)**:
-  * Automatically resolves teaching weeks (Weeks 1 to 17), semester phase (`Teaching`, `Mid-Sem Tests`, `Revision`, `Exams`, `Recess`), and university milestones for any date.
-  * Context-aware: Suppresses recurring timetable classes on official non-instructional days (recess and public holidays), preventing misleading class display.
-* **Month Matrix Multi-Category Badging**:
-  * **🔴 Deadlines / Assignments Due**: Prominent red/amber indicator for assignments due on that date.
-  * **🔵 Scheduled Lectures**: Primary blue indicator for instructional class days.
-  * **🟢 Personal Activities**: Forest green indicator for study sessions, lab prep, and revision blocks.
-  * **🟣 Official Milestones / Holidays**: Purple badge for university dates and national holidays.
-* **Daily Workload Diagnostic**:
-  * Instant metric breakdown for the selected day: Total Lecture Contact Hours (`Xh Ym`), Pending Deadlines count (`X Due`), and Planned Activities count.
-* **Priority "Deadlines Due Today" Section**:
-  * Deadlines are hoisted above the chronological timeline with priority chips, remaining time, and checkbox completion, ensuring urgent coursework is never missed.
-* **Chronological Day Agenda**:
-  * Clean, typography-first Material 3 cards for classes and custom activities.
-  * Tap to view session details, campus floor badges, or edit study activities.
-* **Today Quick-Jump & Month Navigation**:
-  * Dedicated "Today" chip in the top bar to instantly jump back to today's date from any month.
-  * Smooth month and day transition controls.
+  * Automatically resolves teaching weeks, semester phase (`Teaching`, `Mid-Sem Tests`, `Revision`, `Exams`, `Recess`, `Orientation`), milestone category/status, and official university dates from `academic_calendar.json`.
+  * Context-aware: Suppresses recurring timetable classes on official non-instructional days (recess, exams, and public holidays).
+* **Distinct Month Grid Indicators & Tappable Legend**:
+  * **Period background tint**: Subtle cell fill for multi-day university periods (recess, exams, teaching).
+  * **Top-right square marker**: Reserved for single-day university events and public holidays.
+  * **Bottom dots (max 3)**: Classes (primary), Tasks (danger), and Personal activities (success).
+  * A tappable legend strip sits directly beneath the grid on both mobile and desktop to filter by category (`All`, `Classes`, `Events`, `Tasks`, `Personal`).
+* **Date-Accurate Deadlines & Compact Agenda Rows**:
+  * Assignments due on the selected date appear under **`Due on <Month Day>`** with a quick completion toggle.
+  * Compact Calendar-native rows replace cloned Timetable/Task cards; tapping any class, task, or milestone row opens a lightweight quick-detail dialog with direct actions (`Edit`, `Complete`, `Delete`, or jump to Timetable).
+* **Inline Add & Today Quick-Jump**:
+  * Mobile uses an inline `+` action inside the selected day card (zero overlap with the bottom dock); dual-pane desktop keeps the **Schedule Activity** FAB and `Ctrl+N`.
+  * Dedicated **Today** chip in the top bar jumps back to today from any month.
 
 ---
 

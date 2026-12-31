@@ -137,9 +137,9 @@ class Phase6CUiPolishTest {
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
 
-        composeRule.onNodeWithText("Semester Milestones").performClick()
+        composeRule.onNodeWithText("Milestones").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("2026/2027 Academic Schedule").assertIsDisplayed()
+        composeRule.onNodeWithText("2026/2027 Timeline").assertIsDisplayed()
     }
 
     @Test
