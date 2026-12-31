@@ -1,0 +1,89 @@
+name: Publish Merged Timetable to Firestore
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/src/main/assets/academic_calendar.json'
+      - 'app/src/main/assets/timetable_metadata.json'
+      - 'app/src/main/assets/timetable_export.json'
+
+concurrency:
+  group: publish-firestore-timetable
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Verify Bundle & Publish Trigger
+    # Skip commits already published directly by sync-timetable.yml
+    if: "!contains(github.event.head_commit.message, '[skip-firestore-publish]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Detect changed asset groups
+        id: diff
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "$ZERO_SHA" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            CAL_CHANGED="true"
+            TEACH_CHANGED="true"
+          else
+            CHANGED=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
+            echo "Changed files:"
+            echo "$CHANGED"
+            CAL_CHANGED=$(echo "$CHANGED" | grep -q '^app/src/main/assets/academic_calendar.json$' && echo "true" || echo "false")
+            TEACH_CHANGED=$(echo "$CHANGED" | grep -qE '^app/src/main/assets/(timetable_export|timetable_metadata)\.json$' && echo "true" || echo "false")
+          fi
+          echo "calendar_changed=$CAL_CHANGED" >> "$GITHUB_OUTPUT"
+          echo "teaching_changed=$TEACH_CHANGED" >> "$GITHUB_OUTPUT"
+
+      - name: Install Firestore publisher dependency
+        if: steps.diff.outputs.calendar_changed == 'true' || steps.diff.outputs.teaching_changed == 'true'
+        run: python3 -m pip install --quiet google-auth
+
+      - name: Verify live bundle and publish to Firestore
+        if: steps.diff.outputs.calendar_changed == 'true' || steps.diff.outputs.teaching_changed == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT_BASE64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BASE64 }}
+          CAL_CHANGED: ${{ steps.diff.outputs.calendar_changed }}
+          TEACH_CHANGED: ${{ steps.diff.outputs.teaching_changed }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT_BASE64:-}" ]; then
+            echo "::error::FIREBASE_SERVICE_ACCOUNT_BASE64 secret is not configured."
+            exit 1
+          fi
+
+          ARGS=(
+            --mode publish
+            --assets-dir app/src/main/assets
+            --calendar-changed "$CAL_CHANGED"
+            --teaching-changed "$TEACH_CHANGED"
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+          if [ "$TEACH_CHANGED" = "true" ]; then
+            BUNDLE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/app/src/main/assets/timetable_export.json"
+            ARGS+=(--bundle-url "$BUNDLE_URL")
+          fi
+
+          python3 tools/publish_firestore_timetable.py "${ARGS[@]}"

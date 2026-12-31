@@ -11,6 +11,38 @@ enum class SyncState {
 }
 
 /**
+ * Selects how the client discovers and downloads university timetable updates.
+ * - FIRESTORE_TRIGGER_GITHUB_BUNDLE (default): Firestore /timetable/metadata (1 read) triggers
+ *   instant updates; the full timetable arrives as a single SHA-256 verified HTTPS JSON bundle.
+ *   Falls back to GitHub metadata polling if Firestore is unreachable.
+ * - GITHUB_ONLY: Zero Firestore timetable reads; polls GitHub Raw JSON files directly.
+ * - FIRESTORE_COLLECTION: Legacy mode reading all individual /timetable/{entryId} docs.
+ */
+enum class TimetableSyncSource(val prefValue: String) {
+    FIRESTORE_TRIGGER_GITHUB_BUNDLE("AUTO"),
+    GITHUB_ONLY("GITHUB_ONLY"),
+    FIRESTORE_COLLECTION("FIRESTORE_COLLECTION");
+
+    companion object {
+        fun fromPrefValue(raw: String?): TimetableSyncSource =
+            entries.firstOrNull { it.prefValue.equals(raw?.trim(), ignoreCase = true) }
+                ?: FIRESTORE_TRIGGER_GITHUB_BUNDLE
+    }
+}
+
+/**
+ * Metadata envelope published to Firestore `/timetable/metadata` and `timetable_metadata.json`.
+ */
+data class RemoteTimetableRelease(
+    val metadata: com.lectures.features.timetable.domain.TimetableMetadata,
+    val releaseId: String? = null,
+    val contentHash: String? = null,
+    val bundleSha256: String? = null,
+    val bundleUrl: String? = null,
+    val previousReleaseId: String? = null
+)
+
+/**
  * Account authentication status representation.
  */
 data class SyncAccountInfo(

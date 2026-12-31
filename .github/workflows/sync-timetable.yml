@@ -7,13 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Run scraper without committing changes'
+        description: 'Run scraper without pushing, opening a PR, or publishing to Firestore'
         type: boolean
         default: false
       skip_teaching_export:
         description: 'Only check exam/calendar dates (skip teaching HTML)'
         type: boolean
-        default: true
+        default: false
+      allow_shrink:
+        description: 'Allow teaching export below 50% of previous session count'
+        type: boolean
+        default: false
 
 concurrency:
   group: sync-must-portal
@@ -21,12 +25,13 @@ concurrency:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   sync:
-    name: Scrape & Update Assets
+    name: Scrape, Classify & Route Assets
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -39,18 +44,22 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Run scraper unit tests
+      - name: Run Python tooling unit tests
         run: python3 -m unittest discover -s tools/tests -v
 
       - name: Run MUST portal sync
+        id: sync
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
-          SKIP_TEACHING: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_teaching_export || github.event_name != 'workflow_dispatch' }}
+          SKIP_TEACHING: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_teaching_export || false }}
+          ALLOW_SHRINK: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_shrink || false }}
         run: |
           set -euo pipefail
+          DECISION_PATH="/tmp/sync-decision.json"
           ARGS=(
             --assets-dir app/src/main/assets
             --summary-file "$GITHUB_STEP_SUMMARY"
+            --decision-file "$DECISION_PATH"
           )
           if [ "$DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
@@ -58,10 +67,56 @@ jobs:
           if [ "$SKIP_TEACHING" = "true" ]; then
             ARGS+=(--skip-teaching-export)
           fi
+          if [ "$ALLOW_SHRINK" = "true" ]; then
+            ARGS+=(--allow-shrink)
+          fi
+
+          set +e
           python3 tools/sync_must_portal.py "${ARGS[@]}"
+          SYNC_EXIT=$?
+          set -e
+
+          if [ ! -f "$DECISION_PATH" ]; then
+            echo "::error::Sync script exited ($SYNC_EXIT) without producing $DECISION_PATH."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json, os
+          with open("/tmp/sync-decision.json", encoding="utf-8") as fh:
+              data = json.load(fh)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"risk_tier={data.get('risk_tier', 'RED')}\n")
+              out.write(f"calendar_changed={str(bool(data.get('calendar_changed'))).lower()}\n")
+              out.write(f"teaching_changed={str(bool(data.get('teaching_changed'))).lower()}\n")
+              out.write(f"release_id={data.get('release_id') or ''}\n")
+          PY
+
+          if [ "$SYNC_EXIT" -ne 0 ] && [ "$SYNC_EXIT" -ne 2 ]; then
+            exit "$SYNC_EXIT"
+          fi
+
+      - name: Abort on RED risk classification
+        if: steps.sync.outputs.risk_tier == 'RED'
+        run: |
+          set -euo pipefail
+          echo "::error::Portal sync classified as RED. No assets committed, no PR opened, and Firestore unchanged."
+          python3 - <<'PY'
+          import json, os
+          with open("/tmp/sync-decision.json", encoding="utf-8") as fh:
+              d = json.load(fh)
+          lines = ["", "### Sync Blocked (`RED`)", ""]
+          for reason in d.get("risk_reasons", []):
+              lines.append(f"- {reason}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+          exit 1
 
       - name: Rebuild prepackaged DB if timetable assets changed
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        if: >-
+          (steps.sync.outputs.risk_tier == 'GREEN' || steps.sync.outputs.risk_tier == 'YELLOW') &&
+          !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
         run: |
           set -euo pipefail
           if ! git diff --quiet -- app/src/main/assets/timetable_export.json app/src/main/assets/timetable_metadata.json; then
@@ -73,9 +128,10 @@ jobs:
           fi
 
       - name: Validate calendar, metadata, and timetable schemas
+        if: steps.sync.outputs.risk_tier == 'GREEN' || steps.sync.outputs.risk_tier == 'YELLOW'
         run: |
           python3 - <<'PY'
-          import json, sys
+          import hashlib, json, sys
           sys.path.insert(0, "tools")
           import sync_must_portal as sync
 
@@ -87,8 +143,9 @@ jobs:
 
           with open("app/src/main/assets/timetable_metadata.json", encoding="utf-8") as fh:
               meta = json.load(fh)
-          with open("app/src/main/assets/timetable_export.json", encoding="utf-8") as fh:
-              entries = json.load(fh)
+          with open("app/src/main/assets/timetable_export.json", "rb") as fh:
+              raw_export = fh.read()
+          entries = json.loads(raw_export.decode("utf-8"))
           if not isinstance(entries, list) or not entries:
               raise SystemExit("timetable_export.json must be a non-empty list")
           keys = [e.get("natural_key", "") for e in entries]
@@ -100,15 +157,109 @@ jobs:
               raise SystemExit(
                   f"total_sessions mismatch: metadata={meta.get('total_sessions')} export={len(entries)}"
               )
+          declared_sha = meta.get("bundle_sha256")
+          if declared_sha:
+              actual_sha = f"sha256:{hashlib.sha256(raw_export).hexdigest()}"
+              if declared_sha != actual_sha:
+                  raise SystemExit(
+                      f"bundle_sha256 mismatch: metadata={declared_sha} file={actual_sha}"
+                  )
           print(f"Schema validation passed ({len(entries)} sessions, {len(cal.get('milestones', []))} milestones).")
           PY
 
-      - name: Commit and push updated assets
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+      - name: Open or update rolling review PR (YELLOW)
+        if: >-
+          steps.sync.outputs.risk_tier == 'YELLOW' &&
+          !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if git diff --quiet -- app/src/main/assets/; then
             echo "No asset changes detected."
+            exit 0
+          fi
+
+          BRANCH="chore/timetable-sync-review"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add \
+            app/src/main/assets/academic_calendar.json \
+            app/src/main/assets/timetable_metadata.json \
+            app/src/main/assets/timetable_export.json \
+            app/src/main/assets/mustime_prepopulated.db
+
+          if git diff --cached --quiet; then
+            echo "Nothing staged to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(sync): timetable update pending review"
+          git push --force origin "$BRANCH"
+
+          PR_BODY="/tmp/timetable-pr-body.md"
+          python3 - <<'PY'
+          import json
+          with open("/tmp/sync-decision.json", encoding="utf-8") as fh:
+              d = json.load(fh)
+          lines = [
+              "## Timetable Sync Pending Review (`YELLOW`)",
+              "",
+              f"- **Release ID:** `{d.get('release_id') or 'n/a'}`",
+              f"- **Calendar changed:** `{d.get('calendar_changed')}`",
+              f"- **Teaching changed:** `{d.get('teaching_changed')}`",
+              f"- **Unparsed cells:** `{d.get('unparsed_cells', 0)}` / `{d.get('non_empty_cells', 0)}`",
+              f"- **Invalid time ranges:** `{d.get('invalid_time_ranges', 0)}`",
+              "",
+              "### Review Triggers",
+          ]
+          for reason in d.get("risk_reasons", []):
+              lines.append(f"- {reason}")
+          diff = d.get("diff") or {}
+          if diff:
+              lines.extend([
+                  "",
+                  "### Teaching Diff",
+                  f"- Sessions: `{diff.get('existing_total')}` -> `{diff.get('incoming_total')}` "
+                  f"(+{diff.get('added_count')} / -{diff.get('removed_count')} / ~{diff.get('changed_count')}, "
+                  f"change ratio `{diff.get('change_ratio', 0):.1%}`)",
+              ])
+              samples = diff.get("sample_changes") or []
+              if samples:
+                  lines.extend(["", "```text", *samples, "```"])
+          unparsed_samples = d.get("unparsed_samples") or []
+          if unparsed_samples:
+              lines.extend(["", "### Unparsed Cell Samples", "```text", *unparsed_samples, "```"])
+          lines.extend([
+              "",
+              "Merging this PR triggers `publish-merged-timetable.yml` to verify the commit-pinned bundle SHA-256 and publish to Firestore.",
+          ])
+          with open("/tmp/timetable-pr-body.md", "w", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
+          TITLE="chore(sync): review timetable update (${{ steps.sync.outputs.release_id || 'pending' }})"
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file "$PR_BODY"
+            echo "Updated existing review PR #$EXISTING_PR."
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$PR_BODY"
+            echo "Opened new rolling review PR."
+          fi
+
+      - name: Commit and push updated assets (GREEN)
+        id: commit_green
+        if: >-
+          steps.sync.outputs.risk_tier == 'GREEN' &&
+          !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- app/src/main/assets/; then
+            echo "No asset changes detected."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -123,12 +274,49 @@ jobs:
 
           if git diff --cached --quiet; then
             echo "Nothing staged to commit."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          git commit -m "chore(sync): update MUST academic calendar & timetable assets"
+          git commit -m "chore(sync): update MUST academic calendar & timetable assets [skip-firestore-publish]"
           if ! git push origin main; then
             echo "::warning::Direct push to main failed (check branch protection or GITHUB_TOKEN permissions)."
-            echo "> **Warning:** Direct push to \`main\` was rejected (likely branch protection). Re-run with a PAT or open a PR." >> "$GITHUB_STEP_SUMMARY"
+            echo "> **Warning:** Direct push to \`main\` was rejected (likely branch protection). Re-run with a PAT or allow workflow pushes." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+
+          COMMIT_SHA=$(git rev-parse HEAD)
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Install Firestore publisher dependency
+        if: steps.commit_green.outputs.pushed == 'true'
+        run: python3 -m pip install --quiet google-auth
+
+      - name: Verify live bundle and publish to Firestore (GREEN)
+        if: steps.commit_green.outputs.pushed == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT_BASE64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BASE64 }}
+          COMMIT_SHA: ${{ steps.commit_green.outputs.commit_sha }}
+          CAL_CHANGED: ${{ steps.sync.outputs.calendar_changed }}
+          TEACH_CHANGED: ${{ steps.sync.outputs.teaching_changed }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT_BASE64:-}" ]; then
+            echo "::error::FIREBASE_SERVICE_ACCOUNT_BASE64 secret is not configured."
+            exit 1
+          fi
+
+          ARGS=(
+            --mode publish
+            --assets-dir app/src/main/assets
+            --calendar-changed "$CAL_CHANGED"
+            --teaching-changed "$TEACH_CHANGED"
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+          if [ "$TEACH_CHANGED" = "true" ]; then
+            BUNDLE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${COMMIT_SHA}/app/src/main/assets/timetable_export.json"
+            ARGS+=(--bundle-url "$BUNDLE_URL")
+          fi
+
+          python3 tools/publish_firestore_timetable.py "${ARGS[@]}"

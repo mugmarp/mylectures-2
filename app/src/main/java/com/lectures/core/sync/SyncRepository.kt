@@ -65,113 +65,104 @@ class SyncRepository(
     var onRemoteSettingsPulled: (suspend () -> Unit)? = null
     var onUserScheduleDataSynced: (suspend () -> Unit)? = null
     var onRemoteCalendarPulled: (suspend (String) -> Unit)? = null
+    var onRemoteTimetableReleasePulled: (suspend (RemoteTimetableRelease) -> Unit)? = null
 
     /**
-     * Starts observation of the central university timetable and version metadata.
+     * Starts observation of the central university timetable release metadata and academic calendar.
+     * By default attaches ONLY 2 lightweight document listeners (`metadata` + `calendar`, 2 reads)
+     * instead of listening to all ~1,304 docs in `/timetable`. When `metadata` changes, the
+     * listener callback downloads and SHA-256 verifies the single JSON bundle.
+     *
+     * Pass [useLegacyCollectionListener] = true only for `TimetableSyncSource.FIRESTORE_COLLECTION`.
      * Idempotent: clears prior timetable listeners before attaching new ones.
      */
-    fun startTimetableSync(scope: CoroutineScope) {
+    fun startTimetableSync(
+        scope: CoroutineScope,
+        useLegacyCollectionListener: Boolean = false
+    ) {
         val store = resolvedFirestore ?: return
         stopTimetableSync()
 
-        // 1. Sync global Timetable collection (Read-Only)
-        val entriesListener = store.collection("timetable")
-            .addSnapshotListener(snapshotExecutor) { snap, error ->
-                if (error != null) {
-                    Log.w(TAG, "Timetable snapshot listener error: ${error.message}")
-                    _lastSyncError.value = error.localizedMessage ?: error.code.name
-                    return@addSnapshotListener
-                }
-                val changes = snap?.documentChanges ?: return@addSnapshotListener
-                val parseStart = System.currentTimeMillis()
-                val toUpsert = mutableListOf<TimetableEntry>()
-                val toRemove = mutableListOf<String>()
+        // Optional legacy listener (disabled by default to avoid ~1,304 reads per install on Spark tier).
+        val entriesListener = if (useLegacyCollectionListener) {
+            store.collection("timetable")
+                .addSnapshotListener(snapshotExecutor) { snap, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Timetable snapshot listener error: ${error.message}")
+                        _lastSyncError.value = error.localizedMessage ?: error.code.name
+                        return@addSnapshotListener
+                    }
+                    val changes = snap?.documentChanges ?: return@addSnapshotListener
+                    val toUpsert = mutableListOf<TimetableEntry>()
+                    val toRemove = mutableListOf<String>()
 
-                changes.forEach { change ->
-                    if (change.document.id == "metadata" || change.document.id == "calendar") return@forEach
-                    when (change.type) {
-                        DocumentChange.Type.ADDED,
-                        DocumentChange.Type.MODIFIED -> {
-                            val entry = change.document.toTimetableEntry() ?: return@forEach
-                            toUpsert.add(entry)
+                    changes.forEach { change ->
+                        if (change.document.id == "metadata" || change.document.id == "calendar") return@forEach
+                        when (change.type) {
+                            DocumentChange.Type.ADDED,
+                            DocumentChange.Type.MODIFIED -> {
+                                val entry = change.document.toTimetableEntry() ?: return@forEach
+                                toUpsert.add(entry)
+                            }
+                            DocumentChange.Type.REMOVED -> toRemove.add(change.document.id)
                         }
-                        DocumentChange.Type.REMOVED -> toRemove.add(change.document.id)
+                    }
+
+                    if (toUpsert.isNotEmpty() || toRemove.isNotEmpty()) {
+                        scope.launch(Dispatchers.IO) {
+                            applyLiveTimetableChanges(toUpsert, toRemove)
+                        }
                     }
                 }
-                val parseMs = System.currentTimeMillis() - parseStart
-                if (changes.isNotEmpty()) {
-                    Log.d(
-                        TAG,
-                        "StartupTrace: timetable snapshot parsed changes=${changes.size} upserts=${toUpsert.size} removals=${toRemove.size} in ${parseMs}ms on ${Thread.currentThread().name}"
-                    )
-                }
+        } else {
+            null
+        }
 
-                if (toUpsert.isNotEmpty() || toRemove.isNotEmpty()) {
-                    scope.launch(Dispatchers.IO) {
-                        applyLiveTimetableChanges(toUpsert, toRemove)
-                    }
-                }
-            }
-
-        // 1b. Sync dynamic Timetable Release & Version Metadata (Read-Only)
+        // 1. Sync dynamic Timetable Release & Version Metadata (1 read, Read-Only)
         val metadataListener = store.collection("timetable").document("metadata")
             .addSnapshotListener(snapshotExecutor) { doc, error ->
                 if (error != null) {
                     Log.w(TAG, "Timetable metadata listener error: ${error.message}")
+                    _lastSyncError.value = error.localizedMessage ?: error.code.name
                     return@addSnapshotListener
                 }
                 if (doc != null && doc.exists()) {
-                    val versionLabel = doc.getString("version_label") ?: doc.getString("version") ?: "Final Timetable"
-                    val isFinal = doc.getBoolean("is_final") ?: (doc.getString("status")?.equals("FINAL", ignoreCase = true) == true)
-                    val acadYear = doc.getString("academic_year") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
-                    val semester = doc.getString("semester") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
-                    val releaseNotes = doc.getString("release_notes")
-                    val totalSessions = doc.getLong("total_sessions")?.toInt()
-                        ?: com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS
-                    val remoteUpdated = doc.getLong("last_updated")
-                        ?: doc.getLong("updated_at")
-                        ?: doc.getTimestamp("updated_at")?.toDate()?.time
-                        ?: 0L
-
-                    val explicitDraftNumber = doc.getLong("draft_number")?.toInt()?.takeIf { it > 0 }
-
-                    val resolvedMetaCandidate = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
-                        rawVersion = versionLabel,
-                        isExplicitFinal = isFinal,
-                        academicYear = acadYear,
-                        semester = semester,
-                        releaseNotes = releaseNotes,
-                        totalEntries = totalSessions,
-                        lastUpdatedMillis = remoteUpdated
+                    val parseStart = System.currentTimeMillis()
+                    val release = doc.toRemoteTimetableRelease()
+                    val parseMs = System.currentTimeMillis() - parseStart
+                    Log.d(
+                        TAG,
+                        "StartupTrace: timetable metadata parsed release=${release.releaseId ?: release.metadata.versionLabel} legacyEntries=$useLegacyCollectionListener in ${parseMs}ms on ${Thread.currentThread().name}"
                     )
-                    val meta = if (!resolvedMetaCandidate.isFinal && explicitDraftNumber != null) {
-                        resolvedMetaCandidate.copy(draftNumber = explicitDraftNumber)
-                    } else {
-                        resolvedMetaCandidate
-                    }
                     scope.launch(Dispatchers.IO) {
-                        val localMeta = db.timetableDao().getTimetableMetadataSync()
-                        val matchesExistingSchedule = localMeta != null &&
-                            localMeta.versionLabel == meta.versionLabel &&
-                            localMeta.draftNumber == meta.draftNumber &&
-                            localMeta.isFinal == meta.isFinal &&
-                            localMeta.academicYear == meta.academicYear &&
-                            localMeta.semester == meta.semester &&
-                            localMeta.totalSessions == meta.totalSessions
-                        if (localMeta == null || (matchesExistingSchedule && meta.lastUpdated > 0L && meta.lastUpdated > localMeta.lastUpdated)) {
-                            val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
-                            db.timetableDao().upsertTimetableMetadata(resolvedMeta)
-                        } else if (!matchesExistingSchedule) {
-                            Log.d(
-                                TAG,
-                                "Skipping out-of-band Firestore metadata update (${meta.versionLabel} / ${meta.semester}) until matching entries sync."
-                            )
+                        val callback = onRemoteTimetableReleasePulled
+                        if (callback != null && !useLegacyCollectionListener) {
+                            callback.invoke(release)
+                        } else {
+                            val meta = release.metadata
+                            val localMeta = db.timetableDao().getTimetableMetadataSync()
+                            val matchesExistingSchedule = localMeta != null &&
+                                localMeta.versionLabel == meta.versionLabel &&
+                                localMeta.draftNumber == meta.draftNumber &&
+                                localMeta.isFinal == meta.isFinal &&
+                                localMeta.academicYear == meta.academicYear &&
+                                localMeta.semester == meta.semester &&
+                                localMeta.totalSessions == meta.totalSessions
+                            if (localMeta == null || (matchesExistingSchedule && meta.lastUpdated > 0L && meta.lastUpdated > localMeta.lastUpdated)) {
+                                val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
+                                db.timetableDao().upsertTimetableMetadata(resolvedMeta)
+                            } else if (!matchesExistingSchedule) {
+                                Log.d(
+                                    TAG,
+                                    "Skipping out-of-band Firestore metadata update (${meta.versionLabel} / ${meta.semester}) until matching entries sync."
+                                )
+                            }
                         }
                     }
                 }
             }
 
-        // 1c. Sync dynamic Academic Calendar (Read-Only)
+        // 2. Sync dynamic Academic Calendar (1 read, Read-Only)
         val calendarListener = store.collection("timetable").document("calendar")
             .addSnapshotListener(snapshotExecutor) { doc, error ->
                 if (error != null) {
@@ -185,54 +176,31 @@ class SyncRepository(
             }
 
         synchronized(listenerLock) {
-            timetableListeners.add(entriesListener)
+            entriesListener?.let { timetableListeners.add(it) }
             timetableListeners.add(metadataListener)
             timetableListeners.add(calendarListener)
         }
     }
 
     /**
-     * Actively fetches the latest timetable release metadata from Firestore on demand.
+     * Actively fetches the latest timetable release metadata envelope from Firestore (1 read).
      */
-    suspend fun fetchRemoteTimetableMetadata(): com.lectures.features.timetable.domain.TimetableMetadata? {
+    suspend fun fetchRemoteTimetableRelease(): RemoteTimetableRelease? {
         val store = resolvedFirestore ?: return null
         return try {
             val doc = store.collection("timetable").document("metadata").get().await()
-            if (doc != null && doc.exists()) {
-                val versionLabel = doc.getString("version_label") ?: doc.getString("version") ?: "Final Timetable"
-                val isFinal = doc.getBoolean("is_final") ?: (doc.getString("status")?.equals("FINAL", ignoreCase = true) == true)
-                val acadYear = doc.getString("academic_year") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
-                val semester = doc.getString("semester") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
-                val releaseNotes = doc.getString("release_notes")
-                val totalSessions = doc.getLong("total_sessions")?.toInt()
-                    ?: com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS
-                val remoteUpdated = doc.getLong("last_updated")
-                    ?: doc.getLong("updated_at")
-                    ?: doc.getTimestamp("updated_at")?.toDate()?.time
-                    ?: 0L
-
-                val explicitDraftNumber = doc.getLong("draft_number")?.toInt()?.takeIf { it > 0 }
-
-                val resolved = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
-                    rawVersion = versionLabel,
-                    isExplicitFinal = isFinal,
-                    academicYear = acadYear,
-                    semester = semester,
-                    releaseNotes = releaseNotes,
-                    totalEntries = totalSessions,
-                    lastUpdatedMillis = remoteUpdated
-                )
-                if (!resolved.isFinal && explicitDraftNumber != null) {
-                    resolved.copy(draftNumber = explicitDraftNumber)
-                } else {
-                    resolved
-                }
-            } else null
+            if (doc != null && doc.exists()) doc.toRemoteTimetableRelease() else null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             null
         }
     }
+
+    /**
+     * Actively fetches the latest timetable release metadata from Firestore on demand.
+     */
+    suspend fun fetchRemoteTimetableMetadata(): com.lectures.features.timetable.domain.TimetableMetadata? =
+        fetchRemoteTimetableRelease()?.metadata
 
     /**
      * Actively fetches the published academic calendar JSON from Firestore `/timetable/calendar`.
@@ -274,8 +242,9 @@ class SyncRepository(
     }
 
     /**
-     * Actively fetches all published timetable entries from Firestore and atomically replaces
-     * the local Room cache when non-empty. Returns the synced entry count (0 if unavailable).
+     * Legacy fallback: actively fetches all published timetable entries from Firestore
+     * (`/timetable/{entryId}`, ~1,304 reads) and atomically replaces local Room cache.
+     * Prefer the single SHA-256 verified JSON bundle via [TimetableSyncWorker.syncEntriesFromHttp].
      */
     suspend fun syncRemoteTimetableEntries(): Int = withContext(Dispatchers.IO) {
         val store = resolvedFirestore ?: return@withContext 0
@@ -494,15 +463,17 @@ class SyncRepository(
     fun startAllSync(
         userId: String,
         scope: CoroutineScope,
-        settingsManager: UserSettingsSyncManager? = null
+        settingsManager: UserSettingsSyncManager? = null,
+        startTimetableListener: Boolean = true,
+        useLegacyTimetableCollection: Boolean = false
     ) {
         val store = resolvedFirestore ?: return
         synchronized(listenerLock) {
             if (activeUserId == userId && userListeners.isNotEmpty()) return
         }
         stopUserSync()
-        if (synchronized(listenerLock) { timetableListeners.isEmpty() }) {
-            startTimetableSync(scope)
+        if (startTimetableListener && synchronized(listenerLock) { timetableListeners.isEmpty() }) {
+            startTimetableSync(scope, useLegacyCollectionListener = useLegacyTimetableCollection)
         }
 
         val userDoc = store.collection("users").document(userId)
@@ -1452,6 +1423,44 @@ private fun Assignment.toFirestoreMap(userId: String): Map<String, Any?> = mapOf
     "updated_at" to updatedAt,
     "is_deleted" to isDeleted
 )
+
+private fun com.google.firebase.firestore.DocumentSnapshot.toRemoteTimetableRelease(): RemoteTimetableRelease {
+    val versionLabel = getString("version_label") ?: getString("version") ?: "Final Timetable"
+    val isFinal = getBoolean("is_final") ?: (getString("status")?.equals("FINAL", ignoreCase = true) == true)
+    val acadYear = getString("academic_year") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_ACADEMIC_YEAR
+    val semester = getString("semester") ?: com.lectures.features.calendar.AcademicCalendarEngine.DEFAULT_SEMESTER
+    val releaseNotes = getString("release_notes")
+    val totalSessions = getLong("total_sessions")?.toInt()
+        ?: com.lectures.features.timetable.domain.TimetableMetadata.DEFAULT_TOTAL_SESSIONS
+    val remoteUpdated = getLong("last_updated")
+        ?: getLong("updated_at")
+        ?: getTimestamp("updated_at")?.toDate()?.time
+        ?: 0L
+    val explicitDraftNumber = getLong("draft_number")?.toInt()?.takeIf { it > 0 }
+
+    val resolved = com.lectures.features.timetable.domain.TimetableVersionResolver.resolve(
+        rawVersion = versionLabel,
+        isExplicitFinal = isFinal,
+        academicYear = acadYear,
+        semester = semester,
+        releaseNotes = releaseNotes,
+        totalEntries = totalSessions,
+        lastUpdatedMillis = remoteUpdated
+    )
+    val meta = if (!resolved.isFinal && explicitDraftNumber != null) {
+        resolved.copy(draftNumber = explicitDraftNumber)
+    } else {
+        resolved
+    }
+    return RemoteTimetableRelease(
+        metadata = meta,
+        releaseId = getString("release_id")?.trim()?.ifBlank { null },
+        contentHash = getString("content_hash")?.trim()?.ifBlank { null },
+        bundleSha256 = getString("bundle_sha256")?.trim()?.ifBlank { null },
+        bundleUrl = getString("bundle_url")?.trim()?.ifBlank { null },
+        previousReleaseId = getString("previous_release_id")?.trim()?.ifBlank { null }
+    )
+}
 
 private fun com.google.firebase.firestore.DocumentSnapshot.toTimetableEntry(): TimetableEntry? {
     return try {

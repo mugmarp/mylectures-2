@@ -214,6 +214,10 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
             }
         }
 
+        syncRepository.onRemoteTimetableReleasePulled = { release ->
+            com.lectures.core.sync.TimetableSyncWorker.applyRemoteReleaseTrigger(this, release)
+        }
+
         // Bind live Firestore listeners strictly while a UI Activity is in the foreground,
         // waiting for App Check installation and initial UI render before streaming updates.
         applicationScope.launch {
@@ -233,13 +237,27 @@ class TimetableApplication : Application(), androidx.work.Configuration.Provider
                                 kotlinx.coroutines.delay(400L)
                             }
                             if (!_isAppInForeground.value) return@launch
+                            val syncSource = etagStore.getTimetableSyncSource()
+                            val enableTimetableListener =
+                                syncSource != com.lectures.core.sync.TimetableSyncSource.GITHUB_ONLY
+                            val useLegacyCollection =
+                                syncSource == com.lectures.core.sync.TimetableSyncSource.FIRESTORE_COLLECTION
                             Log.d("StartupTrace", "attaching Firestore listeners at +${SystemClock.elapsedRealtime() - appStartElapsedMs}ms (signedIn=${user != null})")
-                            syncRepository.startTimetableSync(applicationScope)
+                            if (enableTimetableListener) {
+                                syncRepository.startTimetableSync(
+                                    scope = applicationScope,
+                                    useLegacyCollectionListener = useLegacyCollection
+                                )
+                            } else {
+                                syncRepository.stopTimetableSync()
+                            }
                             if (user != null) {
                                 syncRepository.startAllSync(
                                     userId = user.uid,
                                     scope = applicationScope,
-                                    settingsManager = repository.userSettingsSyncManager
+                                    settingsManager = repository.userSettingsSyncManager,
+                                    startTimetableListener = enableTimetableListener,
+                                    useLegacyTimetableCollection = useLegacyCollection
                                 )
                             } else {
                                 syncRepository.stopUserSync()

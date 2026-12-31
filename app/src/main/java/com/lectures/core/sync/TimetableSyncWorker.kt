@@ -10,10 +10,14 @@ import com.lectures.core.notification.NotificationHelper
 import com.lectures.features.timetable.domain.TimetableMetadata
 import com.lectures.features.timetable.domain.TimetableVersionResolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -38,6 +42,8 @@ class TimetableSyncWorker(
         const val DEFAULT_TIMETABLE_EXPORT_URL = "https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_export.json"
         const val DEFAULT_CALENDAR_URL = "https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/academic_calendar.json"
 
+        private val releaseApplyMutex = Mutex()
+
         private val httpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(12, TimeUnit.SECONDS)
@@ -61,73 +67,57 @@ class TimetableSyncWorker(
                 val localMeta: TimetableMetadata? = db.timetableDao().getTimetableMetadataSync()
                 Log.d(TAG, "Current local timetable metadata: ${localMeta?.versionLabel} (updated: ${localMeta?.lastUpdated})")
 
-                // 0. Sync academic calendar independently (HTTP asset first, then Firestore /timetable/calendar)
-                val calendarSyncResult = syncAcademicCalendar(appContext, app.syncRepository)
+                val syncSource = app.etagStore.getTimetableSyncSource()
+                val prefs = appContext.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
+                val hasCustomMetadataUrl = !prefs.getString(PREF_REMOTE_METADATA_URL, null).isNullOrBlank()
+
+                // 0. Sync academic calendar independently (1-doc Firestore or single HTTP JSON)
+                val calendarSyncResult = syncAcademicCalendar(
+                    appContext = appContext,
+                    syncRepository = if (syncSource == TimetableSyncSource.GITHUB_ONLY) null else app.syncRepository
+                )
                 val calendarUpdated = calendarSyncResult == CalendarSyncResult.UPDATED
                 val calendarReachable = calendarSyncResult != CalendarSyncResult.UNAVAILABLE
                 var didForceResync = false
 
-                // 1. Try remote HTTP metadata check first, then fallback to Firestore metadata
-                var remoteMeta: TimetableMetadata? = fetchFromHttp(appContext)
-                val fromHttp = remoteMeta != null
-                if (remoteMeta == null) {
-                    remoteMeta = app.syncRepository.fetchRemoteTimetableMetadata()
+                // 1. Discover latest release metadata according to configured source mode
+                val remoteRelease: RemoteTimetableRelease? = when {
+                    syncSource == TimetableSyncSource.GITHUB_ONLY || hasCustomMetadataUrl -> {
+                        fetchReleaseFromHttp(appContext)
+                            ?: if (syncSource != TimetableSyncSource.GITHUB_ONLY) {
+                                app.syncRepository.fetchRemoteTimetableRelease()
+                            } else null
+                    }
+                    else -> {
+                        // Hybrid default (AUTO): 1-doc Firestore trigger first, GitHub metadata fallback
+                        app.syncRepository.fetchRemoteTimetableRelease()
+                            ?: fetchReleaseFromHttp(appContext)
+                    }
                 }
+                val remoteMeta = remoteRelease?.metadata
 
-                if (remoteMeta != null) {
-                    // 2. Compare semantic release attributes rather than synthetic System.currentTimeMillis()
-                    val isNewer = isNewerVersion(localMeta, remoteMeta)
+                if (remoteRelease != null && remoteMeta != null) {
+                    val localContentHash = app.etagStore.getLastSyncedContentHash()
+                    val existingCount = db.timetableDao().getEntryCount()
+                    val isNewer = existingCount == 0 || isNewerRelease(localMeta, localContentHash, remoteRelease)
 
                     if (isNewer) {
-                        Log.i(TAG, "New timetable version detected! Local: '${localMeta?.versionLabel}', Remote: '${remoteMeta.versionLabel}'")
+                        Log.i(TAG, "New timetable version detected! Local: '${localMeta?.versionLabel}', Remote: '${remoteMeta.versionLabel}' (${remoteRelease.releaseId ?: "legacy"})")
 
-                        // 3. Download and atomically apply actual timetable entries BEFORE claiming schedules updated
-                        var syncedCount = 0
-                        if (fromHttp) {
-                            syncedCount = syncEntriesFromHttp(appContext, app.dataLoader, db)
-                        }
-                        if (syncedCount == 0) {
-                            syncedCount = app.syncRepository.syncRemoteTimetableEntries()
-                        }
-
-                        if (syncedCount > 0) {
-                            val resolvedTotalSessions = if (remoteMeta.totalSessions > 0) {
-                                remoteMeta.totalSessions
-                            } else {
-                                syncedCount
-                            }
-                            val syncedMeta = remoteMeta.copy(
-                                lastUpdated = if (remoteMeta.lastUpdated > 0L) remoteMeta.lastUpdated else System.currentTimeMillis(),
-                                totalSessions = resolvedTotalSessions
-                            )
-                            db.timetableDao().upsertTimetableMetadata(syncedMeta)
-                            app.etagStore.setTimetableVersion(syncedMeta.versionLabel, syncedMeta.status)
-
-                            val nowStr = java.text.SimpleDateFormat("h:mm a, MMM d", java.util.Locale.getDefault())
-                                .format(java.util.Date())
-                            app.etagStore.setLastSyncTime("Synced at $nowStr")
-
-                            // Re-arm enrolled class alarms and daily digest for updated schedule
-                            com.lectures.core.alarm.AlarmSyncCoordinator.resyncAll(
-                                context = appContext,
-                                repository = app.repository,
-                                force = true,
-                                preserveImminentExisting = true,
-                                reason = "timetable_sync_worker"
-                            )
+                        val applied = applyReleaseEntriesAndMetadata(
+                            appContext = appContext,
+                            app = app,
+                            db = db,
+                            remoteRelease = remoteRelease,
+                            syncSource = syncSource,
+                            reason = "timetable_sync_worker"
+                        )
+                        if (applied) {
                             didForceResync = true
-
-                            if (app.etagStore.isNotificationsEnabled()) {
-                                NotificationHelper.showTimetableUpdatedNotification(
-                                    context = appContext,
-                                    versionLabel = syncedMeta.versionLabel,
-                                    releaseNotes = syncedMeta.releaseNotes
-                                )
-                            }
                         } else {
                             Log.w(
                                 TAG,
-                                "Remote version '${remoteMeta.versionLabel}' detected, but timetable entries could not be fetched yet; skipping false update notification."
+                                "Remote version '${remoteMeta.versionLabel}' detected, but timetable bundle could not be fetched or failed integrity checks; skipping false update notification."
                             )
                         }
                     } else {
@@ -225,7 +215,10 @@ class TimetableSyncWorker(
             }
         }
 
-        internal fun fetchFromHttp(appContext: Context): TimetableMetadata? {
+        internal fun fetchFromHttp(appContext: Context): TimetableMetadata? =
+            fetchReleaseFromHttp(appContext)?.metadata
+
+        internal fun fetchReleaseFromHttp(appContext: Context): RemoteTimetableRelease? {
             val prefs = appContext.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
             val url = prefs.getString(PREF_REMOTE_METADATA_URL, DEFAULT_METADATA_URL)
                 ?.takeIf { isAllowedSyncUrl(it) }
@@ -254,23 +247,122 @@ class TimetableSyncWorker(
                         return null
                     }
                     val bodyString = source.readUtf8()
-                    parseMetadataJson(bodyString)
+                    parseReleaseJson(bodyString)
                 }
             } catch (e: Exception) {
-                Log.d(TAG, "fetchFromHttp skipped or network unavailable: ${e.message}")
+                Log.d(TAG, "fetchReleaseFromHttp skipped or network unavailable: ${e.message}")
                 null
             }
+        }
+
+        /**
+         * Handles a real-time 1-document Firestore `/timetable/metadata` trigger by downloading
+         * and SHA-256 verifying the single JSON bundle without reading the 1,304-doc collection.
+         */
+        internal suspend fun applyRemoteReleaseTrigger(
+            appContext: Context,
+            release: RemoteTimetableRelease
+        ): Boolean = withContext(Dispatchers.IO) {
+            val app = appContext.applicationContext as? TimetableApplication ?: return@withContext false
+            val db = app.database
+            val syncSource = app.etagStore.getTimetableSyncSource()
+            if (syncSource == TimetableSyncSource.GITHUB_ONLY) {
+                return@withContext false
+            }
+            val localMeta = db.timetableDao().getTimetableMetadataSync()
+            val localContentHash = app.etagStore.getLastSyncedContentHash()
+            val existingCount = db.timetableDao().getEntryCount()
+            if (existingCount > 0 && !isNewerRelease(localMeta, localContentHash, release)) {
+                return@withContext false
+            }
+            applyReleaseEntriesAndMetadata(
+                appContext = appContext,
+                app = app,
+                db = db,
+                remoteRelease = release,
+                syncSource = syncSource,
+                reason = "firestore_metadata_trigger"
+            )
+        }
+
+        private suspend fun applyReleaseEntriesAndMetadata(
+            appContext: Context,
+            app: TimetableApplication,
+            db: AppDatabase,
+            remoteRelease: RemoteTimetableRelease,
+            syncSource: TimetableSyncSource,
+            reason: String
+        ): Boolean = releaseApplyMutex.withLock {
+            val localMeta = db.timetableDao().getTimetableMetadataSync()
+            val localContentHash = app.etagStore.getLastSyncedContentHash()
+            val existingCount = db.timetableDao().getEntryCount()
+            if (existingCount > 0 && !isNewerRelease(localMeta, localContentHash, remoteRelease)) {
+                return@withLock false
+            }
+
+            val remoteMeta = remoteRelease.metadata
+            var syncedCount = 0
+            if (syncSource == TimetableSyncSource.FIRESTORE_COLLECTION) {
+                syncedCount = app.syncRepository.syncRemoteTimetableEntries()
+            } else {
+                syncedCount = syncEntriesFromHttp(
+                    appContext = appContext,
+                    dataLoader = app.dataLoader,
+                    db = db,
+                    overrideUrl = remoteRelease.bundleUrl,
+                    expectedBundleSha256 = remoteRelease.bundleSha256
+                )
+            }
+            if (syncedCount <= 0) {
+                return@withLock false
+            }
+
+            val resolvedTotalSessions = if (remoteMeta.totalSessions > 0) remoteMeta.totalSessions else syncedCount
+            val syncedMeta = remoteMeta.copy(
+                lastUpdated = if (remoteMeta.lastUpdated > 0L) remoteMeta.lastUpdated else System.currentTimeMillis(),
+                totalSessions = resolvedTotalSessions
+            )
+            db.timetableDao().upsertTimetableMetadata(syncedMeta)
+            app.etagStore.setTimetableVersion(syncedMeta.versionLabel, syncedMeta.status)
+            app.etagStore.setLastSyncedRelease(
+                releaseId = remoteRelease.releaseId,
+                contentHash = remoteRelease.contentHash,
+                bundleSha256 = remoteRelease.bundleSha256
+            )
+
+            val nowStr = java.text.SimpleDateFormat("h:mm a, MMM d", Locale.getDefault())
+                .format(java.util.Date())
+            app.etagStore.setLastSyncTime("Synced at $nowStr")
+
+            com.lectures.core.alarm.AlarmSyncCoordinator.resyncAll(
+                context = appContext,
+                repository = app.repository,
+                force = true,
+                preserveImminentExisting = true,
+                reason = reason
+            )
+
+            if (app.etagStore.isNotificationsEnabled()) {
+                NotificationHelper.showTimetableUpdatedNotification(
+                    context = appContext,
+                    versionLabel = syncedMeta.versionLabel,
+                    releaseNotes = syncedMeta.releaseNotes
+                )
+            }
+            true
         }
 
         internal suspend fun syncEntriesFromHttp(
             appContext: Context,
             dataLoader: com.lectures.features.timetable.data.DataLoader,
-            db: AppDatabase
+            db: AppDatabase,
+            overrideUrl: String? = null,
+            expectedBundleSha256: String? = null
         ): Int {
             val prefs = appContext.getSharedPreferences("mustime_sync_prefs", Context.MODE_PRIVATE)
             val metadataUrl = prefs.getString(PREF_REMOTE_METADATA_URL, DEFAULT_METADATA_URL) ?: DEFAULT_METADATA_URL
-            val exportUrl = prefs.getString(PREF_REMOTE_TIMETABLE_URL, null)
-                ?.takeIf { it.isNotBlank() }
+            val exportUrl = overrideUrl?.takeIf { it.isNotBlank() }
+                ?: prefs.getString(PREF_REMOTE_TIMETABLE_URL, null)?.takeIf { it.isNotBlank() }
                 ?: deriveExportUrl(metadataUrl)
             if (!isAllowedSyncUrl(exportUrl)) {
                 return 0
@@ -299,6 +391,10 @@ class TimetableSyncWorker(
                         return 0
                     }
                     val payloadBytes = source.readByteArray()
+                    if (!verifyBundleIntegrity(payloadBytes, expectedBundleSha256)) {
+                        Log.w(TAG, "Rejected timetable bundle: SHA-256 mismatch (expected $expectedBundleSha256, got ${sha256Hex(payloadBytes)})")
+                        return 0
+                    }
                     val entries = dataLoader.parseEntriesFromStream(java.io.ByteArrayInputStream(payloadBytes))
                     val existingCount = db.timetableDao().getEntryCount()
                     if (isValidEntryCountForReplacement(existingCount, entries.size)) {
@@ -400,7 +496,10 @@ class TimetableSyncWorker(
             }
         }
 
-        internal fun parseMetadataJson(bodyString: String): TimetableMetadata? {
+        internal fun parseMetadataJson(bodyString: String): TimetableMetadata? =
+            parseReleaseJson(bodyString)?.metadata
+
+        internal fun parseReleaseJson(bodyString: String): RemoteTimetableRelease? {
             return try {
                 val obj = JSONObject(bodyString)
                 val rawVersion = obj.optString("version_label", obj.optString("version", "Final Timetable"))
@@ -430,14 +529,62 @@ class TimetableSyncWorker(
                     totalEntries = totalSessions,
                     lastUpdatedMillis = serverTimestamp
                 )
-                if (!resolved.isFinal && explicitDraftNumber != null) {
+                val finalMeta = if (!resolved.isFinal && explicitDraftNumber != null) {
                     resolved.copy(draftNumber = explicitDraftNumber)
                 } else {
                     resolved
                 }
+                fun optNonBlankString(key: String): String? =
+                    if (obj.has(key) && !obj.isNull(key)) obj.optString(key).trim().ifBlank { null } else null
+
+                RemoteTimetableRelease(
+                    metadata = finalMeta,
+                    releaseId = optNonBlankString("release_id"),
+                    contentHash = optNonBlankString("content_hash"),
+                    bundleSha256 = optNonBlankString("bundle_sha256"),
+                    bundleUrl = optNonBlankString("bundle_url"),
+                    previousReleaseId = optNonBlankString("previous_release_id")
+                )
             } catch (_: Exception) {
                 null
             }
+        }
+
+        internal fun sha256Hex(bytes: ByteArray): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            val hex = StringBuilder(digest.size * 2)
+            for (b in digest) {
+                val v = b.toInt() and 0xFF
+                hex.append("0123456789abcdef"[v ushr 4])
+                hex.append("0123456789abcdef"[v and 0x0F])
+            }
+            return "sha256:$hex"
+        }
+
+        internal fun verifyBundleIntegrity(bytes: ByteArray, expectedBundleSha256: String?): Boolean {
+            val expected = expectedBundleSha256?.trim()?.lowercase(Locale.ROOT)
+            if (expected.isNullOrEmpty()) return true
+            val normalizedExpected = if (expected.startsWith("sha256:")) expected else "sha256:$expected"
+            return sha256Hex(bytes) == normalizedExpected
+        }
+
+        internal fun isNewerRelease(
+            local: TimetableMetadata?,
+            localContentHash: String?,
+            remote: RemoteTimetableRelease
+        ): Boolean {
+            if (local == null) return true
+            val remoteMeta = remote.metadata
+            val sameTerm = local.academicYear == remoteMeta.academicYear && local.semester == remoteMeta.semester
+            // Client-side defense in depth: never let a same-term DRAFT replace a FINAL release
+            if (sameTerm && local.isFinal && !remoteMeta.isFinal) return false
+
+            val remoteHash = remote.contentHash?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            val localHash = localContentHash?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            if (remoteHash != null && localHash != null) {
+                return remoteHash != localHash
+            }
+            return isNewerVersion(local, remoteMeta)
         }
 
         internal fun isNewerVersion(local: TimetableMetadata?, remote: TimetableMetadata): Boolean {

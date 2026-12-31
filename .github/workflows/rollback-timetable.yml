@@ -1,0 +1,66 @@
+name: Rollback Timetable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: 'Specific release_id from /timetable_releases (leave blank to restore previous)'
+        type: string
+        required: false
+        default: ''
+      dry_run:
+        description: 'Verify target snapshot without modifying /timetable/metadata'
+        type: boolean
+        default: true
+
+concurrency:
+  group: publish-firestore-timetable
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: Restore Timetable Metadata Snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Firestore publisher dependency
+        run: python3 -m pip install --quiet google-auth
+
+      - name: Roll back /timetable/metadata
+        env:
+          FIREBASE_SERVICE_ACCOUNT_BASE64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BASE64 }}
+          TARGET_RELEASE_ID: ${{ inputs.release_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT_BASE64:-}" ]; then
+            echo "::error::FIREBASE_SERVICE_ACCOUNT_BASE64 secret is not configured."
+            exit 1
+          fi
+
+          ARGS=(
+            --mode rollback
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+          if [ -n "$TARGET_RELEASE_ID" ]; then
+            ARGS+=(--release-id "$TARGET_RELEASE_ID")
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+
+          python3 tools/publish_firestore_timetable.py "${ARGS[@]}"

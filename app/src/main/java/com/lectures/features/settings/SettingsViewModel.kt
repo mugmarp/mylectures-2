@@ -826,33 +826,53 @@ class SettingsViewModel(
                 var calendarReachable = false
                 var totalEntries = 0
                 withContext(ioDispatcher) {
+                    val syncSource = repository.etagStore.getTimetableSyncSource()
+                    val syncPrefs = getApplication<Application>().getSharedPreferences("mustime_sync_prefs", android.content.Context.MODE_PRIVATE)
+                    val hasCustomMetadataUrl = !syncPrefs.getString(
+                        com.lectures.core.sync.TimetableSyncWorker.PREF_REMOTE_METADATA_URL,
+                        null
+                    ).isNullOrBlank()
+
                     val calendarResult = com.lectures.core.sync.TimetableSyncWorker.syncAcademicCalendar(
                         appContext = getApplication(),
-                        syncRepository = repository.syncRepository
+                        syncRepository = if (syncSource == com.lectures.core.sync.TimetableSyncSource.GITHUB_ONLY) null else repository.syncRepository
                     )
                     calendarUpdated = calendarResult == com.lectures.core.sync.TimetableSyncWorker.Companion.CalendarSyncResult.UPDATED
                     calendarReachable = calendarResult != com.lectures.core.sync.TimetableSyncWorker.Companion.CalendarSyncResult.UNAVAILABLE
 
                     val existingCount = repository.dao.getEntryCount()
                     val localMeta = repository.getTimetableMetadata()
-                    val httpMeta = com.lectures.core.sync.TimetableSyncWorker.fetchFromHttp(getApplication())
-                    val fromHttp = httpMeta != null
-                    val remoteMeta = httpMeta ?: repository.syncRepository?.fetchRemoteTimetableMetadata()
-                    if (remoteMeta != null) {
+                    val localContentHash = repository.etagStore.getLastSyncedContentHash()
+
+                    val remoteRelease = when {
+                        syncSource == com.lectures.core.sync.TimetableSyncSource.GITHUB_ONLY || hasCustomMetadataUrl -> {
+                            com.lectures.core.sync.TimetableSyncWorker.fetchReleaseFromHttp(getApplication())
+                                ?: if (syncSource != com.lectures.core.sync.TimetableSyncSource.GITHUB_ONLY) {
+                                    repository.syncRepository?.fetchRemoteTimetableRelease()
+                                } else null
+                        }
+                        else -> {
+                            repository.syncRepository?.fetchRemoteTimetableRelease()
+                                ?: com.lectures.core.sync.TimetableSyncWorker.fetchReleaseFromHttp(getApplication())
+                        }
+                    }
+                    val remoteMeta = remoteRelease?.metadata
+                    if (remoteRelease != null && remoteMeta != null) {
                         val needsEntriesFetch = existingCount == 0 ||
-                            com.lectures.core.sync.TimetableSyncWorker.isNewerVersion(localMeta, remoteMeta)
+                            com.lectures.core.sync.TimetableSyncWorker.isNewerRelease(localMeta, localContentHash, remoteRelease)
                         if (needsEntriesFetch) {
                             var syncedEntries = 0
                             val appDb = (application as? TimetableApplication)?.database
-                            if (fromHttp && dataLoader != null && appDb != null) {
+                            if (syncSource == com.lectures.core.sync.TimetableSyncSource.FIRESTORE_COLLECTION) {
+                                syncedEntries = repository.syncRepository?.syncRemoteTimetableEntries() ?: 0
+                            } else if (dataLoader != null && appDb != null) {
                                 syncedEntries = com.lectures.core.sync.TimetableSyncWorker.syncEntriesFromHttp(
                                     appContext = getApplication(),
                                     dataLoader = dataLoader,
-                                    db = appDb
+                                    db = appDb,
+                                    overrideUrl = remoteRelease.bundleUrl,
+                                    expectedBundleSha256 = remoteRelease.bundleSha256
                                 )
-                            }
-                            if (syncedEntries == 0) {
-                                syncedEntries = repository.syncRepository?.syncRemoteTimetableEntries() ?: 0
                             }
                             if (syncedEntries > 0) {
                                 val resolvedMeta = remoteMeta.copy(
@@ -860,6 +880,11 @@ class SettingsViewModel(
                                     totalSessions = if (remoteMeta.totalSessions > 0) remoteMeta.totalSessions else syncedEntries
                                 )
                                 repository.updateTimetableMetadata(resolvedMeta)
+                                repository.etagStore.setLastSyncedRelease(
+                                    releaseId = remoteRelease.releaseId,
+                                    contentHash = remoteRelease.contentHash,
+                                    bundleSha256 = remoteRelease.bundleSha256
+                                )
                                 AlarmSyncCoordinator.resyncAll(
                                     context = getApplication(),
                                     repository = repository,

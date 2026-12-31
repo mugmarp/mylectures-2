@@ -1096,12 +1096,29 @@ class SyncMustPortalTests(unittest.TestCase):
             decision = json.loads(decision_file.read_text(encoding="utf-8"))
             self.assertEqual(decision["risk_tier"], "GREEN")
             self.assertTrue(decision["content_hash"].startswith("sha256:"))
+            self.assertTrue(decision["bundle_sha256"].startswith("sha256:"))
             self.assertIn("2026-2027_semester1_draft2_", decision["release_id"])
             self.assertEqual(decision["diff"]["changed_count"], 1)
             self.assertEqual(decision["diff"]["existing_total"], 10)
             self.assertEqual(decision["diff"]["incoming_total"], 10)
             self.assertIn("Release decision | **`GREEN`**", summary_file.read_text(encoding="utf-8"))
             self.assertIn("Teaching Diff Summary", summary_file.read_text(encoding="utf-8"))
+
+            # Verify bundle_sha256 matches the exact raw file bytes written when not dry-run
+            real_rc = sync.main([
+                "--assets-dir", str(assets),
+                "--root-file", str(root_fixture),
+                "--teaching-file", str(teaching_fixture),
+                "--allow-shrink",
+                "--decision-file", str(decision_file),
+            ])
+            self.assertEqual(real_rc, 0)
+            import hashlib
+            written_bytes = (assets / "timetable_export.json").read_bytes()
+            expected_sha = "sha256:" + hashlib.sha256(written_bytes).hexdigest()
+            written_meta = json.loads((assets / "timetable_metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(written_meta["bundle_sha256"], expected_sha)
+            self.assertEqual(json.loads(decision_file.read_text(encoding="utf-8"))["bundle_sha256"], expected_sha)
 
 
 if __name__ == "__main__":

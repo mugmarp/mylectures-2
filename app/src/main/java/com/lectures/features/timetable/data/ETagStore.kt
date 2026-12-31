@@ -291,4 +291,42 @@ class ETagStore(context: Context, prefsName: String = "mustime_settings") {
             prefs.edit().putStringSet(EXPLICIT_CLASS_ALARM_KEYS, current).apply()
         }
     }
+
+    private val LAST_SYNCED_RELEASE_ID_KEY = "last_synced_release_id"
+    private val LAST_SYNCED_CONTENT_HASH_KEY = "last_synced_content_hash"
+    private val LAST_SYNCED_BUNDLE_SHA256_KEY = "last_synced_bundle_sha256"
+    private val TIMETABLE_SYNC_SOURCE_KEY = "timetable_sync_source"
+
+    fun getLastSyncedReleaseId(): String? =
+        prefs.getString(LAST_SYNCED_RELEASE_ID_KEY, null)?.ifBlank { null }
+
+    fun getLastSyncedContentHash(): String? =
+        prefs.getString(LAST_SYNCED_CONTENT_HASH_KEY, null)?.ifBlank { null }
+
+    fun getLastSyncedBundleSha256(): String? =
+        prefs.getString(LAST_SYNCED_BUNDLE_SHA256_KEY, null)?.ifBlank { null }
+
+    fun setLastSyncedRelease(
+        releaseId: String?,
+        contentHash: String?,
+        bundleSha256: String?
+    ) {
+        prefs.edit().apply {
+            if (releaseId.isNullOrBlank()) remove(LAST_SYNCED_RELEASE_ID_KEY)
+            else putString(LAST_SYNCED_RELEASE_ID_KEY, releaseId)
+            if (contentHash.isNullOrBlank()) remove(LAST_SYNCED_CONTENT_HASH_KEY)
+            else putString(LAST_SYNCED_CONTENT_HASH_KEY, contentHash)
+            if (bundleSha256.isNullOrBlank()) remove(LAST_SYNCED_BUNDLE_SHA256_KEY)
+            else putString(LAST_SYNCED_BUNDLE_SHA256_KEY, bundleSha256)
+        }.apply()
+    }
+
+    fun getTimetableSyncSource(): com.lectures.core.sync.TimetableSyncSource =
+        com.lectures.core.sync.TimetableSyncSource.fromPrefValue(
+            prefs.getString(TIMETABLE_SYNC_SOURCE_KEY, null)
+        )
+
+    fun setTimetableSyncSource(source: com.lectures.core.sync.TimetableSyncSource) {
+        prefs.edit().putString(TIMETABLE_SYNC_SOURCE_KEY, source.prefValue).apply()
+    }
 }

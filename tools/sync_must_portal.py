@@ -1648,6 +1648,16 @@ def compute_entries_hash(entries: list[dict[str, Any]]) -> str:
     return f"sha256:{digest}"
 
 
+def serialize_json_payload(data: Any) -> str:
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def compute_bundle_sha256(entries: list[dict[str, Any]]) -> str:
+    """Compute SHA-256 over the exact UTF-8 bytes written to timetable_export.json."""
+    digest = hashlib.sha256(serialize_json_payload(entries).encode("utf-8")).hexdigest()
+    return f"sha256:{digest}"
+
+
 def build_release_id(metadata: dict[str, Any], content_hash: str) -> str:
     year = str(metadata.get("academic_year") or "unknown").replace("/", "-")
     sem = str(metadata.get("semester") or "sem").lower().replace(" ", "")
@@ -1814,6 +1824,7 @@ def evaluate_teaching_update(
         status_label = "Draft"
 
     content_hash = compute_entries_hash(teaching_result.entries)
+    bundle_sha256 = compute_bundle_sha256(teaching_result.entries)
     new_meta = {
         "schema_version": 1,
         "version_label": version_label,
@@ -1826,11 +1837,12 @@ def evaluate_teaching_update(
         "source": "MUST Academic Registrar (timetable.must.ac.ug)",
         "total_sessions": len(teaching_result.entries),
         "content_hash": content_hash,
+        "bundle_sha256": bundle_sha256,
         "last_updated": int(now_ms if now_ms is not None else time.time() * 1000),
     }
     new_meta["release_id"] = build_release_id(new_meta, content_hash)
 
-    # Compare semantically (ignore last_updated/source/release_id/content_hash) so identical daily scrapes are no-ops
+    # Compare semantically (ignore last_updated/source/release_id/content_hash/bundle_sha256) so identical daily scrapes are no-ops
     def semantic_meta(m: dict[str, Any]) -> tuple[Any, ...]:
         return (
             m.get("version_label"),
@@ -2073,7 +2085,7 @@ def read_local_html(path: Path) -> tuple[str | None, str | None]:
 
 
 def atomic_write_json(path: Path, data: Any) -> None:
-    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    payload = serialize_json_payload(data)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     try:
@@ -2235,14 +2247,13 @@ def run_sync(args: argparse.Namespace) -> int:
             print(f"::warning::{msg}", file=sys.stderr)
             calendar_changed = False
             schema_aborted = True
-        elif not args.dry_run:
-            atomic_write_json(calendar_path, merged_calendar)
 
     # 4. Teaching timetable
     teaching_changed = False
     teaching_result = TeachingParseResult()
     teaching_diff: dict[str, Any] | None = None
     new_meta = existing_metadata
+    new_entries = existing_entries
     if not args.skip_teaching_export:
         if args.teaching_file:
             teaching_html, teaching_err = read_local_html(args.teaching_file)
@@ -2261,8 +2272,6 @@ def run_sync(args: argparse.Namespace) -> int:
         notes.extend(teach_notes)
         if teaching_changed:
             teaching_diff = compute_teaching_diff(existing_entries, new_entries)
-        if teaching_changed and not args.dry_run:
-            write_json_pair_atomic(export_path, new_entries, metadata_path, new_meta)
 
     risk_tier, risk_reasons = classify_release_risk(
         existing_metadata=existing_metadata,
@@ -2275,10 +2284,17 @@ def run_sync(args: argparse.Namespace) -> int:
         schema_aborted=schema_aborted,
     )
 
+    if risk_tier != "RED" and not args.dry_run:
+        if calendar_changed:
+            atomic_write_json(calendar_path, merged_calendar)
+        if teaching_changed:
+            write_json_pair_atomic(export_path, new_entries, metadata_path, new_meta)
+
     if root_err and not args.root_file:
         print(f"::warning::Portal root fetch failed: {root_err}", file=sys.stderr)
 
     content_hash = new_meta.get("content_hash") if teaching_changed else existing_metadata.get("content_hash")
+    bundle_sha256 = new_meta.get("bundle_sha256") if teaching_changed else existing_metadata.get("bundle_sha256")
     release_id = new_meta.get("release_id") if teaching_changed else existing_metadata.get("release_id")
 
     report = {
@@ -2286,6 +2302,7 @@ def run_sync(args: argparse.Namespace) -> int:
         "risk_reasons": risk_reasons,
         "release_id": release_id,
         "content_hash": content_hash,
+        "bundle_sha256": bundle_sha256,
         "exam_status": exam_result.status,
         "exam_detail": (
             f"{exam_result.exam_start} – {exam_result.exam_end} ({exam_result.table_count} tables)"
