@@ -3,8 +3,10 @@ package com.lectures.features.notes
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,13 +23,21 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import com.lectures.core.storage.AttachmentStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -686,6 +696,15 @@ fun MarkdownViewer(
                     }
                 }
 
+                // 9.5 Inline Image Attachment (![alt](attachments/...))
+                is MarkdownBlock.Image -> {
+                    MarkdownInlineImageBlock(
+                        alt = block.alt,
+                        relativePath = block.path,
+                        context = context
+                    )
+                }
+
                 // 10. Divider
                 MarkdownBlock.Divider -> {
                     HorizontalDivider(
@@ -720,6 +739,101 @@ fun MarkdownViewer(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun MarkdownInlineImageBlock(
+    alt: String,
+    relativePath: String,
+    context: Context
+) {
+    val ext = LocalExtendedColors.current
+    val bitmapState by produceState<ImageBitmap?>(initialValue = null, relativePath, context) {
+        value = withContext(Dispatchers.IO) {
+            val file = AttachmentStore.resolveFile(context, relativePath) ?: return@withContext null
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                val maxEdge = 1600
+                var sample = 1
+                while (bounds.outWidth / sample > maxEdge || bounds.outHeight / sample > maxEdge) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeFile(file.absolutePath, decodeOpts)?.asImageBitmap()
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    DisableSelection {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val imageBitmap = bitmapState
+            if (imageBitmap != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ext.borderSubtle),
+                    color = ext.surfaceElevated,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Image(
+                        bitmap = imageBitmap,
+                        contentDescription = alt.ifBlank { "Embedded lecture image" },
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.surfaceElevated,
+                    border = BorderStroke(1.dp, ext.borderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Image,
+                            contentDescription = null,
+                            tint = ext.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = alt.ifBlank { relativePath.substringAfterLast('/') },
+                            fontSize = 12.5.sp,
+                            color = ext.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (alt.isNotBlank() && imageBitmap != null) {
+                Text(
+                    text = alt,
+                    fontSize = 12.sp,
+                    color = ext.textMuted,
+                    fontStyle = FontStyle.Italic,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
     }
 }
 

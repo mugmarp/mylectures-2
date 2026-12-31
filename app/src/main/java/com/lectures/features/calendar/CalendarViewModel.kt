@@ -33,10 +33,11 @@ enum class CalendarTabMode {
 }
 
 enum class CalendarFilter(val label: String) {
-    ALL("All Events"),
-    LECTURES("Lectures"),
-    ACTIVITIES("Activities"),
-    TASKS("Deadlines")
+    ALL("All"),
+    LECTURES("Classes"),
+    EVENTS("Events"),
+    TASKS("Tasks"),
+    ACTIVITIES("Personal")
 }
 
 @Immutable

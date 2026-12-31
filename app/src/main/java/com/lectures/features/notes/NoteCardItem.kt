@@ -8,10 +8,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
@@ -19,7 +24,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,25 +62,38 @@ fun NoteCardItem(
     val ext = LocalExtendedColors.current
     val reducedMotion = rememberPrefersReducedMotion()
     val accent = MaterialTheme.colorScheme.primary
-
-    val categoryTag = note.tag ?: "Lecture"
-
-    val scheduleMeta = remember(note.naturalKey, note.attachedClass) {
-        val classText = note.attachedClass.orEmpty()
-        val combined = "${note.naturalKey}|$classText"
-        val dayMatch = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-            .firstOrNull { combined.contains(it, ignoreCase = true) }
-        when {
-            dayMatch != null -> true to dayMatch
-            classText.isNotBlank() -> true to "Attached Class"
-            else -> false to "Course Note"
-        }
-    }
-    val hasScheduleIcon = scheduleMeta.first
-    val scheduleLabel = scheduleMeta.second
     val context = LocalContext.current
+
+    val categoryTag = note.tag?.takeIf { it.isNotBlank() } ?: "Lecture"
     val hasLocalAttachment = remember(note.attachmentPath, context) {
         !note.attachmentPath.isNullOrBlank() && AttachmentStore.resolveFile(context, note.attachmentPath) != null
+    }
+    val cleanPreview = remember(note.content) {
+        MarkdownUtils.stripMarkdown(note.content).ifBlank {
+            "Empty note — tap to start writing"
+        }
+    }
+    val checklistProgress = remember(note.content) {
+        MarkdownUtils.countChecklistProgress(note.content)
+    }
+    val clockPulse = rememberLifecycleGatedClockPulse()
+    val relativeTime = remember(note.updatedAt, clockPulse) {
+        val diff = System.currentTimeMillis() - note.updatedAt
+        when {
+            diff < 60_000L -> "Just now"
+            diff < 3600_000L -> "${(diff / 60_000L).coerceAtLeast(1)}m ago"
+            diff < 86400_000L -> "${diff / 3600_000L}h ago"
+            diff < 172800_000L -> "Yesterday"
+            else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(note.updatedAt))
+        }
+    }
+
+    val tagDotColor = when (categoryTag) {
+        "Lab Prep" -> MaterialTheme.colorScheme.primary
+        "Study Guide" -> ext.infoText
+        "Revision", "Exam Prep" -> ext.successText
+        "Assignment" -> MaterialTheme.colorScheme.tertiary
+        else -> ext.textMuted
     }
 
     val containerBg by animateColorAsState(
@@ -96,97 +113,44 @@ fun NoteCardItem(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .desktopHandCursor()
             .combinedClickable(
                 onClick = onOpen,
                 onDoubleClick = if (enableDoubleClickEdit) onEdit else null
             )
             .testTag("note_card_${note.naturalKey}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = containerBg),
         border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
+            width = if (isSelected) 1.5.dp else 1.dp,
             color = borderColor
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 0.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .desktopHoverable(enabled = !isSelected)
-                .padding(16.dp)
+                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 12.dp)
         ) {
-            // Tag Row with Pins and Menu
+            // Row 1: Title + subtle pin & overflow menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    val tagBg = when (categoryTag) {
-                        "Lab Prep" -> MaterialTheme.colorScheme.primaryContainer
-                        "Study Guide" -> ext.infoBg
-                        "Revision", "Exam Prep" -> ext.successBg
-                        "Assignment" -> MaterialTheme.colorScheme.tertiaryContainer
-                        else -> ext.surfaceElevated
-                    }
-                    val tagText = when (categoryTag) {
-                        "Lab Prep" -> MaterialTheme.colorScheme.onPrimaryContainer
-                        "Study Guide" -> ext.infoText
-                        "Revision", "Exam Prep" -> ext.successText
-                        "Assignment" -> MaterialTheme.colorScheme.onTertiaryContainer
-                        else -> ext.textSecondary
-                    }
+                Text(
+                    text = note.title?.takeIf { it.isNotBlank() } ?: "Note: $courseCode",
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ext.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 21.sp,
+                    modifier = Modifier.weight(1f)
+                )
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(tagBg)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            categoryTag,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tagText,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(ext.surfaceElevated)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(
-                                imageVector = if (hasScheduleIcon) Icons.Outlined.CalendarToday else Icons.Outlined.Description,
-                                contentDescription = null,
-                                tint = ext.textSecondary,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                scheduleLabel,
-                                fontSize = 11.sp,
-                                color = ext.textSecondary,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (note.isPinned) {
                     IconButton(
                         onClick = onTogglePin,
                         modifier = Modifier
@@ -194,154 +158,106 @@ fun NoteCardItem(
                             .desktopHandCursor()
                     ) {
                         Icon(
-                            if (note.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                            contentDescription = if (note.isPinned) "Unpin Note" else "Pin Note",
-                            tint = if (note.isPinned) accent else ext.textMuted,
+                            Icons.Default.PushPin,
+                            contentDescription = "Unpin Note",
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .desktopHandCursor()
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "Options",
+                            tint = ext.textMuted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    Box {
-                        IconButton(
-                            onClick = { showMenu = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .desktopHandCursor()
-                        ) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "Options",
-                                tint = ext.textMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Edit Note") },
-                                onClick = {
-                                    showMenu = false
-                                    onEdit()
-                                },
-                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                modifier = Modifier.desktopHandCursor()
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (note.isPinned) "Unpin Note" else "Pin Note") },
-                                onClick = {
-                                    showMenu = false
-                                    onTogglePin()
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        if (note.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                        contentDescription = null
-                                    )
-                                },
-                                modifier = Modifier.desktopHandCursor()
-                            )
-                            if (onMoveToFolder != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Move to Folder…") },
-                                    onClick = {
-                                        showMenu = false
-                                        onMoveToFolder()
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null)
-                                    },
-                                    modifier = Modifier.desktopHandCursor()
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Delete Note", color = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    showMenu = false
-                                    onDelete()
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.DeleteOutline,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                modifier = Modifier.desktopHandCursor()
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!folderPathLabel.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(accent.copy(alpha = if (isDark) 0.16f else 0.08f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Folder,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(12.dp)
+                        DropdownMenuItem(
+                            text = { Text("Edit Note") },
+                            onClick = {
+                                showMenu = false
+                                onEdit()
+                            },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            modifier = Modifier.desktopHandCursor()
                         )
-                        Text(
-                            text = folderPathLabel,
-                            fontSize = 11.sp,
-                            color = accent,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        DropdownMenuItem(
+                            text = { Text(if (note.isPinned) "Unpin Note" else "Pin Note") },
+                            onClick = {
+                                showMenu = false
+                                onTogglePin()
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (note.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = null
+                                )
+                            },
+                            modifier = Modifier.desktopHandCursor()
+                        )
+                        if (onMoveToFolder != null) {
+                            DropdownMenuItem(
+                                text = { Text("Move to Folder…") },
+                                onClick = {
+                                    showMenu = false
+                                    onMoveToFolder()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null)
+                                },
+                                modifier = Modifier.desktopHandCursor()
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Delete Note", color = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            modifier = Modifier.desktopHandCursor()
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-            } else {
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
-            // Note Title
-            Text(
-                text = note.title ?: "Academic Note: $courseCode",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = ext.textPrimary,
-                lineHeight = 22.sp
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Note Content Preview (2 lines, stripped of raw markdown symbols)
-            val cleanPreview = remember(note.content) {
-                MarkdownUtils.stripMarkdown(note.content).ifBlank { "Tap to add lecture notes, checklist items, or study formulas..." }
-            }
+            // Row 2: Clean 2-line preview
             Text(
                 text = cleanPreview,
                 fontSize = 13.sp,
-                color = ext.textSecondary,
+                color = if (note.content.isBlank()) ext.textMuted else ext.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 18.sp
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(end = 10.dp)
             )
 
-            val checklistProgress = remember(note.content) {
-                MarkdownUtils.countChecklistProgress(note.content)
-            }
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Bottom Bar: Reminder Pill / Checklist Progress & Timestamp/Attachment
+            // Row 3: Quiet single-line metadata footer
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -350,63 +266,70 @@ fun NoteCardItem(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    val accentColor = MaterialTheme.colorScheme.primary
-                    if (note.alarmMinutes != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accentColor.copy(alpha = if (isDark) 0.22f else 0.1f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Default.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = accentColor,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    "${note.alarmMinutes}m alert",
-                                    fontSize = 11.sp,
-                                    color = accentColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                .size(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(tagDotColor)
+                        )
+                        val metaLabel = buildString {
+                            if (courseCode.isNotBlank()) {
+                                append(courseCode)
+                            } else {
+                                append(categoryTag)
+                            }
+                            if (!folderPathLabel.isNullOrBlank()) {
+                                append(" · ")
+                                append(folderPathLabel)
+                            } else if (courseCode.isNotBlank() && categoryTag != "Lecture") {
+                                append(" · ")
+                                append(categoryTag)
                             }
                         }
+                        if (!folderPathLabel.isNullOrBlank()) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = ext.textMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                        Text(
+                            text = metaLabel,
+                            fontSize = 11.5.sp,
+                            color = ext.textSecondary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     if (checklistProgress != null) {
                         val (done, total) = checklistProgress
                         val isComplete = done == total
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (isComplete) ext.successBg
-                                    else accentColor.copy(alpha = if (isDark) 0.22f else 0.1f)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    if (isComplete) Icons.Default.CheckCircle else Icons.Default.Checklist,
-                                    contentDescription = null,
-                                    tint = if (isComplete) ext.successIcon else accentColor,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    "$done/$total tasks",
-                                    fontSize = 11.sp,
-                                    color = if (isComplete) ext.successText else accentColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Icon(
+                                if (isComplete) Icons.Default.CheckCircle else Icons.Default.Checklist,
+                                contentDescription = null,
+                                tint = if (isComplete) ext.successIcon else accent,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "$done/$total",
+                                fontSize = 11.sp,
+                                color = if (isComplete) ext.successText else ext.textSecondary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -415,43 +338,23 @@ fun NoteCardItem(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (!note.attachmentName.isNullOrBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.AttachFile,
-                                contentDescription = null,
-                                tint = if (hasLocalAttachment) ext.textSecondary else ext.textMuted,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                when {
-                                    hasLocalAttachment -> "1 File"
-                                    note.attachmentPath != null -> "Other device"
-                                    else -> "Name only"
-                                },
-                                fontSize = 11.sp,
-                                color = ext.textMuted,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                    if (note.alarmMinutes != null) {
+                        Icon(
+                            Icons.Default.NotificationsActive,
+                            contentDescription = "${note.alarmMinutes} minute alert",
+                            tint = accent,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
-
-                    val clockPulse = rememberLifecycleGatedClockPulse()
-                    val relativeTime = remember(note.updatedAt, clockPulse) {
-                        val diff = System.currentTimeMillis() - note.updatedAt
-                        when {
-                            diff < 0 -> "Just now"
-                            diff < 60_000L -> "Just now"
-                            diff < 3600_000L -> "${(diff / 60_000L).coerceAtLeast(1)}m ago"
-                            diff < 86400_000L -> "${diff / 3600_000L}h ago"
-                            diff < 172800_000L -> "Yesterday"
-                            else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(note.updatedAt))
-                        }
+                    if (!note.attachmentName.isNullOrBlank()) {
+                        Icon(
+                            Icons.Default.AttachFile,
+                            contentDescription = if (hasLocalAttachment) "Has attached file" else "Attachment reference",
+                            tint = if (hasLocalAttachment) ext.textSecondary else ext.textMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
                     Text(
                         text = relativeTime,

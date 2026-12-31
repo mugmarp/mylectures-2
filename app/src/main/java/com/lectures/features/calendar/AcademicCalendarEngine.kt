@@ -42,6 +42,21 @@ data class SemesterPeriod(
     val examVersionLabel: String = ""
 )
 
+enum class MilestoneCategory(val badgeLabel: String) {
+    ACADEMIC("Academic"),
+    HOLIDAY("Holiday"),
+    BREAK("On Break"),
+    DEADLINE("Deadline"),
+    CEREMONY("Ceremony"),
+    ASSESSMENT("Assessment")
+}
+
+enum class MilestoneStatus(val badgeLabel: String) {
+    CONFIRMED("Confirmed"),
+    TENTATIVE("Tentative"),
+    PROVISIONAL("Provisional")
+}
+
 data class AcademicMilestone(
     val id: String,
     val title: String,
@@ -54,8 +69,26 @@ data class AcademicMilestone(
     val endMonth: Int,
     val endDay: Int,
     val phase: AcademicPhase,
-    val isHoliday: Boolean = false
+    val isHoliday: Boolean = false,
+    val category: MilestoneCategory = when {
+        isHoliday -> MilestoneCategory.HOLIDAY
+        phase == AcademicPhase.RECESS -> MilestoneCategory.BREAK
+        phase == AcademicPhase.MID_SEM_TESTS || phase == AcademicPhase.EXAMINATIONS -> MilestoneCategory.ASSESSMENT
+        else -> MilestoneCategory.ACADEMIC
+    },
+    val status: MilestoneStatus = MilestoneStatus.CONFIRMED,
+    val sourceRef: String? = null
 ) {
+    val displayBadgeLabel: String
+        get() = when (category) {
+            MilestoneCategory.HOLIDAY,
+            MilestoneCategory.BREAK,
+            MilestoneCategory.DEADLINE,
+            MilestoneCategory.CEREMONY -> category.badgeLabel
+            MilestoneCategory.ACADEMIC,
+            MilestoneCategory.ASSESSMENT -> phase.badgeLabel
+        }
+
     // Zero-allocation YYYYMMDD integers for instant range comparisons
     val startYmd: Int = startYear * 10000 + (startMonth + 1) * 100 + startDay
     val endYmd: Int = endYear * 10000 + (endMonth + 1) * 100 + endDay
@@ -141,8 +174,8 @@ object AcademicCalendarEngine {
         SemesterPeriod(
             number = 1,
             label = "Semester 1",
-            startYmd = 20260824,
-            teachingStartYmd = 20260831,
+            startYmd = 20260810,
+            teachingStartYmd = 20260817,
             endYmd = 20261212,
             examStartYmd = 20261127,
             examEndYmd = 20261212,
@@ -162,34 +195,42 @@ object AcademicCalendarEngine {
         )
     )
 
-    // Verified defaults matching app/src/main/assets/academic_calendar.json (Ref: MUST 5/13)
+    // Defaults matching app/src/main/assets/academic_calendar.json (Ref: MUST 5/13 & published 2026/2027 calendar)
     private val DEFAULT_MILESTONES = listOf(
         AcademicMilestone(
             id = "sem1_orient",
             title = "Orientation & Registration",
-            description = "Freshers orientation, student registration & course enrollment verification.",
-            dateDisplay = "Aug 24 – Aug 30, 2026",
-            startYear = 2026, startMonth = Calendar.AUGUST, startDay = 24,
-            endYear = 2026, endMonth = Calendar.AUGUST, endDay = 30,
-            phase = AcademicPhase.ORIENTATION
+            description = "First-year reporting and registration (Aug 10 – Aug 14); continuing students report Aug 15. Extended first-year orientation continues through Aug 28.",
+            dateDisplay = "Aug 10 – Aug 16, 2026",
+            startYear = 2026, startMonth = Calendar.AUGUST, startDay = 10,
+            endYear = 2026, endMonth = Calendar.AUGUST, endDay = 16,
+            phase = AcademicPhase.ORIENTATION,
+            category = MilestoneCategory.ACADEMIC,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "MUST Academic Registrar 2026/2027"
         ),
         AcademicMilestone(
             id = "sem1_commence",
             title = "Semester 1 Lectures Commence",
-            description = "Official commencement of teaching and lab sessions across all departments.",
-            dateDisplay = "Aug 31, 2026",
-            startYear = 2026, startMonth = Calendar.AUGUST, startDay = 31,
-            endYear = 2026, endMonth = Calendar.AUGUST, endDay = 31,
-            phase = AcademicPhase.TEACHING
+            description = "Official commencement of Semester I teaching and lab sessions across all departments.",
+            dateDisplay = "Aug 17, 2026",
+            startYear = 2026, startMonth = Calendar.AUGUST, startDay = 17,
+            endYear = 2026, endMonth = Calendar.AUGUST, endDay = 17,
+            phase = AcademicPhase.TEACHING,
+            category = MilestoneCategory.ACADEMIC,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "MUST Academic Registrar 2026/2027"
         ),
         AcademicMilestone(
             id = "sem1_add_drop",
             title = "Course Add / Drop Deadline",
-            description = "Final day for students to adjust elective course modules with departmental approval.",
+            description = "Estimated deadline for students to adjust elective course modules with departmental approval (pending Registrar confirmation).",
             dateDisplay = "Sep 18, 2026",
             startYear = 2026, startMonth = Calendar.SEPTEMBER, startDay = 18,
             endYear = 2026, endMonth = Calendar.SEPTEMBER, endDay = 18,
-            phase = AcademicPhase.TEACHING
+            phase = AcademicPhase.TEACHING,
+            category = MilestoneCategory.DEADLINE,
+            status = MilestoneStatus.TENTATIVE
         ),
         AcademicMilestone(
             id = "independence_day",
@@ -199,16 +240,33 @@ object AcademicCalendarEngine {
             startYear = 2026, startMonth = Calendar.OCTOBER, startDay = 9,
             endYear = 2026, endMonth = Calendar.OCTOBER, endDay = 9,
             phase = AcademicPhase.RECESS,
-            isHoliday = true
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "Uganda Public Holidays Act"
         ),
         AcademicMilestone(
             id = "sem1_midsem",
             title = "Mid-Semester Continuous Assessment",
-            description = "Mid-term tests, practical assessments & project progress presentations (Week 8).",
+            description = "Estimated window for mid-term tests, practical assessments, and project progress reviews (pending faculty notice).",
             dateDisplay = "Oct 19 – Oct 23, 2026",
             startYear = 2026, startMonth = Calendar.OCTOBER, startDay = 19,
             endYear = 2026, endMonth = Calendar.OCTOBER, endDay = 23,
-            phase = AcademicPhase.MID_SEM_TESTS
+            phase = AcademicPhase.MID_SEM_TESTS,
+            category = MilestoneCategory.ASSESSMENT,
+            status = MilestoneStatus.TENTATIVE
+        ),
+        AcademicMilestone(
+            id = "sem1_graduation",
+            title = "33rd Graduation Ceremony",
+            description = "Kihumuro Main Campus graduation ceremony (moved from Saturday, Oct 31 due to National Cleaning Day).",
+            dateDisplay = "Oct 29, 2026",
+            startYear = 2026, startMonth = Calendar.OCTOBER, startDay = 29,
+            endYear = 2026, endMonth = Calendar.OCTOBER, endDay = 29,
+            phase = AcademicPhase.TEACHING,
+            category = MilestoneCategory.CEREMONY,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "MUST 33rd Graduation"
         ),
         AcademicMilestone(
             id = "sem1_exams",
@@ -217,7 +275,10 @@ object AcademicCalendarEngine {
             dateDisplay = "Nov 27 – Dec 12, 2026",
             startYear = 2026, startMonth = Calendar.NOVEMBER, startDay = 27,
             endYear = 2026, endMonth = Calendar.DECEMBER, endDay = 12,
-            phase = AcademicPhase.EXAMINATIONS
+            phase = AcademicPhase.EXAMINATIONS,
+            category = MilestoneCategory.ASSESSMENT,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "timetable.must.ac.ug"
         ),
         AcademicMilestone(
             id = "sem1_recess",
@@ -227,16 +288,74 @@ object AcademicCalendarEngine {
             startYear = 2026, startMonth = Calendar.DECEMBER, startDay = 13,
             endYear = 2027, endMonth = Calendar.JANUARY, endDay = 22,
             phase = AcademicPhase.RECESS,
-            isHoliday = true
+            isHoliday = false,
+            category = MilestoneCategory.BREAK,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "MUST 5/13"
         ),
         AcademicMilestone(
             id = "sem2_commence",
             title = "Semester 2 Opens",
-            description = "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13). Regular lectures begin Monday, Jan 25, 2027.",
+            description = "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13). Regular lectures expected to begin Monday, Jan 25, 2027.",
             dateDisplay = "Jan 23, 2027",
             startYear = 2027, startMonth = Calendar.JANUARY, startDay = 23,
             endYear = 2027, endMonth = Calendar.JANUARY, endDay = 23,
-            phase = AcademicPhase.ORIENTATION
+            phase = AcademicPhase.ORIENTATION,
+            category = MilestoneCategory.ACADEMIC,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "MUST 5/13"
+        ),
+        AcademicMilestone(
+            id = "nrm_liberation_day",
+            title = "NRM Liberation Day (Public Holiday)",
+            description = "National Public Holiday. University lectures and administrative offices closed.",
+            dateDisplay = "Jan 26, 2027",
+            startYear = 2027, startMonth = Calendar.JANUARY, startDay = 26,
+            endYear = 2027, endMonth = Calendar.JANUARY, endDay = 26,
+            phase = AcademicPhase.RECESS,
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "Uganda Public Holidays Act"
+        ),
+        AcademicMilestone(
+            id = "janani_luwum_day",
+            title = "Archbishop Janani Luwum Day (Public Holiday)",
+            description = "National Public Holiday. University lectures and administrative offices closed.",
+            dateDisplay = "Feb 16, 2027",
+            startYear = 2027, startMonth = Calendar.FEBRUARY, startDay = 16,
+            endYear = 2027, endMonth = Calendar.FEBRUARY, endDay = 16,
+            phase = AcademicPhase.RECESS,
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "Uganda Public Holidays Act"
+        ),
+        AcademicMilestone(
+            id = "womens_day",
+            title = "International Women's Day (Public Holiday)",
+            description = "National Public Holiday. University lectures and administrative offices closed.",
+            dateDisplay = "Mar 8, 2027",
+            startYear = 2027, startMonth = Calendar.MARCH, startDay = 8,
+            endYear = 2027, endMonth = Calendar.MARCH, endDay = 8,
+            phase = AcademicPhase.RECESS,
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "Uganda Public Holidays Act"
+        ),
+        AcademicMilestone(
+            id = "eid_al_fitr_2027",
+            title = "Eid al-Fitr (Public Holiday)",
+            description = "Estimated public holiday date; subject to official moon-sighting confirmation.",
+            dateDisplay = "Mar 10, 2027",
+            startYear = 2027, startMonth = Calendar.MARCH, startDay = 10,
+            endYear = 2027, endMonth = Calendar.MARCH, endDay = 10,
+            phase = AcademicPhase.RECESS,
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.PROVISIONAL,
+            sourceRef = "Uganda Public Holidays (Lunar Estimate)"
         ),
         AcademicMilestone(
             id = "sem2_midsem",
@@ -245,17 +364,35 @@ object AcademicCalendarEngine {
             dateDisplay = "Mar 15 – Mar 19, 2027",
             startYear = 2027, startMonth = Calendar.MARCH, startDay = 15,
             endYear = 2027, endMonth = Calendar.MARCH, endDay = 19,
-            phase = AcademicPhase.MID_SEM_TESTS
+            phase = AcademicPhase.MID_SEM_TESTS,
+            category = MilestoneCategory.ASSESSMENT,
+            status = MilestoneStatus.TENTATIVE
         ),
         AcademicMilestone(
             id = "easter_break",
             title = "Easter Recess (Public Holiday)",
-            description = "Good Friday & Easter Monday university break.",
+            description = "Good Friday through Easter Monday national public holidays.",
             dateDisplay = "Mar 26 – Mar 29, 2027",
             startYear = 2027, startMonth = Calendar.MARCH, startDay = 26,
             endYear = 2027, endMonth = Calendar.MARCH, endDay = 29,
             phase = AcademicPhase.RECESS,
-            isHoliday = true
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "Uganda Public Holidays Act"
+        ),
+        AcademicMilestone(
+            id = "labour_day",
+            title = "Labour Day (Public Holiday)",
+            description = "National Public Holiday. University lectures and administrative offices closed.",
+            dateDisplay = "May 1, 2027",
+            startYear = 2027, startMonth = Calendar.MAY, startDay = 1,
+            endYear = 2027, endMonth = Calendar.MAY, endDay = 1,
+            phase = AcademicPhase.RECESS,
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.CONFIRMED,
+            sourceRef = "Uganda Public Holidays Act"
         ),
         AcademicMilestone(
             id = "sem2_revision",
@@ -264,7 +401,22 @@ object AcademicCalendarEngine {
             dateDisplay = "May 10 – May 14, 2027",
             startYear = 2027, startMonth = Calendar.MAY, startDay = 10,
             endYear = 2027, endMonth = Calendar.MAY, endDay = 14,
-            phase = AcademicPhase.REVISION
+            phase = AcademicPhase.REVISION,
+            category = MilestoneCategory.ACADEMIC,
+            status = MilestoneStatus.TENTATIVE
+        ),
+        AcademicMilestone(
+            id = "eid_al_adha_2027",
+            title = "Eid al-Adha (Public Holiday)",
+            description = "Estimated public holiday date subject to moon sighting; currently falls on tentative Semester 2 exam start.",
+            dateDisplay = "May 17, 2027",
+            startYear = 2027, startMonth = Calendar.MAY, startDay = 17,
+            endYear = 2027, endMonth = Calendar.MAY, endDay = 17,
+            phase = AcademicPhase.RECESS,
+            isHoliday = true,
+            category = MilestoneCategory.HOLIDAY,
+            status = MilestoneStatus.PROVISIONAL,
+            sourceRef = "Uganda Public Holidays (Lunar Estimate)"
         ),
         AcademicMilestone(
             id = "sem2_exams",
@@ -273,7 +425,9 @@ object AcademicCalendarEngine {
             dateDisplay = "May 17 – May 28, 2027",
             startYear = 2027, startMonth = Calendar.MAY, startDay = 17,
             endYear = 2027, endMonth = Calendar.MAY, endDay = 28,
-            phase = AcademicPhase.EXAMINATIONS
+            phase = AcademicPhase.EXAMINATIONS,
+            category = MilestoneCategory.ASSESSMENT,
+            status = MilestoneStatus.TENTATIVE
         )
     )
 
@@ -281,7 +435,7 @@ object AcademicCalendarEngine {
         academicYear = DEFAULT_ACADEMIC_YEAR,
         memoRef = "MUST 5/13",
         source = "MUST Academic Registrar & timetable.must.ac.ug",
-        lastUpdated = 1797852243124L,
+        lastUpdated = 1798708800000L,
         semesters = DEFAULT_SEMESTERS,
         milestones = DEFAULT_MILESTONES
     )
@@ -507,6 +661,23 @@ object AcademicCalendarEngine {
                     val phase = runCatching {
                         AcademicPhase.valueOf(obj.optString("phase", "TEACHING").uppercase(Locale.ROOT))
                     }.getOrNull() ?: continue
+                    val isHoliday = obj.optBoolean("is_holiday", false)
+                    val category = obj.optString("category", "")
+                        .takeIf { it.isNotBlank() }
+                        ?.let { raw -> runCatching { MilestoneCategory.valueOf(raw.uppercase(Locale.ROOT)) }.getOrNull() }
+                        ?: when {
+                            isHoliday -> MilestoneCategory.HOLIDAY
+                            phase == AcademicPhase.RECESS -> MilestoneCategory.BREAK
+                            phase == AcademicPhase.MID_SEM_TESTS || phase == AcademicPhase.EXAMINATIONS -> MilestoneCategory.ASSESSMENT
+                            else -> MilestoneCategory.ACADEMIC
+                        }
+                    val status = obj.optString("status", "")
+                        .takeIf { it.isNotBlank() }
+                        ?.let { raw -> runCatching { MilestoneStatus.valueOf(raw.uppercase(Locale.ROOT)) }.getOrNull() }
+                        ?: MilestoneStatus.CONFIRMED
+                    val sourceRef = if (obj.has("source_ref") && !obj.isNull("source_ref")) {
+                        obj.optString("source_ref").trim().ifBlank { null }
+                    } else null
                     add(
                         AcademicMilestone(
                             id = obj.optString("id", "milestone_$i"),
@@ -520,7 +691,10 @@ object AcademicCalendarEngine {
                             endMonth = endParts.second,
                             endDay = endParts.third,
                             phase = phase,
-                            isHoliday = obj.optBoolean("is_holiday", false)
+                            isHoliday = isHoliday,
+                            category = category,
+                            status = status,
+                            sourceRef = sourceRef
                         )
                     )
                 }

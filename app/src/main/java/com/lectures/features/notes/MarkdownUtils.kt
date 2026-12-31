@@ -62,6 +62,7 @@ sealed class MarkdownBlock {
     data class Table(val headers: List<String>, val alignments: List<TableAlignment>, val rows: List<List<String>>) : MarkdownBlock()
     data class MathBlock(val formula: String) : MarkdownBlock()
     data class CodeBlock(val code: String, val language: String? = null) : MarkdownBlock()
+    data class Image(val alt: String, val path: String) : MarkdownBlock()
     object Divider : MarkdownBlock()
     data class Paragraph(val text: String) : MarkdownBlock()
     object EmptyLine : MarkdownBlock()
@@ -86,6 +87,8 @@ object MarkdownUtils {
     private val REGEX_STRIKE = Regex("~~(.*?)~~")
     private val REGEX_CODE = Regex("`(.*?)`")
     private val REGEX_LINK = Regex("\\[(.*?)\\]\\(.*?\\)")
+    private val REGEX_IMAGE = Regex("^!\\[([^\\]]*)\\]\\(([^\\s)]+)\\)$")
+    private val REGEX_IMAGE_INLINE = Regex("!\\[([^\\]]*)\\]\\([^)]*\\)")
 
     private val REGEX_SYNTAX_HIGHLIGHT = Regex("==([^=\n]+)==")
     private val REGEX_SYNTAX_BOLD = Regex("\\*\\*([^*\\n]+)\\*\\*")
@@ -295,6 +298,11 @@ object MarkdownUtils {
                 l = l.replace(REGEX_ITALIC, "$1")
                 l = l.replace(REGEX_STRIKE, "$1")
                 l = l.replace(REGEX_CODE, "$1")
+
+                // Strip inline images ![caption](path) -> caption
+                l = l.replace(REGEX_IMAGE_INLINE) { match ->
+                    match.groupValues[1].ifBlank { "Image" }
+                }
 
                 // Strip markdown links [text](url) -> text
                 l = l.replace(REGEX_LINK, "$1")
@@ -692,6 +700,19 @@ object MarkdownUtils {
             if (numMatch != null) {
                 val indent = line.takeWhile { it == ' ' || it == '\t' }.length / 2
                 blocks.add(MarkdownBlock.NumberedItem(numMatch.groupValues[1], numMatch.groupValues[2], indent))
+                i++
+                continue
+            }
+
+            // 11.5 Standalone Inline Image ![alt](attachments/...)
+            val imgMatch = REGEX_IMAGE.find(trimmed)
+            if (imgMatch != null) {
+                blocks.add(
+                    MarkdownBlock.Image(
+                        alt = imgMatch.groupValues[1].trim(),
+                        path = imgMatch.groupValues[2].trim()
+                    )
+                )
                 i++
                 continue
             }

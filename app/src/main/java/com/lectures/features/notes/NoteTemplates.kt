@@ -55,22 +55,22 @@ object NoteTemplatesRepository {
 > [!NOTE] Core Objective
 > What is the primary concept or theorem being studied today?
 
-## 📌 Key Cues & Definitions
+## Key Cues & Definitions
 - **==Core Definition:==** Key definition explained in plain terms.
 - **Mechanism / Concept 1:**
   - Sub-point A
   - Sub-point B
 
-## 📊 Summary Comparison Table
+## Summary Comparison Table
 | Mechanism | Primary Function | Complexity |
 | :--- | :--- | :---: |
 | Approach A | Direct calculation | O(1) |
 | Approach B | Iterative convergence | O(n) |
 
-## 📐 Key Equation / Law
+## Key Equation / Law
 ${'$'}${'$'}f(x) = \sum_{k=1}^n a_k \cdot \sin(k \omega t)${'$'}${'$'}
 
-## ✅ Follow-up Checklist
+## Follow-up Checklist
 - [ ] Review lecture slides on Moodle
 - [ ] Attempt practice problem set
 - [ ] Ask question during office hours or tutorial
@@ -91,27 +91,27 @@ ${'$'}${'$'}f(x) = \sum_{k=1}^n a_k \cdot \sin(k \omega t)${'$'}${'$'}
 **Course:** [Course Code] · **Lab Venue:** Computer / Science Lab
 **Date:** [Date] · **Group / Station:** [Station #]
 
-## 🎯 Practical Objectives
+## Practical Objectives
 1. Understand the theoretical principles of the experiment.
 2. Execute the procedure accurately and record measurable metrics.
 
-## 🛠️ Tools, Equipment & Setup
+## Tools, Equipment & Setup
 - Tool / Software:
 - Equipment / Reagents:
 - Pre-requisite configurations:
 
-## 🔬 Step-by-Step Procedure
+## Step-by-Step Procedure
 1. Initialize test environment and verify connections.
 2. Run baseline measurements.
 3. Apply variables and record output.
 
-## 📊 Observations & Results
+## Observations & Results
 > **Key Finding:** Summarize unexpected behavior or critical readings here.
 
 - Measurement 1:
 - Measurement 2:
 
-## ✅ Post-Lab Action Items
+## Post-Lab Action Items
 - [ ] Save dataset / code commits
 - [ ] Complete discussion section
 - [ ] Submit lab report before deadline
@@ -129,14 +129,15 @@ ${'$'}${'$'}f(x) = \sum_{k=1}^n a_k \cdot \sin(k \omega t)${'$'}${'$'}
 **Course:** [Course Code] · **Weight:** 20%
 **Due Date:** [Due Date & Time] · **Submission Mode:** University Portal
 
-> ⚠️ **Deadline Alert:** Must be submitted on university portal before 11:59 PM. Late penalties apply.
+> [!WARNING] Deadline Alert
+> Must be submitted on the university portal before 11:59 PM. Late penalties apply.
 
-## 📌 Assignment Brief & Requirements
+## Assignment Brief & Requirements
 - Target length / deliverables:
 - Specific formatting guidelines (e.g. IEEE / APA):
 - Grading criteria highlights:
 
-## 📑 Task Breakdown & Checklist
+## Task Breakdown & Checklist
 - [ ] Read rubric and define problem statement
 - [ ] Conduct literature research and gather sources
 - [ ] Implement core logic / write first draft
@@ -144,7 +145,7 @@ ${'$'}${'$'}f(x) = \sum_{k=1}^n a_k \cdot \sin(k \omega t)${'$'}${'$'}
 - [ ] Run plagiarism check and format references
 - [ ] Export final PDF and submit on Moodle
 
-## 🔗 Reference Links & Papers
+## Reference Links & Papers
 - [University Portal](https://portal.university.edu)
 - Source 1: Author, Title, Year
 """.trimIndent()
@@ -160,20 +161,20 @@ ${'$'}${'$'}f(x) = \sum_{k=1}^n a_k \cdot \sin(k \omega t)${'$'}${'$'}
 # High-Yield Revision: [Course Code]
 **Target Exam:** End of Semester Examination
 
-## 🔑 Must-Memorize Definitions
+## Must-Memorize Definitions
 - **Concept A:** Precise definition and context.
 - **Concept B:** Key differences when compared to Concept A.
 - **Theorem / Rule:** Critical condition when it holds true.
 
-## 📐 Formulas & Equations
+## Formulas & Equations
 > `Formula: Output = (Input * Rate) / Standard_Constant`
 
-## ❓ Frequently Tested Exam Questions
+## Frequently Tested Exam Questions
 1. Compare and contrast Method X and Method Y.
 2. Derive the expression for system throughput.
 3. List 4 real-world failure scenarios and mitigation steps.
 
-## 🎯 Topic Confidence Checklist
+## Topic Confidence Checklist
 - [ ] Unit 1: Foundations & Definitions
 - [ ] Unit 2: Core Methodology
 - [ ] Unit 3: Advanced Applications

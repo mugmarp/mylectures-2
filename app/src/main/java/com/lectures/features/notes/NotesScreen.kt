@@ -262,6 +262,7 @@ fun NotesScreen(
                 initialTab = editingInitialTab,
                 availableCourses = uiState.availableCourses,
                 timetableClasses = uiState.timetableClasses,
+                allNotes = uiState.notes,
                 initialFolderId = editorSelectedFolderId,
                 availableFolders = uiState.folders,
                 foldersById = uiState.foldersById,

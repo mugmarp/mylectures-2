@@ -5,4 +5,8 @@
     <files-path
         name="attachments"
         path="attachments/" />
+    <!-- Temporary exported PDF/Markdown note files shared via FileProvider. -->
+    <cache-path
+        name="exports"
+        path="exports/" />
 </paths>

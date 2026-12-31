@@ -3,13 +3,13 @@
   "academic_year": "2026/2027",
   "memo_ref": "MUST 5/13",
   "source": "MUST Academic Registrar & timetable.must.ac.ug",
-  "last_updated": 1797852243124,
+  "last_updated": 1798708800000,
   "semesters": [
     {
       "number": 1,
       "label": "Semester 1",
-      "start_date": "2026-08-24",
-      "teaching_start_date": "2026-08-31",
+      "start_date": "2026-08-10",
+      "teaching_start_date": "2026-08-17",
       "end_date": "2026-12-12",
       "exam_start_date": "2026-11-27",
       "exam_end_date": "2026-12-12",
@@ -32,31 +32,39 @@
     {
       "id": "sem1_orient",
       "title": "Orientation & Registration",
-      "description": "Freshers orientation, student registration & course enrollment verification.",
-      "date_display": "Aug 24 – Aug 30, 2026",
-      "start_date": "2026-08-24",
-      "end_date": "2026-08-30",
+      "description": "First-year reporting and registration (Aug 10 – Aug 14); continuing students report Aug 15. Extended first-year orientation continues through Aug 28.",
+      "date_display": "Aug 10 – Aug 16, 2026",
+      "start_date": "2026-08-10",
+      "end_date": "2026-08-16",
       "phase": "ORIENTATION",
+      "category": "ACADEMIC",
+      "status": "CONFIRMED",
+      "source_ref": "MUST Academic Registrar 2026/2027",
       "is_holiday": false
     },
     {
       "id": "sem1_commence",
       "title": "Semester 1 Lectures Commence",
-      "description": "Official commencement of teaching and lab sessions across all departments.",
-      "date_display": "Aug 31, 2026",
-      "start_date": "2026-08-31",
-      "end_date": "2026-08-31",
+      "description": "Official commencement of Semester I teaching and lab sessions across all departments.",
+      "date_display": "Aug 17, 2026",
+      "start_date": "2026-08-17",
+      "end_date": "2026-08-17",
       "phase": "TEACHING",
+      "category": "ACADEMIC",
+      "status": "CONFIRMED",
+      "source_ref": "MUST Academic Registrar 2026/2027",
       "is_holiday": false
     },
     {
       "id": "sem1_add_drop",
       "title": "Course Add / Drop Deadline",
-      "description": "Final day for students to adjust elective course modules with departmental approval.",
+      "description": "Estimated deadline for students to adjust elective course modules with departmental approval (pending Registrar confirmation).",
       "date_display": "Sep 18, 2026",
       "start_date": "2026-09-18",
       "end_date": "2026-09-18",
       "phase": "TEACHING",
+      "category": "DEADLINE",
+      "status": "TENTATIVE",
       "is_holiday": false
     },
     {
@@ -67,16 +75,34 @@
       "start_date": "2026-10-09",
       "end_date": "2026-10-09",
       "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "CONFIRMED",
+      "source_ref": "Uganda Public Holidays Act",
       "is_holiday": true
     },
     {
       "id": "sem1_midsem",
       "title": "Mid-Semester Continuous Assessment",
-      "description": "Mid-term tests, practical assessments & project progress presentations (Week 8).",
+      "description": "Estimated window for mid-term tests, practical assessments, and project progress reviews (pending faculty notice).",
       "date_display": "Oct 19 – Oct 23, 2026",
       "start_date": "2026-10-19",
       "end_date": "2026-10-23",
       "phase": "MID_SEM_TESTS",
+      "category": "ASSESSMENT",
+      "status": "TENTATIVE",
+      "is_holiday": false
+    },
+    {
+      "id": "sem1_graduation",
+      "title": "33rd Graduation Ceremony",
+      "description": "Kihumuro Main Campus graduation ceremony (moved from Saturday, Oct 31 due to National Cleaning Day).",
+      "date_display": "Oct 29, 2026",
+      "start_date": "2026-10-29",
+      "end_date": "2026-10-29",
+      "phase": "TEACHING",
+      "category": "CEREMONY",
+      "status": "CONFIRMED",
+      "source_ref": "MUST 33rd Graduation",
       "is_holiday": false
     },
     {
@@ -87,6 +113,9 @@
       "start_date": "2026-11-27",
       "end_date": "2026-12-12",
       "phase": "EXAMINATIONS",
+      "category": "ASSESSMENT",
+      "status": "CONFIRMED",
+      "source_ref": "timetable.must.ac.ug",
       "is_holiday": false
     },
     {
@@ -97,17 +126,75 @@
       "start_date": "2026-12-13",
       "end_date": "2027-01-22",
       "phase": "RECESS",
-      "is_holiday": true
+      "category": "BREAK",
+      "status": "CONFIRMED",
+      "source_ref": "MUST 5/13",
+      "is_holiday": false
     },
     {
       "id": "sem2_commence",
       "title": "Semester 2 Opens",
-      "description": "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13). Regular lectures begin Monday, Jan 25, 2027.",
+      "description": "Official opening of Second Semester 2026/2027 (Ref: MUST 5/13). Regular lectures expected to begin Monday, Jan 25, 2027.",
       "date_display": "Jan 23, 2027",
       "start_date": "2027-01-23",
       "end_date": "2027-01-23",
       "phase": "ORIENTATION",
+      "category": "ACADEMIC",
+      "status": "CONFIRMED",
+      "source_ref": "MUST 5/13",
       "is_holiday": false
+    },
+    {
+      "id": "nrm_liberation_day",
+      "title": "NRM Liberation Day (Public Holiday)",
+      "description": "National Public Holiday. University lectures and administrative offices closed.",
+      "date_display": "Jan 26, 2027",
+      "start_date": "2027-01-26",
+      "end_date": "2027-01-26",
+      "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "CONFIRMED",
+      "source_ref": "Uganda Public Holidays Act",
+      "is_holiday": true
+    },
+    {
+      "id": "janani_luwum_day",
+      "title": "Archbishop Janani Luwum Day (Public Holiday)",
+      "description": "National Public Holiday. University lectures and administrative offices closed.",
+      "date_display": "Feb 16, 2027",
+      "start_date": "2027-02-16",
+      "end_date": "2027-02-16",
+      "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "CONFIRMED",
+      "source_ref": "Uganda Public Holidays Act",
+      "is_holiday": true
+    },
+    {
+      "id": "womens_day",
+      "title": "International Women's Day (Public Holiday)",
+      "description": "National Public Holiday. University lectures and administrative offices closed.",
+      "date_display": "Mar 8, 2027",
+      "start_date": "2027-03-08",
+      "end_date": "2027-03-08",
+      "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "CONFIRMED",
+      "source_ref": "Uganda Public Holidays Act",
+      "is_holiday": true
+    },
+    {
+      "id": "eid_al_fitr_2027",
+      "title": "Eid al-Fitr (Public Holiday)",
+      "description": "Estimated public holiday date; subject to official moon-sighting confirmation.",
+      "date_display": "Mar 10, 2027",
+      "start_date": "2027-03-10",
+      "end_date": "2027-03-10",
+      "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "PROVISIONAL",
+      "source_ref": "Uganda Public Holidays (Lunar Estimate)",
+      "is_holiday": true
     },
     {
       "id": "sem2_midsem",
@@ -117,16 +204,34 @@
       "start_date": "2027-03-15",
       "end_date": "2027-03-19",
       "phase": "MID_SEM_TESTS",
+      "category": "ASSESSMENT",
+      "status": "TENTATIVE",
       "is_holiday": false
     },
     {
       "id": "easter_break",
       "title": "Easter Recess (Public Holiday)",
-      "description": "Good Friday & Easter Monday university break.",
+      "description": "Good Friday through Easter Monday national public holidays.",
       "date_display": "Mar 26 – Mar 29, 2027",
       "start_date": "2027-03-26",
       "end_date": "2027-03-29",
       "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "CONFIRMED",
+      "source_ref": "Uganda Public Holidays Act",
+      "is_holiday": true
+    },
+    {
+      "id": "labour_day",
+      "title": "Labour Day (Public Holiday)",
+      "description": "National Public Holiday. University lectures and administrative offices closed.",
+      "date_display": "May 1, 2027",
+      "start_date": "2027-05-01",
+      "end_date": "2027-05-01",
+      "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "CONFIRMED",
+      "source_ref": "Uganda Public Holidays Act",
       "is_holiday": true
     },
     {
@@ -137,7 +242,22 @@
       "start_date": "2027-05-10",
       "end_date": "2027-05-14",
       "phase": "REVISION",
+      "category": "ACADEMIC",
+      "status": "TENTATIVE",
       "is_holiday": false
+    },
+    {
+      "id": "eid_al_adha_2027",
+      "title": "Eid al-Adha (Public Holiday)",
+      "description": "Estimated public holiday date subject to moon sighting; currently falls on tentative Semester 2 exam start.",
+      "date_display": "May 17, 2027",
+      "start_date": "2027-05-17",
+      "end_date": "2027-05-17",
+      "phase": "RECESS",
+      "category": "HOLIDAY",
+      "status": "PROVISIONAL",
+      "source_ref": "Uganda Public Holidays (Lunar Estimate)",
+      "is_holiday": true
     },
     {
       "id": "sem2_exams",
@@ -147,6 +267,8 @@
       "start_date": "2027-05-17",
       "end_date": "2027-05-28",
       "phase": "EXAMINATIONS",
+      "category": "ASSESSMENT",
+      "status": "TENTATIVE",
       "is_holiday": false
     }
   ]

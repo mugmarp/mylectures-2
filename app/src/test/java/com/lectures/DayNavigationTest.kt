@@ -214,9 +214,21 @@ class DayNavigationTest {
         val engine = com.lectures.features.calendar.AcademicCalendarEngine
         engine.resetToDefaultsForTest()
 
-        // Defaults must match academic_calendar.json (2026-12-21T11:24:03.124Z epoch ms)
-        val expectedTs = 1797852243124L
+        // Defaults must match academic_calendar.json (updated 2026/2027 public data + Uganda holidays)
+        val expectedTs = 1798708800000L
         assertEquals(expectedTs, engine.getActiveConfig().lastUpdated)
+
+        val byId = engine.getMilestonesForAcademicYear().associateBy { it.id }
+        assertEquals(com.lectures.features.calendar.MilestoneCategory.HOLIDAY, byId["independence_day"]?.category)
+        assertEquals(com.lectures.features.calendar.MilestoneCategory.BREAK, byId["sem1_recess"]?.category)
+        assertEquals(false, byId["sem1_recess"]?.isHoliday)
+        assertEquals(com.lectures.features.calendar.MilestoneCategory.CEREMONY, byId["sem1_graduation"]?.category)
+        assertEquals(com.lectures.features.calendar.MilestoneCategory.DEADLINE, byId["sem1_add_drop"]?.category)
+        assertEquals(com.lectures.features.calendar.MilestoneStatus.PROVISIONAL, byId["eid_al_fitr_2027"]?.status)
+        assertEquals(true, engine.getAcademicContextForDate(2027, java.util.Calendar.JANUARY, 26).isLecturesPaused)
+        assertEquals(true, engine.getAcademicContextForDate(2027, java.util.Calendar.MARCH, 8).isLecturesPaused)
+        assertEquals(false, engine.getAcademicContextForDate(2026, java.util.Calendar.AUGUST, 17).isLecturesPaused)
+        assertEquals(true, engine.getAcademicContextForDate(2026, java.util.Calendar.OCTOBER, 29).isInstructionalDay)
 
         // Asset JSON must parse and match default config fields
         val assetJson = context.assets.open(com.lectures.features.calendar.AcademicCalendarEngine.ASSET_FILE_NAME)
@@ -228,6 +240,7 @@ class DayNavigationTest {
         assertEquals(defaults.memoRef, parsed.memoRef)
         assertEquals(defaults.lastUpdated, parsed.lastUpdated)
         assertEquals(defaults.semesters, parsed.semesters)
+        assertEquals(defaults.milestones, parsed.milestones)
         assertEquals(defaults.milestones.map { Triple(it.id, it.startYmd, it.endYmd) },
             parsed.milestones.map { Triple(it.id, it.startYmd, it.endYmd) })
         assertEquals(defaults.milestones.map { Triple(it.id, it.title, it.phase) },

@@ -63,7 +63,15 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewList
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -218,6 +226,7 @@ fun NoteEditorScreen(
     availableCourses: List<CourseOption>,
     timetableClasses: List<TimetableEntry>,
     initialFolderId: String? = initialNote?.folderId,
+    allNotes: List<LectureNote> = emptyList(),
     availableFolders: List<NoteFolder> = emptyList(),
     foldersById: Map<String, NoteFolder> = emptyMap(),
     folderTree: List<FolderTreeNode> = emptyList(),
@@ -442,6 +451,13 @@ fun NoteEditorScreen(
                     attachmentName = displayName
                     attachmentPath = copiedPath
                     stagedNewPaths.add(copiedPath)
+                    val cleanAlt = displayName.substringBeforeLast('.').replace('[', ' ').replace(']', ' ').ifBlank { "Image" }
+                    val imageSnippet = "![$cleanAlt]($copiedPath)"
+                    val currentText = contentValue.text
+                    val pos = contentValue.selection.start.coerceIn(0, currentText.length)
+                    val prefix = if (pos > 0 && currentText[pos - 1] != '\n') "\n\n" else ""
+                    val updated = currentText.substring(0, pos) + prefix + imageSnippet + "\n" + currentText.substring(pos)
+                    contentValue = TextFieldValue(updated, TextRange((pos + prefix.length + imageSnippet.length + 1).coerceIn(0, updated.length)))
                 } else {
                     onAttachmentError?.invoke("Could not attach photo (file unreadable or over 25 MB)")
                 }
@@ -484,6 +500,63 @@ fun NoteEditorScreen(
     var showHelpSheet by rememberSaveable(noteKey) { mutableStateOf(false) }
     var showDiscardConfirmDialog by rememberSaveable(noteKey) { mutableStateOf(false) }
     var showCustomReminderDialog by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var showDetailsSheet by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var showOutlineSheet by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var showMoreMenu by remember(noteKey) { mutableStateOf(false) }
+    var showFindBar by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var findQuery by rememberSaveable(noteKey) { mutableStateOf("") }
+    var activeFindMatchIdx by remember(noteKey) { mutableStateOf(0) }
+    var isExportingPdf by remember(noteKey) { mutableStateOf(false) }
+
+    val activeWikiLinkQuery = remember(contentValue.text, contentValue.selection) {
+        if (contentValue.selection.collapsed) {
+            findActiveWikiLinkQuery(contentValue.text, contentValue.selection.start)
+        } else null
+    }
+    val incomingBacklinks = remember(allNotes, initialNote?.naturalKey, title) {
+        computeIncomingBacklinks(initialNote?.naturalKey, title, allNotes)
+    }
+    val findMatches = remember(contentValue.text, findQuery) {
+        findAllQueryOffsets(contentValue.text, findQuery)
+    }
+    LaunchedEffect(findMatches.size) {
+        if (findMatches.isEmpty()) activeFindMatchIdx = 0
+        else if (activeFindMatchIdx >= findMatches.size) activeFindMatchIdx = 0
+    }
+    val jumpToCharOffset: (Int, Int) -> Unit = { start, len ->
+        val safeStart = start.coerceIn(0, contentValue.text.length)
+        val safeEnd = (safeStart + len).coerceIn(safeStart, contentValue.text.length)
+        currentTab = if (useDesktopSplitWorkspace && currentTab == NoteEditorTab.PREVIEW) lastEditTab else NoteEditorTab.WRITE
+        contentValue = contentValue.copy(selection = TextRange(safeStart, safeEnd))
+        runCatching { editorFocusRequester.requestFocus() }
+    }
+    val exportMarkdownAction: () -> Unit = {
+        NoteExportHelper.shareNoteAsMarkdown(
+            context = context,
+            title = title,
+            courseCode = selectedCourse,
+            content = contentValue.text
+        ).onFailure {
+            Toast.makeText(context, "Could not share note", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val exportPdfAction: () -> Unit = {
+        if (!isExportingPdf) {
+            isExportingPdf = true
+            coroutineScope.launch {
+                val res = NoteExportHelper.exportAndShareNoteAsPdf(
+                    context = context,
+                    title = title,
+                    courseCode = selectedCourse,
+                    content = contentValue.text
+                )
+                isExportingPdf = false
+                res.onFailure {
+                    Toast.makeText(context, "Could not export PDF", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val canScheduleClassAlert = attachedClassText.isNotBlank() ||
         WEEKDAY_IN_KEY_REGEX.containsMatchIn(initialNote?.naturalKey.orEmpty())
@@ -858,7 +931,8 @@ fun NoteEditorScreen(
     val effectiveTab = if (!useDesktopSplitWorkspace && currentTab == NoteEditorTab.SPLIT) NoteEditorTab.WRITE else currentTab
     val hasEditorOverlayOpen = showTemplatesSheet || showHelpSheet || showCoursePickerModal ||
         showTagPicker || showFolderPicker || showQuickCreateFolderDialog || showClassPicker ||
-        showCustomReminderDialog || showDiscardConfirmDialog || pendingWikiLink != null
+        showCustomReminderDialog || showDiscardConfirmDialog || showDetailsSheet ||
+        showOutlineSheet || pendingWikiLink != null
 
     LaunchedEffect(effectiveTab, hasEditorOverlayOpen) {
         if (!hasEditorOverlayOpen) {
@@ -916,6 +990,10 @@ fun NoteEditorScreen(
                     }
                     cmd && !shift && event.key == Key.O && onOpenQuickSwitcher != null && !hasEditorOverlayOpen -> {
                         onOpenQuickSwitcher()
+                        true
+                    }
+                    cmd && !shift && event.key == Key.F && !hasEditorOverlayOpen -> {
+                        showFindBar = !showFindBar
                         true
                     }
                     cmd && canEditBody && event.key == Key.Z -> {
@@ -1321,6 +1399,20 @@ fun NoteEditorScreen(
 
                             if (useDesktopSplitWorkspace) {
                                 IconButton(
+                                    onClick = { showFindBar = !showFindBar },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .desktopHandCursor()
+                                        .testTag("note_editor_find_toggle")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        contentDescription = "Find in note",
+                                        tint = if (showFindBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                IconButton(
                                     onClick = { showDesktopInspector = !showDesktopInspector },
                                     modifier = Modifier
                                         .size(48.dp)
@@ -1332,6 +1424,79 @@ fun NoteEditorScreen(
                                         contentDescription = if (showDesktopInspector) "Hide Inspector" else "Show Inspector",
                                         tint = if (showDesktopInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            Box {
+                                IconButton(
+                                    onClick = { showMoreMenu = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .desktopHandCursor()
+                                        .testTag("note_editor_more_menu")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.MoreVert,
+                                        contentDescription = "Note tools",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Find in note") },
+                                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showFindBar = true
+                                        }
+                                    )
+                                    if (!useDesktopSplitWorkspace) {
+                                        DropdownMenuItem(
+                                            text = { Text("Outline & links") },
+                                            leadingIcon = { Icon(Icons.Outlined.ViewList, contentDescription = null) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                showOutlineSheet = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Note details & files") },
+                                            leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                showDetailsSheet = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Templates") },
+                                            leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                showTemplatesSheet = true
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Share Markdown") },
+                                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            exportMarkdownAction()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (isExportingPdf) "Exporting PDF…" else "Export PDF") },
+                                        leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, contentDescription = null) },
+                                        enabled = !isExportingPdf,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            exportPdfAction()
+                                        }
                                     )
                                 }
                             }
@@ -1369,28 +1534,43 @@ fun NoteEditorScreen(
         },
         bottomBar = {
             if (!useDesktopSplitWorkspace && effectiveTab == NoteEditorTab.WRITE) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 2.dp,
-                    shadowElevation = 4.dp,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .imePadding()
                         .navigationBarsPadding()
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        MarkdownFormattingToolbar(
-                            isDark = isDark,
-                            applyMarkdown = applyMarkdown,
-                            insertLinePrefix = insertLinePrefix,
-                            insertSnippet = insertSnippet,
-                            insertDateStamp = insertDateStamp,
-                            canUndo = undoStack.isNotEmpty(),
-                            canRedo = redoStack.isNotEmpty(),
-                            onUndo = performUndo,
-                            onRedo = performRedo
+                    val activeWiki = activeWikiLinkQuery
+                    if (activeWiki != null) {
+                        WikiLinkAutocompleteStrip(
+                            query = activeWiki.query,
+                            allNotes = allNotes,
+                            currentNoteKey = initialNote?.naturalKey,
+                            onSelectNoteTitle = { pickedTitle ->
+                                commitContentEdit(applyWikiLinkSuggestion(contentValue, activeWiki, pickedTitle), true)
+                            }
                         )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            MarkdownFormattingToolbar(
+                                isDark = isDark,
+                                applyMarkdown = applyMarkdown,
+                                insertLinePrefix = insertLinePrefix,
+                                insertSnippet = insertSnippet,
+                                insertDateStamp = insertDateStamp,
+                                canUndo = undoStack.isNotEmpty(),
+                                canRedo = redoStack.isNotEmpty(),
+                                onUndo = performUndo,
+                                onRedo = performRedo
+                            )
+                        }
                     }
                 }
             }
@@ -1645,6 +1825,52 @@ fun NoteEditorScreen(
                                     Spacer(modifier = Modifier.height(10.dp))
                                 }
 
+                                AnimatedVisibility(visible = showFindBar) {
+                                    Column {
+                                        InNoteFindBar(
+                                            query = findQuery,
+                                            matchCount = findMatches.size,
+                                            activeMatchIndex = activeFindMatchIdx,
+                                            onQueryChange = {
+                                                findQuery = it
+                                                activeFindMatchIdx = 0
+                                            },
+                                            onPrevious = {
+                                                if (findMatches.isNotEmpty()) {
+                                                    val prev = if (activeFindMatchIdx <= 0) findMatches.lastIndex else activeFindMatchIdx - 1
+                                                    activeFindMatchIdx = prev
+                                                    jumpToCharOffset(findMatches[prev], findQuery.length)
+                                                }
+                                            },
+                                            onNext = {
+                                                if (findMatches.isNotEmpty()) {
+                                                    val next = (activeFindMatchIdx + 1) % findMatches.size
+                                                    activeFindMatchIdx = next
+                                                    jumpToCharOffset(findMatches[next], findQuery.length)
+                                                }
+                                            },
+                                            onClose = {
+                                                showFindBar = false
+                                                findQuery = ""
+                                            }
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                }
+
+                                val activeDesktopWiki = activeWikiLinkQuery
+                                if (activeDesktopWiki != null && effectiveTab != NoteEditorTab.PREVIEW) {
+                                    WikiLinkAutocompleteStrip(
+                                        query = activeDesktopWiki.query,
+                                        allNotes = allNotes,
+                                        currentNoteKey = initialNote?.naturalKey,
+                                        onSelectNoteTitle = { pickedTitle ->
+                                            commitContentEdit(applyWikiLinkSuggestion(contentValue, activeDesktopWiki, pickedTitle), true)
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+
                                 AnimatedVisibility(visible = effectiveTab != NoteEditorTab.PREVIEW && showDesktopFormattingBar) {
                                     Column {
                                         MarkdownFormattingToolbar(
@@ -1877,7 +2103,15 @@ fun NoteEditorScreen(
                                                         color = if (heading.level == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(start = ((heading.level - 1) * 10).dp)
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .clickable {
+                                                                val offset = lineIndexToCharOffset(contentValue.text, heading.lineIndex)
+                                                                jumpToCharOffset(offset, 0)
+                                                            }
+                                                            .padding(start = ((heading.level - 1) * 10).dp, top = 6.dp, bottom = 6.dp, end = 6.dp)
+                                                            .desktopHandCursor()
                                                     )
                                                 }
                                             }
@@ -1892,6 +2126,25 @@ fun NoteEditorScreen(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .clickable { handleWikiLinkRequest(link) }
+                                                            .padding(vertical = 4.dp)
+                                                            .desktopHandCursor()
+                                                    )
+                                                }
+                                            }
+                                            if (incomingBacklinks.isNotEmpty()) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                                Text("BACKLINKS (${incomingBacklinks.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.6.sp)
+                                                incomingBacklinks.forEach { source ->
+                                                    val label = source.title?.takeIf { it.isNotBlank() } ?: source.naturalKey
+                                                    Text(
+                                                        text = label,
+                                                        fontSize = 12.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable { handleWikiLinkRequest(label) }
                                                             .padding(vertical = 4.dp)
                                                             .desktopHandCursor()
                                                     )
@@ -2052,307 +2305,309 @@ fun NoteEditorScreen(
                     modifier = Modifier.padding(vertical = 6.dp)
                 )
 
-                LazyRow(
+                // Compact single-line metadata pill replacing crowded 7-chip scroller
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    item {
-                        AssistChip(
-                            onClick = { showCoursePickerModal = true },
-                            leadingIcon = { Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                            label = {
-                                Text(
-                                    text = selectedCourse.ifBlank { "Select Course" },
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    if (showFolderPickerControl) {
-                        item {
-                            AssistChip(
-                                onClick = { showFolderPicker = true },
-                                leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                                label = {
-                                    Text(
-                                        text = selectedFolderLabel,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.testTag("editor_folder_chip_mobile")
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showDetailsSheet = true }
+                            .testTag("note_mobile_details_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.School,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            val metaSummary = buildString {
+                                append(selectedCourse.ifBlank { "Course" })
+                                append(" · ")
+                                append(tag)
+                                if (showFolderPickerControl && selectedFolderLabel.isNotBlank() && selectedFolderLabel != "All Notes") {
+                                    append(" · ")
+                                    append(selectedFolderLabel)
+                                }
+                                if (!attachmentName.isBlank()) append(" · 1 file")
+                                if (selectedAlarmMinutes != null) append(" · ${selectedAlarmMinutes}m")
+                            }
+                            Text(
+                                text = metaSummary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    item {
-                        AssistChip(
-                            onClick = { showTagPicker = true },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                            label = { Text(tag, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
-                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                            shape = RoundedCornerShape(12.dp)
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "$wordsCount words",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(end = 4.dp)
                         )
+                        IconButton(
+                            onClick = { showOutlineSheet = true },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.ViewList,
+                                contentDescription = "Outline & Links",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
-                    item {
-                        AssistChip(
-                            onClick = { showTemplatesSheet = true },
-                            leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp)) },
-                            label = { Text("Templates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    item {
-                        AssistChip(
-                            onClick = { showHelpSheet = true },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                            label = { Text("Guide", fontSize = 12.sp, fontWeight = FontWeight.Medium) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    item {
-                        AssistChip(
-                            onClick = { showClassPicker = true },
-                            leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                            label = {
-                                val labelText = if (attachedClassText.isNotBlank()) {
-                                    attachedClassText.substringBefore(" · ").take(18)
-                                } else {
-                                    "Attach Class"
-                                }
-                                Text(labelText, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                AnimatedVisibility(visible = showFindBar) {
+                    Column {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        InNoteFindBar(
+                            query = findQuery,
+                            matchCount = findMatches.size,
+                            activeMatchIndex = activeFindMatchIdx,
+                            onQueryChange = {
+                                findQuery = it
+                                activeFindMatchIdx = 0
                             },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    item {
-                        AssistChip(
-                            onClick = {
-                                if (canScheduleClassAlert) {
-                                    showCustomReminderDialog = true
-                                } else {
-                                    showClassPicker = true
+                            onPrevious = {
+                                if (findMatches.isNotEmpty()) {
+                                    val prev = if (activeFindMatchIdx <= 0) findMatches.lastIndex else activeFindMatchIdx - 1
+                                    activeFindMatchIdx = prev
+                                    jumpToCharOffset(findMatches[prev], findQuery.length)
                                 }
                             },
-                            leadingIcon = { Icon(Icons.Outlined.Alarm, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                            label = {
-                                val alertText = if (selectedAlarmMinutes != null) "${selectedAlarmMinutes}m alert" else "Add Alert"
-                                Text(alertText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            onNext = {
+                                if (findMatches.isNotEmpty()) {
+                                    val next = (activeFindMatchIdx + 1) % findMatches.size
+                                    activeFindMatchIdx = next
+                                    jumpToCharOffset(findMatches[next], findQuery.length)
+                                }
                             },
-                            shape = RoundedCornerShape(12.dp)
+                            onClose = {
+                                showFindBar = false
+                                findQuery = ""
+                            }
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                // Full-bleed distraction-free writing canvas (no cramped card box)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 420.dp)
+                        .let { mod ->
+                            if (effectiveTab == NoteEditorTab.WRITE) {
+                                mod.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    runCatching { editorFocusRequester.requestFocus() }
+                                }
+                            } else mod
+                        }
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .padding(14.dp)
-                            .let { mod ->
-                                if (effectiveTab == NoteEditorTab.WRITE) {
-                                    mod.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        try { editorFocusRequester.requestFocus() } catch (e: Exception) {
-                                            if (com.lectures.BuildConfig.DEBUG) {
-                                                android.util.Log.d("NoteEditorScreen", "Editor focus request ignored: ${e.message}")
-                                            }
+                    AnimatedContent(
+                        targetState = effectiveTab == NoteEditorTab.WRITE,
+                        transitionSpec = { MotionSpec.fadeTransform(reducedMotion = reducedMotion) },
+                        label = "mobile_note_write_preview_switch"
+                    ) { isWriteMode ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (isWriteMode) {
+                                val liveTransformation = remember(isDark, primaryColor) {
+                                    MarkdownLiveVisualTransformation(isDark, primaryColor)
+                                }
+                                BasicTextField(
+                                    value = contentValue,
+                                    onValueChange = { commitContentEdit(continueMarkdownListOnNewline(contentValue.text, it), false) },
+                                    visualTransformation = liveTransformation,
+                                    textStyle = TextStyle(fontSize = 15.5.sp, lineHeight = 25.sp, color = MaterialTheme.colorScheme.onSurface),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 380.dp)
+                                        .focusRequester(editorFocusRequester)
+                                        .onFocusChanged { editorHasFocus = it.isFocused }
+                                        .testTag("note_content_editor"),
+                                    decorationBox = { innerTextField ->
+                                        if (contentValue.text.isEmpty()) {
+                                            Text(
+                                                "Start writing lecture notes…\nUse [[ to link another note, - [ ] for checklists, or tap the menu for templates.",
+                                                fontSize = 15.sp,
+                                                lineHeight = 24.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                            )
                                         }
+                                        innerTextField()
                                     }
-                                } else mod
-                            }
-                    ) {
-                        AnimatedContent(
-                            targetState = effectiveTab == NoteEditorTab.WRITE,
-                            transitionSpec = { MotionSpec.fadeTransform(reducedMotion = reducedMotion) },
-                            label = "mobile_note_write_preview_switch"
-                        ) { isWriteMode ->
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                if (isWriteMode) {
-                                    val liveTransformation = remember(isDark, primaryColor) {
-                                        MarkdownLiveVisualTransformation(isDark, primaryColor)
-                                    }
-
-                                    BasicTextField(
-                                        value = contentValue,
-                                        onValueChange = { commitContentEdit(continueMarkdownListOnNewline(contentValue.text, it), false) },
-                                        visualTransformation = liveTransformation,
-                                        textStyle = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                )
+                            } else {
+                                if (checklistProgress != null) {
+                                    val (done, total) = checklistProgress
+                                    val ext = com.lectures.ui.LocalExtendedColors.current
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .heightIn(min = 180.dp)
-                                            .focusRequester(editorFocusRequester)
-                                            .onFocusChanged { editorHasFocus = it.isFocused }
-                                            .testTag("note_content_editor"),
-                                        decorationBox = { innerTextField ->
-                                            if (contentValue.text.isEmpty()) {
-                                                Text(
-                                                    "Start taking lecture notes, revision points, or checklists...\n• Live Markdown highlighting in editor\n• Use ==highlight==, > [!NOTE], and | Tables |\n• Tap 'Templates' for full academic note outlines\n• Switch to 'Preview' tab anytime for rich rendered notes",
-                                                    fontSize = 14.sp,
-                                                    lineHeight = 22.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    )
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                            .padding(bottom = 10.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("RICH PREVIEW", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, letterSpacing = 0.5.sp)
-                                        if (checklistProgress != null) {
-                                            val (done, total) = checklistProgress
-                                            val ext = com.lectures.ui.LocalExtendedColors.current
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(if (done == total) ext.successBg else MaterialTheme.colorScheme.primaryContainer)
-                                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    "☑ $done / $total completed",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (done == total) ext.successText else MaterialTheme.colorScheme.onPrimaryContainer
-                                                )
+                                        Text(
+                                            "CHECKLIST PROGRESS",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            letterSpacing = 0.5.sp
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (done == total) ext.successBg else MaterialTheme.colorScheme.primaryContainer)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                "$done / $total done",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (done == total) ext.successText else MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+
+                                MarkdownViewer(
+                                    markdown = contentValue.text,
+                                    onToggleChecklist = toggleChecklistInPreview,
+                                    onWikiLinkClick = handleWikiLinkRequest,
+                                    onUrlClick = { rawUrl ->
+                                        val safeUrl = MarkdownUtils.sanitizeWebUrl(rawUrl)
+                                        if (safeUrl == null) {
+                                            onAttachmentError?.invoke("Unsupported or invalid link")
+                                        } else {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                                            } catch (_: Exception) {
+                                                onAttachmentError?.invoke("Unable to open link")
                                             }
                                         }
                                     }
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 1.dp)
-                                    Spacer(modifier = Modifier.height(10.dp))
-
-                                    MarkdownViewer(
-                                        markdown = contentValue.text,
-                                        onToggleChecklist = toggleChecklistInPreview,
-                                        onWikiLinkClick = handleWikiLinkRequest,
-                                        onUrlClick = { rawUrl ->
-                                            val safeUrl = MarkdownUtils.sanitizeWebUrl(rawUrl)
-                                            if (safeUrl == null) {
-                                                onAttachmentError?.invoke("Unsupported or invalid link")
-                                            } else {
-                                                try {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-                                                } catch (_: Exception) {
-                                                    onAttachmentError?.invoke("Unable to open link")
-                                                }
-                                            }
-                                        }
-                                    )
-                                }
+                                )
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Markdown & Visual formatting", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text("$wordsCount words · $charsCount chars", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (attachedClassText.isNotBlank()) {
-                    AttachedTimetableClassCard(
-                        attachedClassText = attachedClassText,
-                        attachedLocation = attachedLocation,
-                        lecturer = lecturer,
-                        onClick = { showClassPicker = true }
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                }
-
-                PreClassAlertReminderCard(
-                    canScheduleClassAlert = canScheduleClassAlert,
-                    selectedAlarmMinutes = selectedAlarmMinutes,
-                    onOpenClassPicker = { showClassPicker = true },
-                    onSelectAlarmMinutes = { selectedAlarmMinutes = it },
-                    onOpenCustomDialog = { showCustomReminderDialog = true }
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                NoteAttachmentsSection(
-                    isCopyingAttachment = isCopyingAttachment,
-                    attachmentName = attachmentName,
-                    attachmentPath = attachmentPath,
-                    hasLocalFile = hasLocalAttachmentFile,
-                    onPickDocument = {
-                        documentPickerLauncher.launch(
-                            arrayOf(
-                                "application/pdf",
-                                "application/msword",
-                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                "application/vnd.ms-powerpoint",
-                                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                                "text/*"
-                            )
-                        )
-                    },
-                    onPickPhoto = {
-                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    onOpenAttachment = {
-                        val path = attachmentPath
-                        val uri = if (path != null) AttachmentStore.contentUriFor(context, path) else null
-                        if (uri == null) {
-                            onAttachmentError?.invoke("Attachment file is missing")
-                        } else {
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
-                                onAttachmentError?.invoke("No app can open this file")
-                            }
-                        }
-                    },
-                    onRemoveAttachment = {
-                        attachmentName = ""
-                        attachmentPath = null
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(36.dp))
+                Spacer(modifier = Modifier.height(48.dp))
             }
         }
         }
+    }
+
+    if (showDetailsSheet) {
+        NoteDetailsBottomSheet(
+            selectedCourse = selectedCourse,
+            selectedFolderLabel = selectedFolderLabel,
+            showFolderPickerControl = showFolderPickerControl,
+            tag = tag,
+            attachedClassText = attachedClassText,
+            attachedLocation = attachedLocation,
+            lecturer = lecturer,
+            canScheduleClassAlert = canScheduleClassAlert,
+            selectedAlarmMinutes = selectedAlarmMinutes,
+            isCopyingAttachment = isCopyingAttachment,
+            attachmentName = attachmentName,
+            attachmentPath = attachmentPath,
+            hasLocalAttachmentFile = hasLocalAttachmentFile,
+            incomingBacklinks = incomingBacklinks,
+            onPickCourse = { showCoursePickerModal = true },
+            onPickFolder = { showFolderPicker = true },
+            onPickTag = { showTagPicker = true },
+            onPickClass = { showClassPicker = true },
+            onSelectAlarmMinutes = { selectedAlarmMinutes = it },
+            onOpenCustomAlarmDialog = { showCustomReminderDialog = true },
+            onPickDocument = {
+                documentPickerLauncher.launch(
+                    arrayOf(
+                        "application/pdf",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-powerpoint",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "text/*"
+                    )
+                )
+            },
+            onPickPhoto = {
+                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onOpenAttachment = {
+                val path = attachmentPath
+                val uri = if (path != null) AttachmentStore.contentUriFor(context, path) else null
+                if (uri == null) {
+                    onAttachmentError?.invoke("Attachment file is missing")
+                } else {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        onAttachmentError?.invoke("No app can open this file")
+                    }
+                }
+            },
+            onRemoveAttachment = {
+                attachmentName = ""
+                attachmentPath = null
+            },
+            onBacklinkClick = { source ->
+                handleWikiLinkRequest(source.title?.takeIf { it.isNotBlank() } ?: source.naturalKey)
+            },
+            onOpenTemplates = { showTemplatesSheet = true },
+            onOpenGuide = { showHelpSheet = true },
+            onDismiss = { showDetailsSheet = false }
+        )
+    }
+
+    if (showOutlineSheet) {
+        val mobileHeadings = remember(contentValue.text) { extractMarkdownHeadings(contentValue.text) }
+        val mobileLinks = remember(contentValue.text) { extractWikiLinkTargets(contentValue.text) }
+        NoteOutlineAndLinksSheet(
+            headings = mobileHeadings,
+            outgoingLinks = mobileLinks,
+            incomingBacklinks = incomingBacklinks,
+            onHeadingClick = { heading ->
+                val offset = lineIndexToCharOffset(contentValue.text, heading.lineIndex)
+                jumpToCharOffset(offset, 0)
+            },
+            onWikiLinkClick = handleWikiLinkRequest,
+            onBacklinkClick = { source ->
+                handleWikiLinkRequest(source.title?.takeIf { it.isNotBlank() } ?: source.naturalKey)
+            },
+            onDismiss = { showOutlineSheet = false }
+        )
     }
 
     if (showCustomReminderDialog) {

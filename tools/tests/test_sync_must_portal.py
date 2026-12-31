@@ -1029,8 +1029,9 @@ class SyncMustPortalTests(unittest.TestCase):
             tmp_path = Path(tmp)
             assets = tmp_path / "assets"
             assets.mkdir()
+            synced_fixture_cal, _, _ = sync.merge_uganda_holidays_into_calendar(sample_calendar(), now_ms=1796947200000)
             (assets / "academic_calendar.json").write_text(
-                json.dumps(sample_calendar(), indent=2), encoding="utf-8"
+                json.dumps(synced_fixture_cal, indent=2), encoding="utf-8"
             )
             # Start from 10 sessions in Draft 1
             base_entries = [
@@ -1119,6 +1120,84 @@ class SyncMustPortalTests(unittest.TestCase):
             written_meta = json.loads((assets / "timetable_metadata.json").read_text(encoding="utf-8"))
             self.assertEqual(written_meta["bundle_sha256"], expected_sha)
             self.assertEqual(json.loads(decision_file.read_text(encoding="utf-8"))["bundle_sha256"], expected_sha)
+
+    def test_uganda_holiday_sync_and_easter_computation(self) -> None:
+        import datetime as dt
+
+        self.assertEqual(sync.compute_easter_sunday(2026), dt.date(2026, 4, 5))
+        self.assertEqual(sync.compute_easter_sunday(2027), dt.date(2027, 3, 28))
+
+        base_cal = sample_calendar()
+        base_cal["milestones"].append({
+            "id": "custom_independence",
+            "title": "Independence Day (Custom)",
+            "description": "Existing confirmed holiday entry.",
+            "date_display": "Oct 9, 2026",
+            "start_date": "2026-10-09",
+            "end_date": "2026-10-09",
+            "phase": "HOLIDAY",
+            "category": "HOLIDAY",
+            "status": "CONFIRMED",
+            "is_holiday": True,
+        })
+
+        merged, changed, notes = sync.merge_uganda_holidays_into_calendar(base_cal, now_ms=1799000000000)
+        self.assertTrue(changed)
+        self.assertTrue(notes and "auto-synced uganda public holiday" in notes[0].lower())
+
+        by_id = {m["id"]: m for m in merged["milestones"]}
+        # Existing confirmed overlapping holiday is preserved and not duplicated
+        self.assertIn("custom_independence", by_id)
+        self.assertNotIn("independence_day", by_id)
+        # In-semester holidays are added
+        for expected_id in (
+            "nrm_liberation_day",
+            "janani_luwum_day",
+            "womens_day",
+            "eid_al_fitr_2027",
+            "easter_break",
+            "labour_day",
+            "eid_al_adha_2027",
+        ):
+            self.assertIn(expected_id, by_id)
+        # Out-of-semester statutory holidays are skipped
+        for skipped_id in ("christmas_day", "boxing_day", "new_years_day", "martyrs_day", "heroes_day"):
+            self.assertNotIn(skipped_id, by_id)
+
+        # Idempotent on re-run
+        merged_again, changed_again, notes_again = sync.merge_uganda_holidays_into_calendar(
+            merged, now_ms=1799000001000
+        )
+        self.assertFalse(changed_again)
+        self.assertEqual(notes_again, [])
+        self.assertEqual(merged_again["milestones"], merged["milestones"])
+
+    def test_validate_calendar_schema_rejects_duplicates_bad_teaching_start_and_exam_drift(self) -> None:
+        cal = sample_calendar()
+        # Duplicate milestone id
+        cal["milestones"].append(dict(cal["milestones"][0]))
+        # teaching_start_date outside semester window
+        cal["semesters"][0]["teaching_start_date"] = "2026-08-01"
+        # Invalid category and status
+        cal["milestones"][1]["category"] = "BOGUS_CATEGORY"
+        cal["milestones"][1]["status"] = "MAYBE"
+        # FINAL exam milestone date drift
+        cal["milestones"][0]["end_date"] = "2026-12-10"
+
+        errors = sync.validate_calendar_schema(cal)
+        joined = "\n".join(errors)
+        self.assertIn("duplicate id 'sem1_exams'", joined)
+        self.assertIn("teaching_start_date outside", joined)
+        self.assertIn("invalid category 'BOGUS_CATEGORY'", joined)
+        self.assertIn("invalid status 'MAYBE'", joined)
+        self.assertIn("does not match FINAL semester exam bounds", joined)
+
+    def test_committed_academic_calendar_is_valid_and_holiday_synced(self) -> None:
+        cal_path = Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "assets" / "academic_calendar.json"
+        cal = json.loads(cal_path.read_text(encoding="utf-8"))
+        self.assertEqual(sync.validate_calendar_schema(cal), [])
+        _, changed, notes = sync.merge_uganda_holidays_into_calendar(cal)
+        self.assertFalse(changed, f"Committed calendar missing holidays: {notes}")
 
 
 if __name__ == "__main__":

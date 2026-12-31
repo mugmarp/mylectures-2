@@ -46,6 +46,7 @@ Implemented in `tools/sync_must_portal.py` and verified by `tools/tests/test_syn
   - Same-term `Draft N → Draft (N-1)` regressions are blocked.
   - Unnumbered drafts arriving over an active `Draft >= 2` preserve the existing draft number and require review (`YELLOW`).
 - **Write deferral on `RED`:** Risk classification executes before asset writes, so `RED` runs do not overwrite local JSON files.
+- **Calendar holiday sync and validation:** Missing statutory Uganda public holidays, computed Easter dates, and provisional Eid dates overlapping active semester windows are auto-inserted without overwriting existing entries and routed to `YELLOW` review PRs; `validate_calendar_schema` enforces unique milestone IDs, `teaching_start_date` bounds, valid `category`/`status` values, and `FINAL` exam milestone alignment.
 
 ### Risk Tiers (`classify_release_risk`)
 

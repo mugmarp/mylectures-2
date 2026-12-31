@@ -62,6 +62,16 @@ HTTP_TIMEOUT_SECONDS = 30
 
 ALLOWED_EXAM_STATUSES = {"NOT_PUBLISHED", "DRAFT", "FINAL"}
 ALLOWED_PHASES = {"ORIENTATION", "TEACHING", "MID_SEM_TESTS", "REVISION", "EXAMINATIONS", "RECESS"}
+ALLOWED_MILESTONE_CATEGORIES = {"ACADEMIC", "HOLIDAY", "BREAK", "DEADLINE", "CEREMONY", "ASSESSMENT"}
+ALLOWED_MILESTONE_STATUSES = {"CONFIRMED", "TENTATIVE", "PROVISIONAL"}
+
+# Known provisional Islamic holiday dates in Uganda (require moon-sighting confirmation).
+PROVISIONAL_UGANDA_LUNAR_HOLIDAYS: tuple[tuple[str, str, str, str], ...] = (
+    ("eid_al_fitr_2026", "Eid al-Fitr (Public Holiday)", "2026-03-20", "Estimated public holiday date; subject to official moon-sighting confirmation."),
+    ("eid_al_adha_2026", "Eid al-Adha (Public Holiday)", "2026-05-28", "Estimated public holiday date; subject to official moon-sighting confirmation."),
+    ("eid_al_fitr_2027", "Eid al-Fitr (Public Holiday)", "2027-03-10", "Estimated public holiday date; subject to official moon-sighting confirmation."),
+    ("eid_al_adha_2027", "Eid al-Adha (Public Holiday)", "2027-05-17", "Estimated public holiday date subject to moon sighting."),
+)
 
 MONTH_MAP = {
     "jan": 1, "january": 1,
@@ -1470,6 +1480,155 @@ def format_date_display(start_iso: str, end_iso: str) -> str:
     return f"{s_month} {s.day}, {s.year} – {e_month} {e.day}, {e.year}"
 
 
+def compute_easter_sunday(year: int) -> dt.date:
+    """Compute Gregorian Easter Sunday using the Anonymous Gregorian (Meeus/Jones/Butcher) algorithm."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l_val = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l_val) // 451
+    month = (h + l_val - 7 * m + 114) // 31
+    day = ((h + l_val - 7 * m + 114) % 31) + 1
+    return dt.date(year, month, day)
+
+
+def build_uganda_public_holidays_for_year(year: int) -> list[dict[str, Any]]:
+    """Build statutory Uganda public holidays (plus Easter & known provisional lunar dates) for a year."""
+    fixed: list[tuple[str, str, int, int]] = [
+        ("new_years_day", "New Year's Day (Public Holiday)", 1, 1),
+        ("nrm_liberation_day", "NRM Liberation Day (Public Holiday)", 1, 26),
+        ("janani_luwum_day", "Archbishop Janani Luwum Day (Public Holiday)", 2, 16),
+        ("womens_day", "International Women's Day (Public Holiday)", 3, 8),
+        ("labour_day", "Labour Day (Public Holiday)", 5, 1),
+        ("martyrs_day", "Uganda Martyrs' Day (Public Holiday)", 6, 3),
+        ("heroes_day", "National Heroes' Day (Public Holiday)", 6, 9),
+        ("independence_day", "Independence Day (Public Holiday)", 10, 9),
+        ("christmas_day", "Christmas Day (Public Holiday)", 12, 25),
+        ("boxing_day", "Boxing Day (Public Holiday)", 12, 26),
+    ]
+    holidays: list[dict[str, Any]] = []
+    for base_id, title, month, day in fixed:
+        iso = dt.date(year, month, day).isoformat()
+        holidays.append({
+            "id": base_id,
+            "title": title,
+            "description": "National Public Holiday. University lectures and administrative offices closed.",
+            "date_display": format_date_display(iso, iso),
+            "start_date": iso,
+            "end_date": iso,
+            "phase": "RECESS",
+            "category": "HOLIDAY",
+            "status": "CONFIRMED",
+            "source_ref": "Uganda Public Holidays Act",
+            "is_holiday": True,
+        })
+
+    easter_sun = compute_easter_sunday(year)
+    good_fri = (easter_sun - dt.timedelta(days=2)).isoformat()
+    easter_mon = (easter_sun + dt.timedelta(days=1)).isoformat()
+    holidays.append({
+        "id": "easter_break",
+        "title": "Easter Recess (Public Holiday)",
+        "description": "Good Friday through Easter Monday national public holidays.",
+        "date_display": format_date_display(good_fri, easter_mon),
+        "start_date": good_fri,
+        "end_date": easter_mon,
+        "phase": "RECESS",
+        "category": "HOLIDAY",
+        "status": "CONFIRMED",
+        "source_ref": "Uganda Public Holidays Act",
+        "is_holiday": True,
+    })
+
+    for hol_id, title, iso, desc in PROVISIONAL_UGANDA_LUNAR_HOLIDAYS:
+        if iso.startswith(f"{year}-"):
+            holidays.append({
+                "id": hol_id,
+                "title": title,
+                "description": desc,
+                "date_display": format_date_display(iso, iso),
+                "start_date": iso,
+                "end_date": iso,
+                "phase": "RECESS",
+                "category": "HOLIDAY",
+                "status": "PROVISIONAL",
+                "source_ref": "Uganda Public Holidays (Lunar Estimate)",
+                "is_holiday": True,
+            })
+    return holidays
+
+
+def merge_uganda_holidays_into_calendar(
+    existing_calendar: dict[str, Any],
+    now_ms: int | None = None,
+) -> tuple[dict[str, Any], bool, list[str]]:
+    """
+    Insert missing Uganda public holidays that overlap any semester window [start_date, end_date].
+    Existing milestones matching by id or overlapping holiday date are never overwritten.
+    """
+    updated = json.loads(json.dumps(existing_calendar))
+    sem_ranges: list[tuple[dt.date, dt.date]] = []
+    years: set[int] = set()
+    for sem in updated.get("semesters", []):
+        try:
+            sd = dt.date.fromisoformat(sem["start_date"])
+            ed = dt.date.fromisoformat(sem["end_date"])
+            if ed >= sd:
+                sem_ranges.append((sd, ed))
+                years.update(range(sd.year, ed.year + 1))
+        except Exception:
+            continue
+    if not sem_ranges:
+        return updated, False, []
+
+    milestones: list[dict[str, Any]] = list(updated.get("milestones", []))
+    existing_ids = {str(m.get("id", "")) for m in milestones}
+    existing_holiday_ranges: list[tuple[dt.date, dt.date]] = []
+    for m in milestones:
+        if m.get("is_holiday") or str(m.get("category", "")).upper() == "HOLIDAY":
+            try:
+                existing_holiday_ranges.append((
+                    dt.date.fromisoformat(m["start_date"]),
+                    dt.date.fromisoformat(m.get("end_date") or m["start_date"]),
+                ))
+            except Exception:
+                continue
+
+    added: list[str] = []
+    for yr in sorted(years):
+        for hol in build_uganda_public_holidays_for_year(yr):
+            hs = dt.date.fromisoformat(hol["start_date"])
+            he = dt.date.fromisoformat(hol["end_date"])
+            in_semester = any(hs <= sed and he >= ssd for ssd, sed in sem_ranges)
+            if not in_semester:
+                continue
+            if hol["id"] in existing_ids:
+                continue
+            overlaps_existing_hol = any(hs <= eed and he >= esd for esd, eed in existing_holiday_ranges)
+            if overlaps_existing_hol:
+                continue
+            milestones.append(hol)
+            existing_ids.add(hol["id"])
+            existing_holiday_ranges.append((hs, he))
+            added.append(f"{hol['title']} ({hol['date_display']})")
+
+    if not added:
+        return updated, False, []
+
+    milestones.sort(key=lambda m: (str(m.get("start_date", "")), str(m.get("end_date", "")), str(m.get("id", ""))))
+    updated["milestones"] = milestones
+    updated["last_updated"] = int(now_ms if now_ms is not None else time.time() * 1000)
+    notes = [f"Auto-synced Uganda public holiday(s): {', '.join(added)}."]
+    return updated, True, notes
+
+
 def validate_calendar_schema(cal: dict[str, Any]) -> list[str]:
     """Validate academic_calendar.json against AcademicCalendarEngine.parseConfigJson rules."""
     errors: list[str] = []
@@ -1480,6 +1639,7 @@ def validate_calendar_schema(cal: dict[str, Any]) -> list[str]:
         errors.append("semesters must be a non-empty list")
         return errors
 
+    sem_by_num: dict[int, dict[str, Any]] = {}
     for i, sem in enumerate(semesters):
         try:
             start = dt.date.fromisoformat(sem["start_date"])
@@ -1488,6 +1648,16 @@ def validate_calendar_schema(cal: dict[str, Any]) -> list[str]:
                 errors.append(f"semester[{i}] end_date precedes start_date")
         except Exception as exc:
             errors.append(f"semester[{i}] invalid start_date/end_date: {exc}")
+            continue
+
+        t_raw = sem.get("teaching_start_date")
+        if t_raw:
+            try:
+                t_start = dt.date.fromisoformat(str(t_raw))
+                if not (start <= t_start <= end):
+                    errors.append(f"semester[{i}] teaching_start_date outside [start_date, end_date]")
+            except Exception as exc:
+                errors.append(f"semester[{i}] invalid teaching_start_date: {exc}")
 
         status = str(sem.get("exam_status", "NOT_PUBLISHED")).upper()
         if status not in ALLOWED_EXAM_STATUSES:
@@ -1504,10 +1674,31 @@ def validate_calendar_schema(cal: dict[str, Any]) -> list[str]:
             except Exception as exc:
                 errors.append(f"semester[{i}] invalid exam dates: {exc}")
 
+        sem_num = sem.get("number")
+        if isinstance(sem_num, int):
+            sem_by_num[sem_num] = sem
+
+    seen_ids: set[str] = set()
+    milestone_by_id: dict[str, dict[str, Any]] = {}
     for i, m in enumerate(cal.get("milestones", [])):
+        mid = str(m.get("id", "")).strip()
+        if not mid:
+            errors.append(f"milestone[{i}] missing or empty id")
+        elif mid in seen_ids:
+            errors.append(f"milestone[{i}] duplicate id '{mid}'")
+        else:
+            seen_ids.add(mid)
+            milestone_by_id[mid] = m
+
         phase = str(m.get("phase", "")).upper()
         if phase not in ALLOWED_PHASES:
             errors.append(f"milestone[{i}] invalid phase '{phase}'")
+        category = m.get("category")
+        if category is not None and str(category).upper() not in ALLOWED_MILESTONE_CATEGORIES:
+            errors.append(f"milestone[{i}] invalid category '{category}'")
+        m_status = m.get("status")
+        if m_status is not None and str(m_status).upper() not in ALLOWED_MILESTONE_STATUSES:
+            errors.append(f"milestone[{i}] invalid status '{m_status}'")
         try:
             s = dt.date.fromisoformat(m["start_date"])
             e = dt.date.fromisoformat(m.get("end_date") or m["start_date"])
@@ -1515,6 +1706,13 @@ def validate_calendar_schema(cal: dict[str, Any]) -> list[str]:
                 errors.append(f"milestone[{i}] end_date precedes start_date")
         except Exception as exc:
             errors.append(f"milestone[{i}] invalid dates: {exc}")
+
+    for sem_num, sem in sem_by_num.items():
+        if str(sem.get("exam_status", "")).upper() == "FINAL":
+            ms = milestone_by_id.get(f"sem{sem_num}_exams")
+            if ms and sem.get("exam_start_date") and sem.get("exam_end_date"):
+                if ms.get("start_date") != sem.get("exam_start_date") or ms.get("end_date") != sem.get("exam_end_date"):
+                    errors.append(f"sem{sem_num}_exams milestone does not match FINAL semester exam bounds")
 
     return errors
 
@@ -1597,16 +1795,24 @@ def merge_exam_into_calendar(
         desired_display = format_date_display(exam_result.exam_start, exam_result.exam_end)
         for ms in updated.get("milestones", []):
             if ms.get("id") == milestone_id:
-                if (
-                    ms.get("start_date") != exam_result.exam_start
-                    or ms.get("end_date") != exam_result.exam_end
-                    or ms.get("date_display") != desired_display
-                ):
-                    ms["start_date"] = exam_result.exam_start
-                    ms["end_date"] = exam_result.exam_end
-                    ms["date_display"] = desired_display
-                    changed = True
+                desired_ms = {
+                    "start_date": exam_result.exam_start,
+                    "end_date": exam_result.exam_end,
+                    "date_display": desired_display,
+                    "category": "ASSESSMENT",
+                    "status": "CONFIRMED",
+                    "source_ref": "timetable.must.ac.ug",
+                }
+                for mk, mv in desired_ms.items():
+                    if ms.get(mk) != mv:
+                        ms[mk] = mv
+                        changed = True
                 break
+        if target_sem.get("end_date") and exam_result.exam_end > str(target_sem["end_date"]):
+            notes.append(
+                f"Cross-check warning: Semester {exam_result.semester_number} FINAL exam end "
+                f"({exam_result.exam_end}) extends past semester end_date ({target_sem['end_date']})."
+            )
         if changed:
             notes.append(
                 f"Updated Semester {exam_result.semester_number} FINAL exams to "
@@ -1923,6 +2129,8 @@ def classify_release_risk(
             yellow_reasons.append(note)
         elif "differs from active calendar" in low:
             yellow_reasons.append(note)
+        elif "auto-synced uganda public holiday" in low:
+            yellow_reasons.append(note)
 
     if teaching_result.non_empty_cells > 0:
         unparsed_ratio = teaching_result.unparsed_cells / teaching_result.non_empty_cells
@@ -2237,6 +2445,13 @@ def run_sync(args: argparse.Namespace) -> int:
         monitoring_result=monitoring_result,
     )
     notes.extend(merge_notes)
+
+    merged_calendar, holidays_changed, holiday_notes = merge_uganda_holidays_into_calendar(
+        existing_calendar=merged_calendar,
+    )
+    if holidays_changed:
+        calendar_changed = True
+    notes.extend(holiday_notes)
 
     schema_aborted = False
     if calendar_changed:
