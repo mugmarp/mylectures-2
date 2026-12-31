@@ -32,7 +32,7 @@ gradle :app:testDebugUnitTest
 gradle :app:recordRoborazziDebug
 gradle :app:verifyRoborazziDebug
 
-# Verify prepackaged SQLite asset matches Room v12 schema
+# Verify prepackaged SQLite asset matches Room v13 schema
 python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
 
 # Run code style and Android lint checks

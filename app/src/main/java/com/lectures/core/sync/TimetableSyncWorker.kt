@@ -187,6 +187,7 @@ class TimetableSyncWorker(
                             }
                         }
                     } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
                         Log.d(TAG, "Periodic app update check skipped: ${e.message}")
                     }
                 }
@@ -411,6 +412,7 @@ class TimetableSyncWorker(
                     }
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.d(TAG, "syncEntriesFromHttp failed: ${e.message}")
                 0
             }

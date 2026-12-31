@@ -897,7 +897,7 @@ fun CalendarScreen(
                             }
 
                             if (showTasksInAgenda) {
-                                item {
+                                item(key = "mobile_deadlines_header") {
                                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                                         DeadlinesSectionHeader(dateLabel = selectedDateLabel)
                                     }

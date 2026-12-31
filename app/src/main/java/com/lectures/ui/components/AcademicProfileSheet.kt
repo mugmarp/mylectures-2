@@ -93,13 +93,13 @@ fun AcademicProfileSheet(
     }
 
     val campusName = remember(effectiveProgramme) {
-        val progCode = effectiveProgramme.substringBefore(" ").trim().uppercase(Locale.ROOT)
-        when (progCode) {
-            "MBR", "PHA", "BNS", "MLS", "BSP", "PHS", "DCM", "DEM", "DCAM" -> "Town Campus (MUST Hospital)"
-            "EEE", "BME", "PEEM", "CVE", "MIE", "BCS", "BIT", "BSE" -> "Kihumuro Campus"
-            "BS", "DLT" -> "Kihumuro Campus"
-            "BPCD", "BGWH" -> "Town Campus"
-            else -> "Kihumuro Campus"
+        val parsed = com.lectures.features.timetable.domain.TimetableMatcher.parseGroupParts(effectiveProgramme)
+        val progCode = parsed?.code
+            ?: effectiveProgramme.substringBefore(" ").substringBefore("-").trim().uppercase(Locale.ROOT)
+        if (progCode in com.lectures.features.onboarding.CLINICAL_PROGRAMMES) {
+            "Town Campus (MUST Hospital)"
+        } else {
+            com.lectures.features.rooms.ui.campusForProgramme(effectiveProgramme) ?: "Kihumuro Campus"
         }
     }
     val appTheme = LocalAppTheme.current

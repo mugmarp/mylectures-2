@@ -12,14 +12,15 @@ This document details the local database architecture implemented using **Androi
 
 * **Database Class**: `com.lectures.core.database.AppDatabase`
 * **Database File**: `mustime_db` (bootstrapped on first install via `createFromAsset("mustime_prepopulated.db")`)
-* **Version**: `12` (`MIGRATION_2_3` through `MIGRATION_11_12`, `exportSchema = true` under `app/schemas/`)
+* **Version**: `13` (`MIGRATION_2_3` through `MIGRATION_12_13`, `exportSchema = true` under `app/schemas/`)
 * **Type Converters**: `@TypeConverters(Converters::class)` (JSON serialization for `List<String>` fields)
 * **Entities**:
   1. `TimetableEntry` (`timetable`)
   2. `Assignment` (`assignments`)
   3. `CustomEvent` (`custom_events`)
   4. `LectureNote` (`lecture_notes`)
-  5. `TimetableMetadata` (`timetable_metadata`)
+  5. `NoteFolder` (`note_folders`)
+  6. `TimetableMetadata` (`timetable_metadata`)
 
 ---
 
@@ -98,7 +99,7 @@ Stores personal student activities (e.g. group discussions, gym, library revisio
 ### D. `lecture_notes` (`LectureNote`)
 Stores rich summaries, linked class notes, attachments, and revision checklists.
 
-**Indices**: `(updatedAt)`, `(isDeleted)`, `(ownerId)`
+**Indices**: `(updatedAt)`, `(isDeleted)`, `(ownerId)`, `(folderId)`
 
 | Column | Type | Primary Key | Description |
 |---|---|:---:|---|
@@ -115,10 +116,29 @@ Stores rich summaries, linked class notes, attachments, and revision checklists.
 | `isPinned` | `INTEGER` | ❌ | Pinned priority flag (0 = false, 1 = true) |
 | `isDeleted` | `INTEGER` | ❌ | Soft-delete tombstone flag for sync (0 = active, 1 = deleted) |
 | `ownerId` | `TEXT?` | ❌ | Firebase UID owner or `NULL` in local Guest mode (nullable) |
+| `folderId` | `TEXT?` | ❌ | Optional parent `note_folders.id` reference (nullable) |
 
 ---
 
-### E. `timetable_metadata` (`TimetableMetadata`)
+### E. `note_folders` (`NoteFolder`)
+Stores nested folders used to organize student lecture notes.
+
+**Indices**: `(parentId)`, `(isDeleted)`, `(ownerId)`, `(updatedAt)`
+
+| Column | Type | Primary Key | Description |
+|---|---|:---:|---|
+| `id` | `TEXT` | ✅ | Unique folder identifier |
+| `name` | `TEXT` | ❌ | Display name of the folder |
+| `parentId` | `TEXT?` | ❌ | Optional parent folder `id` for nesting (nullable) |
+| `colorHex` | `TEXT?` | ❌ | Optional hex accent color (nullable) |
+| `sortOrder` | `INTEGER` | ❌ | Manual ordering index (default `0`) |
+| `updatedAt` | `INTEGER` | ❌ | Unix timestamp in milliseconds |
+| `isDeleted` | `INTEGER` | ❌ | Soft-delete tombstone flag for sync (0 = active, 1 = deleted) |
+| `ownerId` | `TEXT?` | ❌ | Firebase UID owner or `NULL` in local Guest mode (nullable) |
+
+---
+
+### F. `timetable_metadata` (`TimetableMetadata`)
 Tracks the current timetable release version and sync status.
 
 | Column | Type | Primary Key | Description |

@@ -698,17 +698,30 @@ internal fun NoteOutlineAndLinksSheet(
 
 object NoteExportHelper {
 
+    private const val EXPORT_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+
     private fun safeExportFileName(rawTitle: String, fallback: String): String {
         val cleaned = rawTitle
             .replace(Regex("[^a-zA-Z0-9._ -]"), "_")
             .replace(Regex("\\s+"), "_")
-            .trim('_')
+            .trim('_', '.')
             .take(48)
         return cleaned.ifBlank { fallback }
     }
 
     private fun exportsDir(context: Context): File =
-        File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+        File(context.cacheDir, "exports").apply {
+            if (!exists()) {
+                mkdirs()
+            } else {
+                val cutoff = System.currentTimeMillis() - EXPORT_CACHE_TTL_MS
+                listFiles()?.forEach { file ->
+                    if (file.isFile && file.lastModified() < cutoff) {
+                        file.delete()
+                    }
+                }
+            }
+        }
 
     fun shareNoteAsMarkdown(
         context: Context,
@@ -745,7 +758,7 @@ object NoteExportHelper {
         title: String,
         courseCode: String,
         content: String
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = try {
         val heading = title.ifBlank { "Lecture Note" }
         val pdfFile = withContext(Dispatchers.IO) {
             val fileBase = safeExportFileName(heading, "lecture_note")
@@ -759,102 +772,105 @@ object NoteExportHelper {
             val usableWidth = pageWidth - marginH * 2
 
             val doc = PdfDocument()
-            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = AndroidColor.rgb(15, 23, 42)
-                textSize = 18f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = AndroidColor.rgb(100, 116, 139)
-                textSize = 10.5f
-            }
-            val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = AndroidColor.rgb(30, 41, 59)
-                textSize = 11f
-            }
-            val rulePaint = Paint().apply {
-                color = AndroidColor.rgb(203, 213, 225)
-                strokeWidth = 0.8f
-            }
-
-            val printableBody = buildString {
-                content.lines().forEach { line ->
-                    val stripped = when {
-                        line.startsWith("# ") -> line.removePrefix("# ").uppercase(Locale.getDefault())
-                        line.startsWith("## ") -> line.removePrefix("## ")
-                        line.startsWith("### ") -> line.removePrefix("### ")
-                        line.startsWith("- [x] ") || line.startsWith("- [X] ") -> "[Done] ${line.substring(6)}"
-                        line.startsWith("- [ ] ") -> "[ ] ${line.substring(6)}"
-                        line.startsWith("> ") -> "  ${line.removePrefix("> ")}"
-                        else -> line
-                    }
-                    appendLine(
-                        stripped
-                            .replace("**", "")
-                            .replace("==", "")
-                            .replace("[[", "")
-                            .replace("]]", "")
-                    )
+            try {
+                val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = AndroidColor.rgb(15, 23, 42)
+                    textSize = 18f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
-            }.ifBlank { "No note content." }
+                val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = AndroidColor.rgb(100, 116, 139)
+                    textSize = 10.5f
+                }
+                val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = AndroidColor.rgb(30, 41, 59)
+                    textSize = 11f
+                }
+                val rulePaint = Paint().apply {
+                    color = AndroidColor.rgb(203, 213, 225)
+                    strokeWidth = 0.8f
+                }
 
-            val layout = StaticLayout.Builder
-                .obtain(printableBody, 0, printableBody.length, bodyPaint, usableWidth)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(2.5f, 1.15f)
-                .setIncludePad(false)
-                .build()
+                val printableBody = buildString {
+                    content.lines().forEach { line ->
+                        val stripped = when {
+                            line.startsWith("# ") -> line.removePrefix("# ").uppercase(Locale.getDefault())
+                            line.startsWith("## ") -> line.removePrefix("## ")
+                            line.startsWith("### ") -> line.removePrefix("### ")
+                            line.startsWith("- [x] ") || line.startsWith("- [X] ") -> "[Done] ${line.substring(6)}"
+                            line.startsWith("- [ ] ") -> "[ ] ${line.substring(6)}"
+                            line.startsWith("> ") -> "  ${line.removePrefix("> ")}"
+                            else -> line
+                        }
+                        appendLine(
+                            stripped
+                                .replace("**", "")
+                                .replace("==", "")
+                                .replace("[[", "")
+                                .replace("]]", "")
+                        )
+                    }
+                }.ifBlank { "No note content." }
 
-            var lineIdx = 0
-            var pageNumber = 1
-            while (lineIdx < layout.lineCount) {
-                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
-                val page = doc.startPage(pageInfo)
-                val canvas = page.canvas
-                var y = marginTop.toFloat()
+                val layout = StaticLayout.Builder
+                    .obtain(printableBody, 0, printableBody.length, bodyPaint, usableWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(2.5f, 1.15f)
+                    .setIncludePad(false)
+                    .build()
 
-                if (pageNumber == 1) {
-                    canvas.drawText(heading.take(64), marginH.toFloat(), y + 14f, titlePaint)
-                    y += 24f
-                    if (courseCode.isNotBlank()) {
-                        canvas.drawText("Course: $courseCode", marginH.toFloat(), y + 10f, metaPaint)
+                var lineIdx = 0
+                var pageNumber = 1
+                while (lineIdx < layout.lineCount) {
+                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                    val page = doc.startPage(pageInfo)
+                    val canvas = page.canvas
+                    var y = marginTop.toFloat()
+
+                    if (pageNumber == 1) {
+                        canvas.drawText(heading.take(64), marginH.toFloat(), y + 14f, titlePaint)
+                        y += 24f
+                        if (courseCode.isNotBlank()) {
+                            canvas.drawText("Course: $courseCode", marginH.toFloat(), y + 10f, metaPaint)
+                            y += 18f
+                        }
+                        canvas.drawLine(marginH.toFloat(), y + 2f, (pageWidth - marginH).toFloat(), y + 2f, rulePaint)
                         y += 18f
                     }
-                    canvas.drawLine(marginH.toFloat(), y + 2f, (pageWidth - marginH).toFloat(), y + 2f, rulePaint)
-                    y += 18f
+
+                    val availableHeight = (pageHeight - marginBottom - y).toInt()
+                    val startLineTop = layout.getLineTop(lineIdx)
+                    var endLine = lineIdx
+                    while (endLine < layout.lineCount) {
+                        val lineBottom = layout.getLineBottom(endLine) - startLineTop
+                        if (lineBottom > availableHeight && endLine > lineIdx) break
+                        endLine++
+                    }
+
+                    canvas.save()
+                    canvas.translate(marginH.toFloat(), y - startLineTop)
+                    canvas.clipRect(0, startLineTop, usableWidth, layout.getLineBottom(endLine - 1))
+                    layout.draw(canvas)
+                    canvas.restore()
+
+                    canvas.drawText(
+                        "Lectures · Page $pageNumber",
+                        marginH.toFloat(),
+                        (pageHeight - 22).toFloat(),
+                        metaPaint
+                    )
+
+                    doc.finishPage(page)
+                    lineIdx = endLine
+                    pageNumber++
                 }
 
-                val availableHeight = (pageHeight - marginBottom - y).toInt()
-                val startLineTop = layout.getLineTop(lineIdx)
-                var endLine = lineIdx
-                while (endLine < layout.lineCount) {
-                    val lineBottom = layout.getLineBottom(endLine) - startLineTop
-                    if (lineBottom > availableHeight && endLine > lineIdx) break
-                    endLine++
+                FileOutputStream(outFile).use { stream ->
+                    doc.writeTo(stream)
                 }
-
-                canvas.save()
-                canvas.translate(marginH.toFloat(), y - startLineTop)
-                canvas.clipRect(0, startLineTop, usableWidth, layout.getLineBottom(endLine - 1))
-                layout.draw(canvas)
-                canvas.restore()
-
-                canvas.drawText(
-                    "Lectures · Page $pageNumber",
-                    marginH.toFloat(),
-                    (pageHeight - 22).toFloat(),
-                    metaPaint
-                )
-
-                doc.finishPage(page)
-                lineIdx = endLine
-                pageNumber++
+            } finally {
+                doc.close()
             }
-
-            FileOutputStream(outFile).use { stream ->
-                doc.writeTo(stream)
-            }
-            doc.close()
             outFile
         }
 
@@ -866,5 +882,10 @@ object NoteExportHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(shareIntent, "Export Note PDF"))
+        Result.success(Unit)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 }

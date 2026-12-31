@@ -127,17 +127,21 @@ class Phase4DomainAndUpdaterTest {
         assertEquals(8 * 60 + 15, TimeUtil.toMinutes("08:15"))
         assertEquals(8 * 60 + 15, TimeUtil.toMinutes("08:15 AM"))
 
-        val augRecess = Calendar.getInstance().apply { set(2026, Calendar.AUGUST, 10, 10, 0, 0) }
-        assertEquals("Academic Recess", TimeUtil.semesterWeekLabelFor(augRecess))
-        assertEquals("Recess", TimeUtil.academicWeekFor(augRecess))
+        val augOrientation = Calendar.getInstance().apply { set(2026, Calendar.AUGUST, 10, 10, 0, 0) }
+        assertEquals("Orientation • Sem 1", TimeUtil.semesterWeekLabelFor(augOrientation))
+        assertEquals("Orientation", TimeUtil.academicWeekFor(augOrientation))
 
         val julyRecess = Calendar.getInstance().apply { set(2026, Calendar.JULY, 15, 10, 0, 0) }
         assertEquals("Academic Recess", TimeUtil.semesterWeekLabelFor(julyRecess))
         assertEquals("Recess", TimeUtil.academicWeekFor(julyRecess))
 
-        val semStart = Calendar.getInstance().apply { set(2026, Calendar.AUGUST, 31, 10, 0, 0) }
+        val semStart = Calendar.getInstance().apply { set(2026, Calendar.AUGUST, 17, 10, 0, 0) }
         assertEquals("Week 1", TimeUtil.academicWeekFor(semStart))
         assertEquals("Week 1 • Sem 1", TimeUtil.semesterWeekLabelFor(semStart))
+
+        val week3 = Calendar.getInstance().apply { set(2026, Calendar.AUGUST, 31, 10, 0, 0) }
+        assertEquals("Week 3", TimeUtil.academicWeekFor(week3))
+        assertEquals("Week 3 • Sem 1", TimeUtil.semesterWeekLabelFor(week3))
 
         val postSemBreak = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 20, 10, 0, 0) }
         assertEquals("Academic Recess", TimeUtil.semesterWeekLabelFor(postSemBreak))

@@ -184,7 +184,7 @@ The Academic Calendar bridges official university milestones, Uganda public holi
   * `BCS/BIT/BSE` → Kihumuro (`FCI Building`); `BME/EEE/PEEM/CVE/MIE` → Kihumuro (`FAST Building`)
   * `BS/DLT` → Town (`Science Block`); `MBR/PHA/BNS/MLS/BSP/PHS/DCM/DEM/DCAM` → Town (`Pharmacy / Health Complex`)
   * `BBA/BSAF/ECO/BPSM/BSAL/BGWH/BPCD` → Town (`IMS / Business Building`); `HEAP` / unselected → Kihumuro (`All Buildings`)
-  * A tappable reset affordance restores the inferred scope whenever the student browses elsewhere. *(Note: `AcademicProfileSheet.kt` labels `BS`/`DLT` as Kihumuro Campus.)*
+  * A tappable reset affordance restores the inferred scope whenever the student browses elsewhere. `AcademicProfileSheet.kt` shares the same campus lookup via `campusForProgramme()` (with `Town Campus (MUST Hospital)` for clinical programmes).
 * **Suggestion Ranking**: Results are ordered by *how much new information* a suggestion carries —
   lecture rooms and labs first, libraries last. Then by longest free window, then by room code.
 * **Status Indicators**:

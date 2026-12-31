@@ -12,8 +12,8 @@ Defined in [`app/build.gradle.kts`](../app/build.gradle.kts):
 |---|---|
 | `applicationId` | `com.lectures.must` |
 | `namespace` | `com.lectures` |
-| `versionCode` | `3` |
-| `versionName` | `1.1.1` |
+| `versionCode` | `4` |
+| `versionName` | `1.0.0` |
 | `compileSdk` | `36` (minor API level `1`) |
 | `minSdk` / `targetSdk` | `26` / `35` |
 | Release R8 / Shrink | `isMinifyEnabled = true`, `isShrinkResources = true`, `isCrunchPngs = false` |
@@ -40,14 +40,14 @@ Triggered on pushes to `main` and `test`, pull requests to `main`, and manual `w
    * Extracts SHA-1/SHA-256 via `apksigner` and asserts the release APK certificate matches the expected keystore, then deletes `$RUNNER_TEMP/release.keystore` in an `if: always()` step.
 4. **Test & Prepackaged DB Integrity**:
    * Runs `./gradlew testDebugUnitTest` (gating step — no `continue-on-error`).
-   * Runs `python3 tools/generate_prepopulated_db.py --schemas app/schemas` and `--check`, surfacing SHA-256 drift warnings if `app/src/main/assets/mustime_prepopulated.db` differs from `app/schemas/com.lectures.core.database.AppDatabase/12.json`.
+   * Runs `python3 tools/generate_prepopulated_db.py --schemas app/schemas` and `--check`, surfacing SHA-256 drift warnings if `app/src/main/assets/mustime_prepopulated.db` differs from `app/schemas/com.lectures.core.database.AppDatabase/13.json`.
 5. **Uploaded Artifacts**: `lectures-debug-apk`, `lectures-release-apk`, `test-report`, `prepopulated-db`, and `room-schemas`.
 
 ### 2B. Scheduled Portal Sync Workflow (`.github/workflows/sync-timetable.yml`)
-Runs daily at `04:00 UTC` (and manually via `workflow_dispatch` with optional `dry_run` and `skip_teaching_export` inputs; `skip_teaching_export` defaults to `true` on both cron and dispatch until teaching export parsing is verified against a live `index_teaching.html` snapshot):
+Runs daily at `04:00 UTC` (and manually via `workflow_dispatch` with optional `dry_run`, `skip_teaching_export`, and `allow_shrink` inputs; `skip_teaching_export` defaults to `false`):
 1. Runs `python3 -m unittest discover -s tools/tests -v` to verify scraper safeguards before touching assets.
-2. Runs `python3 tools/sync_must_portal.py --assets-dir app/src/main/assets` (stdlib-only Python) to inspect `timetable.must.ac.ug` (`index_end_of_semseter.html`, `index_examination_monitoring_team.html`, and opt-in `index_teaching.html`), pin HTTPS redirects to the portal origin, strip HTML comments, ignore `#`/missing links, repair outlier header years safely, cross-check exam bounds, and enforce anti-downgrade (`FINAL` never replaced by `DRAFT`/empty).
-3. Regenerates `app/src/main/assets/mustime_prepopulated.db` when timetable assets change, validates `academic_calendar.json` via `validate_calendar_schema()` plus metadata/export integrity (`natural_key` uniqueness and `total_sessions` match), then commits updated assets only when semantic diffs exist.
+2. Runs `python3 tools/sync_must_portal.py --assets-dir app/src/main/assets` (stdlib-only Python) to inspect `timetable.must.ac.ug` (`index_end_of_semseter.html`, `index_examination_monitoring_team.html`, and `index_teaching.html`), pin HTTPS redirects to the portal origin, strip HTML comments, ignore `#`/missing links, repair outlier header years safely, cross-check exam bounds, and enforce anti-downgrade (`FINAL` never replaced by `DRAFT`/empty).
+3. Classifies risk tier (`GREEN` / `YELLOW` / `RED`), regenerates `app/src/main/assets/mustime_prepopulated.db` when timetable assets change, validates `academic_calendar.json` via `validate_calendar_schema()` plus metadata/export integrity (`natural_key` uniqueness and `total_sessions` match), and routes updates automatically or via PR according to risk tier.
 
 ### 2C. Official App Release Workflow (`.github/workflows/release.yml`)
 Triggered by pushing a semantic version tag matching `vX.Y.Z` (e.g., `v1.0.0`, `v1.2.9`) or manually via `workflow_dispatch` (with `tag`, optional `draft`, and `prerelease` inputs):
@@ -92,7 +92,7 @@ Supported `version.json` fields (top-level or nested under `"app_update"`):
 * **Metadata URL (`PREF_REMOTE_METADATA_URL`)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_metadata.json`
 * **Schedule Export URL (`PREF_REMOTE_TIMETABLE_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/timetable_export.json`
 * **Academic Calendar URL (`PREF_REMOTE_CALENDAR_URL` or derived from metadata URL)**: `https://raw.githubusercontent.com/mugmarp/mylectures-2/main/app/src/main/assets/academic_calendar.json`
-* **Worker Behavior**: Runs every **12 hours** (`TimetableApplication.schedulePeriodicTimetableSync()`), accepts `https://` URLs (plus `http://127.0.0.1|localhost|::1` for local tests), syncs `academic_calendar.json` independently (with Firestore `/timetable/calendar` fallback and `FINAL` exam downgrade protection), falls back to Firestore `/timetable/metadata` and `/timetable`, validates downloaded entries before overwriting Room, re-arms alarms, and throttles non-mandatory app update notifications to 36 hours.
+* **Worker Behavior**: Runs every **12 hours** (`TimetableApplication.schedulePeriodicTimetableSync()`), accepts `https://` URLs (plus `http://127.0.0.1|localhost|::1` for local tests), syncs `academic_calendar.json` independently (with Firestore `/timetable/calendar` fallback and `FINAL` exam downgrade protection), checks Firestore `/timetable/metadata` first in default hybrid mode with GitHub metadata fallback, downloads and SHA-256 verifies the single `timetable_export.json` bundle (legacy `/timetable` collection read is opt-in only), validates downloaded entries before overwriting Room, re-arms alarms, and throttles non-mandatory app update notifications to 36 hours.
 * **Repository Note**: The remote defaults read directly from `app/src/main/assets/` and `version.json` on `main`, so updating `timetable_metadata.json`, `timetable_export.json`, `academic_calendar.json`, or `version.json` immediately serves both new APK builds and live HTTP sync. Keep `version.json` aligned with `app/build.gradle.kts` before tagging a `vX.Y.Z` release.
 
 ---
@@ -119,18 +119,18 @@ Excludes SQLite write-ahead journals (`mustime_db-wal`, `mustime_db-shm`, `musti
 
 ## 5. Automated Testing & Visual Regression Matrix
 
-The test source set under `app/src/test/java/com/lectures/` comprises **41 Kotlin test files (`310` `@Test` cases)** plus **6 Roborazzi visual snapshot tests** under `app/src/test/screenshots/`.
+The test source set under `app/src/test/java/com/lectures/` comprises **44 Kotlin test files (`340` `@Test` cases)** plus **6 Roborazzi visual snapshot tests** under `app/src/test/screenshots/`.
 
 ### Verification Commands
 ```bash
-# Run all 41 Robolectric, Room, security, UI & policy suites
+# Run all 44 Robolectric, Room, security, UI & policy suites
 gradle :app:testDebugUnitTest
 
 # Verify Roborazzi screenshots against committed PNGs (or update with recordRoborazziDebug)
 gradle :app:verifyRoborazziDebug
 gradle :app:recordRoborazziDebug
 
-# Verify bundled SQLite asset against Room v12 schema JSON
+# Verify bundled SQLite asset against Room v13 schema JSON
 python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
 
 # Build minified release APK and verify ProGuard/R8 shrinking

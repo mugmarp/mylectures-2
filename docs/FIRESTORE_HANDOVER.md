@@ -107,7 +107,7 @@ The client's `SyncRepository` and `TimetableVersionResolver` continuously listen
 
 ### 2.4 `/users/{userId}` — Personal User Data Sync (Auth Gated)
 - **Current Rules State:**
-  `firestore.rules` authorizes the authenticated owner (`isOwner(userId)`) with strict schema validation across all four collections synchronized by `SyncRepository.kt`:
+  `firestore.rules` authorizes the authenticated owner (`isOwner(userId)`) with strict schema validation across all five collections synchronized by `SyncRepository.kt`:
   ```javascript
   match /users/{userId} {
     allow read, write: if isOwner(userId);
@@ -115,6 +115,11 @@ The client's `SyncRepository` and `TimetableVersionResolver` continuously listen
     match /notes/{noteId} {
       allow read, delete: if isOwner(userId);
       allow create, update: if isOwner(userId) && isValidNote(userId, noteId);
+    }
+
+    match /folders/{folderId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidFolder(userId, folderId);
     }
 
     match /events/{eventId} {

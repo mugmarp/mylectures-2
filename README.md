@@ -213,12 +213,12 @@ Room DAOs return `Flow<List<T>>`, so any write propagates to the UI without manu
 ```
 app/src/main/java/com/lectures/
 ├── MainActivity.kt
-├── TimetableApplication.kt        DI wiring, Room v12 init, WorkManager, App Check
+├── TimetableApplication.kt        DI wiring, Room v13 init, WorkManager, App Check
 ├── core/
 │   ├── alarm/                     schedulers, receivers, boot re-arm, sync coordinator
 │   ├── analytics/                 pseudonymous telemetry & crash-safe prefs
 │   ├── auth/                      Credential Manager Google Sign-In & Firebase Auth
-│   ├── database/                  AppDatabase (v12), DAOs, migrations, converters
+│   ├── database/                  AppDatabase (v13), DAOs, migrations, converters
 │   ├── network/                   Firebase factory (Firestore, Auth, App Check)
 │   ├── notification/              notification channels, digests & in-app alert store
 │   ├── storage/                   AttachmentStore (internal files/attachments/)
@@ -297,7 +297,7 @@ Room campus assignment is **derived from the faculties of the cohorts that actua
 
 **Offline-first snapshot + automatic background & cloud sync.** The dataset ships bundled in the APK (`mustime_prepopulated.db` / `timetable_export.json`) and loads locally on first launch.
 
-1. **On launch & background worker** — `startTimetableSync()` observes the central `/timetable` and `/timetable/metadata` Firestore collections while foregrounded, while `TimetableSyncWorker` schedules periodic 12-hour timetable syncs, offline feedback flushes, and 36-hour throttled release checks.
+1. **On launch & background worker** — `startTimetableSync()` observes `/timetable/metadata` and `/timetable/calendar` (2 reads) and downloads the SHA-256 verified `timetable_export.json` bundle when a new release is detected. `TimetableSyncWorker` schedules periodic 12-hour timetable syncs, offline feedback flushes, and 36-hour throttled release checks.
 2. **Manual refresh** — **Settings → Data, Sync & Reset → Synchronize Timetable (Sync Now)** refreshes live schedule metadata on demand, falling back cleanly to local Room storage when offline.
 3. **Anonymous feedback & offline queue** — Feedback submissions timeout-guard network writes and persist unsent entries in an offline retry queue (`pending_feedback_retry_queue`) for automatic retry on next launch.
 
@@ -316,7 +316,7 @@ Students can optionally link their Google Account (via Jetpack Credential Manage
 | [Database Schema](docs/DATABASE_SCHEMA.md) | Room entities, indexes, DAOs |
 | [User Guide](docs/USER_GUIDE.md) | Walkthrough for students |
 | [Developer Guide](docs/DEVELOPER_GUIDE.md) | Setup, adding faculties/programmes, code standards |
-| [Release & Testing](docs/RELEASE_AND_TESTING.md) | CI/CD, releases, signing, HTTP schemas, Play Data Safety, 41 test suites |
+| [Release & Testing](docs/RELEASE_AND_TESTING.md) | CI/CD, releases, signing, HTTP schemas, Play Data Safety, 44 test suites |
 | [Firestore Handover](docs/FIRESTORE_HANDOVER.md) | Cloud collections, security rules, sync & prepopulated DB |
 | [Audit History](docs/ROOMS_AND_CURRICULUM_AUDIT.md) | Curriculum, rooms, responsiveness & security audits |
 | [Screenshots](docs/SCREENSHOTS.md) | Mobile screenshots & Roborazzi desktop/tablet snapshots |
