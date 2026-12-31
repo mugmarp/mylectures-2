@@ -189,6 +189,11 @@ fun AppUpdateDialog(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 highlights.take(if (showFullChangelog) highlights.size else 4).forEach { item ->
+                                    val displayItem = if (showFullChangelog) {
+                                        item
+                                    } else {
+                                        truncateOnWordBoundary(item, maxChars = 120)
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.Top
@@ -201,7 +206,7 @@ fun AppUpdateDialog(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = item,
+                                            text = displayItem,
                                             fontSize = 12.5.sp,
                                             lineHeight = 17.sp,
                                             color = ext.textSecondary
@@ -332,19 +337,13 @@ private fun cleanReleaseHighlights(raw: String): List<String> {
             val clean = trimmed.removePrefix("-").removePrefix("*").trim()
                 .replace("**", "")
                 .replace("__", "")
+                .replace("`", "")
 
             val isTechnical = technicalKeywords.any { clean.contains(it, ignoreCase = true) }
             if (isTechnical) continue
 
             if (clean.isNotBlank() && !clean.startsWith("http", ignoreCase = true)) {
-                // Shorten verbose bullet points to the core statement
-                val shortened = if (clean.length > 95) {
-                    val firstSentence = clean.substringBefore(". ")
-                    if (firstSentence.length in 20..95) firstSentence else clean.take(90).trimEnd() + "..."
-                } else {
-                    clean
-                }
-                items.add(shortened)
+                items.add(clean)
             }
         }
     }
@@ -354,9 +353,21 @@ private fun cleanReleaseHighlights(raw: String): List<String> {
             .map { it.trim() }
             .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("http", ignoreCase = true) && !it.startsWith("```") }
             .filter { line -> technicalKeywords.none { line.contains(it, ignoreCase = true) } }
-            .map { it.replace("**", "").replace("__", "") }
+            .map { it.replace("**", "").replace("__", "").replace("`", "") }
         items.addAll(fallbackLines.take(3))
     }
 
     return if (items.isNotEmpty()) items.distinct() else listOf("Bug fixes and performance improvements.")
+}
+
+private fun truncateOnWordBoundary(text: String, maxChars: Int): String {
+    if (text.length <= maxChars) return text
+    val firstSentence = text.substringBefore(". ")
+    if (firstSentence.length in 24..maxChars) {
+        return firstSentence.trimEnd('.', ' ') + "."
+    }
+    val slice = text.take(maxChars)
+    val lastSpace = slice.lastIndexOf(' ')
+    val cut = if (lastSpace > maxChars / 2) slice.substring(0, lastSpace) else slice
+    return cut.trimEnd(',', ';', ':', '—', '-', ' ', '.') + "…"
 }

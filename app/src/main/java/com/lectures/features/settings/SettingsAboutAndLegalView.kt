@@ -91,7 +91,7 @@ internal fun AboutAndLegalSettingsView(
                 AboutActionRow(
                     title = "Lectures App Releases",
                     subtitle = if (availableUpdate != null) {
-                        "Update available: v${availableUpdate.versionName} · Tap to install"
+                        "Update available: v${availableUpdate.versionName} · Tap to view release"
                     } else {
                         "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · Tap to check updates"
                     },

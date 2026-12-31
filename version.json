@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.0.0",
-  "releaseNotes": "Current stable release.",
+  "versionCode": 5,
+  "versionName": "1.0.1",
+  "releaseNotes": "Note Folders (Room v13), bundle-based timetable sync, Academic Calendar improvements, alarm vs. notification separation, and reliability fixes.",
   "downloadUrl": "https://github.com/mugmarp/mylectures-2/releases/latest"
 }

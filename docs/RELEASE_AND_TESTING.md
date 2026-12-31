@@ -12,8 +12,8 @@ Defined in [`app/build.gradle.kts`](../app/build.gradle.kts):
 |---|---|
 | `applicationId` | `com.lectures.must` |
 | `namespace` | `com.lectures` |
-| `versionCode` | `4` |
-| `versionName` | `1.0.0` |
+| `versionCode` | `5` |
+| `versionName` | `1.0.1` |
 | `compileSdk` | `36` (minor API level `1`) |
 | `minSdk` / `targetSdk` | `26` / `35` |
 | Release R8 / Shrink | `isMinifyEnabled = true`, `isShrinkResources = true`, `isCrunchPngs = false` |

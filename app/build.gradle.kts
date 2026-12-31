@@ -17,8 +17,8 @@ android {
     applicationId = "com.lectures.must"
     minSdk = 26
     targetSdk = 35
-    val defaultVersionCode = 4
-    val defaultVersionName = "1.0.0"
+    val defaultVersionCode = 5
+    val defaultVersionName = "1.0.1"
     val overrideVersionCode = (project.findProperty("versionCode") as? String)?.trim()?.toIntOrNull()
     val overrideVersionName = (project.findProperty("versionName") as? String)?.trim()?.takeIf { it.isNotBlank() }
     versionCode = overrideVersionCode ?: defaultVersionCode
