@@ -270,6 +270,41 @@ class PublishFirestoreTimetableTest(unittest.TestCase):
             self.assertTrue(result["dry_run"])
             self.assertEqual(client.writes, [])
 
+    def test_publish_same_release_preserves_previous_release_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            assets_dir = Path(tmp)
+            _write_valid_assets(assets_dir, include_hashes=True, draft_number=2)
+            local_meta = json.loads((assets_dir / "timetable_metadata.json").read_text(encoding="utf-8"))
+            same_id = local_meta["release_id"]
+            existing_meta = {
+                "release_id": same_id,
+                "previous_release_id": "2026-2027_semester1_draft1_aaaaaaaaaa",
+                "last_updated": 1797000000000,
+            }
+            client = FakeFirestoreClient(
+                {
+                    "timetable/metadata": existing_meta,
+                    "timetable_releases/previous": {"release_id": "2026-2027_semester1_draft1_aaaaaaaaaa"},
+                }
+            )
+            result = pub.publish_release(
+                client=client,
+                assets_dir=assets_dir,
+                bundle_url="https://raw.githubusercontent.com/mugmarp/mylectures-2/sha/app/src/main/assets/timetable_export.json",
+                calendar_changed=False,
+                teaching_changed=True,
+                verify_fn=lambda url, sha: sha,
+            )
+            self.assertEqual(
+                client.docs["timetable/metadata"]["previous_release_id"],
+                "2026-2027_semester1_draft1_aaaaaaaaaa",
+            )
+            self.assertEqual(
+                client.docs["timetable_releases/previous"]["release_id"],
+                "2026-2027_semester1_draft1_aaaaaaaaaa",
+            )
+            self.assertEqual(result["previous_release_id"], "2026-2027_semester1_draft1_aaaaaaaaaa")
+
     def test_rollback_restores_previous_and_saves_current_for_reversibility(self) -> None:
         current = {
             "release_id": "2026-2027_semester1_draft3_3333333333",

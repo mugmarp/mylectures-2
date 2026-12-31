@@ -489,6 +489,9 @@ def publish_release(
                 if archived_id:
                     metadata_doc["previous_release_id"] = archived_id
                     result["previous_release_id"] = archived_id
+            elif current_meta.get("previous_release_id") and not metadata_doc.get("previous_release_id"):
+                metadata_doc["previous_release_id"] = current_meta["previous_release_id"]
+                result["previous_release_id"] = current_meta["previous_release_id"]
 
         _archive_snapshot(client, metadata_doc, ts, also_set_previous=False)
         client.set_document("timetable/metadata", metadata_doc)

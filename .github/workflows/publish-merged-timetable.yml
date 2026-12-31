@@ -44,11 +44,16 @@ jobs:
         run: |
           set -euo pipefail
           ZERO_SHA="0000000000000000000000000000000000000000"
-          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "$ZERO_SHA" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+          if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "$ZERO_SHA" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            CHANGED=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
+          else
+            CHANGED=$(git diff-tree --no-commit-id --name-only -r -m --first-parent "$AFTER_SHA" || true)
+          fi
+
+          if [ -z "$CHANGED" ]; then
             CAL_CHANGED="true"
             TEACH_CHANGED="true"
           else
-            CHANGED=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
             echo "Changed files:"
             echo "$CHANGED"
             CAL_CHANGED=$(echo "$CHANGED" | grep -q '^app/src/main/assets/academic_calendar.json$' && echo "true" || echo "false")

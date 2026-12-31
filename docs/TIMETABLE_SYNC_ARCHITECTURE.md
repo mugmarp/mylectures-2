@@ -113,6 +113,8 @@ If a client observes a new `/timetable/metadata` trigger before the matching bun
 - **`.github/workflows/publish-merged-timetable.yml`:** Runs on push to `main` touching timetable or calendar assets (excluding `[skip-firestore-publish]` commits) so merged review PRs publish automatically using the merge commit's SHA.
 - **`.github/workflows/rollback-timetable.yml`:** Manual `workflow_dispatch` workflow accepting an optional `release_id` (blank restores `/timetable_releases/previous`) and `dry_run` (defaults to `true`).
 
+Repository prerequisite for `YELLOW` review PRs: enable **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**.
+
 ### Strict Publish Order (`tools/publish_firestore_timetable.py`)
 
 1. Validate local `academic_calendar.json`, `timetable_metadata.json`, and `timetable_export.json` (schema, unique `natural_key`, `total_sessions`, raw `bundle_sha256`).

@@ -841,8 +841,6 @@ class SettingsViewModel(
                     calendarReachable = calendarResult != com.lectures.core.sync.TimetableSyncWorker.Companion.CalendarSyncResult.UNAVAILABLE
 
                     val existingCount = repository.dao.getEntryCount()
-                    val localMeta = repository.getTimetableMetadata()
-                    val localContentHash = repository.etagStore.getLastSyncedContentHash()
 
                     val remoteRelease = when {
                         syncSource == com.lectures.core.sync.TimetableSyncSource.GITHUB_ONLY || hasCustomMetadataUrl -> {
@@ -858,68 +856,77 @@ class SettingsViewModel(
                     }
                     val remoteMeta = remoteRelease?.metadata
                     if (remoteRelease != null && remoteMeta != null) {
-                        val needsEntriesFetch = existingCount == 0 ||
-                            com.lectures.core.sync.TimetableSyncWorker.isNewerRelease(localMeta, localContentHash, remoteRelease)
-                        if (needsEntriesFetch) {
-                            var syncedEntries = 0
-                            val appDb = (application as? TimetableApplication)?.database
-                            if (syncSource == com.lectures.core.sync.TimetableSyncSource.FIRESTORE_COLLECTION) {
-                                syncedEntries = repository.syncRepository?.syncRemoteTimetableEntries() ?: 0
-                            } else if (dataLoader != null && appDb != null) {
-                                syncedEntries = com.lectures.core.sync.TimetableSyncWorker.syncEntriesFromHttp(
-                                    appContext = getApplication(),
-                                    dataLoader = dataLoader,
-                                    db = appDb,
-                                    overrideUrl = remoteRelease.bundleUrl,
-                                    expectedBundleSha256 = remoteRelease.bundleSha256
-                                )
-                            }
-                            if (syncedEntries > 0) {
-                                val resolvedMeta = remoteMeta.copy(
-                                    lastUpdated = if (remoteMeta.lastUpdated > 0L) remoteMeta.lastUpdated else System.currentTimeMillis(),
-                                    totalSessions = if (remoteMeta.totalSessions > 0) remoteMeta.totalSessions else syncedEntries
-                                )
-                                repository.updateTimetableMetadata(resolvedMeta)
-                                repository.etagStore.setLastSyncedRelease(
-                                    releaseId = remoteRelease.releaseId,
-                                    contentHash = remoteRelease.contentHash,
-                                    bundleSha256 = remoteRelease.bundleSha256
-                                )
-                                AlarmSyncCoordinator.resyncAll(
-                                    context = getApplication(),
-                                    repository = repository,
-                                    force = true,
-                                    preserveImminentExisting = true,
-                                    dispatcher = ioDispatcher,
-                                    reason = "manual_settings_sync"
-                                )
-                                remoteSynced = true
-                                entriesDownloaded = true
-                            } else if (existingCount == 0 && dataLoader != null) {
-                                val entries = dataLoader.loadFromAssets()
-                                if (entries.isNotEmpty()) {
-                                    dataLoader.replaceTimetableEntries(entries)
+                        com.lectures.core.sync.TimetableSyncWorker.withReleaseApplyLock {
+                            val lockedExistingCount = repository.dao.getEntryCount()
+                            val lockedLocalMeta = repository.getTimetableMetadata()
+                            val lockedContentHash = repository.etagStore.getLastSyncedContentHash()
+                            val needsEntriesFetch = lockedExistingCount == 0 ||
+                                com.lectures.core.sync.TimetableSyncWorker.isNewerRelease(lockedLocalMeta, lockedContentHash, remoteRelease)
+                            if (needsEntriesFetch) {
+                                var syncedEntries = 0
+                                val appDb = (application as? TimetableApplication)?.database
+                                if (syncSource == com.lectures.core.sync.TimetableSyncSource.FIRESTORE_COLLECTION) {
+                                    syncedEntries = repository.syncRepository?.syncRemoteTimetableEntries() ?: 0
+                                } else if (dataLoader != null && appDb != null) {
+                                    syncedEntries = com.lectures.core.sync.TimetableSyncWorker.syncEntriesFromHttp(
+                                        appContext = getApplication(),
+                                        dataLoader = dataLoader,
+                                        db = appDb,
+                                        overrideUrl = remoteRelease.bundleUrl,
+                                        expectedBundleSha256 = remoteRelease.bundleSha256
+                                    )
                                 }
-                                dataLoader.loadMetadataFromAssets()?.let { meta ->
-                                    val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
+                                if (syncedEntries > 0) {
+                                    val resolvedMeta = remoteMeta.copy(
+                                        lastUpdated = if (remoteMeta.lastUpdated > 0L) remoteMeta.lastUpdated else System.currentTimeMillis(),
+                                        totalSessions = if (remoteMeta.totalSessions > 0) remoteMeta.totalSessions else syncedEntries
+                                    )
                                     repository.updateTimetableMetadata(resolvedMeta)
+                                    repository.etagStore.setLastSyncedRelease(
+                                        releaseId = remoteRelease.releaseId,
+                                        contentHash = remoteRelease.contentHash,
+                                        bundleSha256 = remoteRelease.bundleSha256
+                                    )
+                                    AlarmSyncCoordinator.resyncAll(
+                                        context = getApplication(),
+                                        repository = repository,
+                                        force = true,
+                                        preserveImminentExisting = true,
+                                        dispatcher = ioDispatcher,
+                                        reason = "manual_settings_sync"
+                                    )
+                                    remoteSynced = true
+                                    entriesDownloaded = true
+                                } else if (lockedExistingCount == 0 && dataLoader != null) {
+                                    val entries = dataLoader.loadFromAssets()
+                                    if (entries.isNotEmpty()) {
+                                        dataLoader.replaceTimetableEntries(entries)
+                                    }
+                                    dataLoader.loadMetadataFromAssets()?.let { meta ->
+                                        val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
+                                        repository.updateTimetableMetadata(resolvedMeta)
+                                    }
+                                    repository.etagStore.setLastSyncedRelease(null, null, null)
+                                    assetFallbackLoaded = true
                                 }
-                                assetFallbackLoaded = true
+                            } else {
+                                remoteSynced = true
                             }
-                        } else {
-                            remoteSynced = true
                         }
                     } else if (dataLoader != null && (repository.syncRepository == null || existingCount == 0)) {
-                        val entries = dataLoader.loadFromAssets()
-                        if (entries.isNotEmpty()) {
-                            dataLoader.replaceTimetableEntries(entries)
+                        com.lectures.core.sync.TimetableSyncWorker.withReleaseApplyLock {
+                            val entries = dataLoader.loadFromAssets()
+                            if (entries.isNotEmpty()) {
+                                dataLoader.replaceTimetableEntries(entries)
+                            }
+                            val meta = dataLoader.loadMetadataFromAssets()
+                            if (meta != null) {
+                                val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
+                                repository.updateTimetableMetadata(resolvedMeta)
+                            }
+                            repository.etagStore.setLastSyncedRelease(null, null, null)
+                            assetFallbackLoaded = true
                         }
-                        val meta = dataLoader.loadMetadataFromAssets()
-                        if (meta != null) {
-                            val resolvedMeta = if (meta.lastUpdated > 0L) meta else meta.copy(lastUpdated = System.currentTimeMillis())
-                            repository.updateTimetableMetadata(resolvedMeta)
-                        }
-                        assetFallbackLoaded = true
                     }
 
                     if (calendarUpdated && !entriesDownloaded) {

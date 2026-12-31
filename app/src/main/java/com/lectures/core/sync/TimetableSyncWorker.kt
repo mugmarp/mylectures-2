@@ -285,6 +285,9 @@ class TimetableSyncWorker(
             )
         }
 
+        internal suspend fun <T> withReleaseApplyLock(block: suspend () -> T): T =
+            releaseApplyMutex.withLock { block() }
+
         private suspend fun applyReleaseEntriesAndMetadata(
             appContext: Context,
             app: TimetableApplication,

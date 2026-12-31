@@ -240,7 +240,16 @@ jobs:
               fh.write("\n".join(lines) + "\n")
           PY
 
-          TITLE="chore(sync): review timetable update (${{ steps.sync.outputs.release_id || 'pending' }})"
+          CAL_CHANGED="${{ steps.sync.outputs.calendar_changed }}"
+          TEACH_CHANGED="${{ steps.sync.outputs.teaching_changed }}"
+          REL_ID="${{ steps.sync.outputs.release_id }}"
+          if [ "$CAL_CHANGED" = "true" ] && [ "$TEACH_CHANGED" = "true" ]; then
+            TITLE="chore(sync): review calendar & timetable update (${REL_ID:-pending})"
+          elif [ "$CAL_CHANGED" = "true" ]; then
+            TITLE="chore(sync): review academic calendar update"
+          else
+            TITLE="chore(sync): review timetable update (${REL_ID:-pending})"
+          fi
           EXISTING_PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
           if [ -n "$EXISTING_PR" ]; then
             gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file "$PR_BODY"
