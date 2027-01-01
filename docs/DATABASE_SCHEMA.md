@@ -1,7 +1,7 @@
 # Database Schema — Lectures
 
 **Application Name**: **Lectures**  
-**Author**: **Mark Paul M**  
+**Author**: **Mark Paul Mugendawala**  
 **GitHub**: [@mugmarp](https://github.com/mugmarp) • **Email**: [markpaulmu@gmail.com](mailto:markpaulmu@gmail.com)
 
 This document details the local database architecture implemented using **AndroidX Room** (SQLite) in **Lectures**.

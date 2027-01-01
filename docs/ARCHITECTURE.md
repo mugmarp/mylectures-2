@@ -1,7 +1,7 @@
 # Architecture Guide — Lectures
 
 **Application Name**: **Lectures**  
-**Author**: **Mark Paul M**  
+**Author**: **Mark Paul Mugendawala**  
 **GitHub**: [@mugmarp](https://github.com/mugmarp) • **Email**: [markpaulmu@gmail.com](mailto:markpaulmu@gmail.com)
 
 ---
@@ -39,7 +39,7 @@
 1. **Unidirectional Data Flow (UDF)**:
    * UI elements emit user events up to the ViewModel.
    * ViewModels process business logic, interact with the Repository, and expose immutable `StateFlow<UiState>`.
-   * UI Composables observe state via `.collectAsState` and update declaratively.
+   * UI Composables observe state via `collectAsStateWithLifecycle()` and update declaratively.
 2. **Offline-First Storage**:
    * The app is fully operational without an internet connection.
    * Schedule data, custom activities, lecture notes, and tasks are stored in a local SQLite database via AndroidX Room.
@@ -71,9 +71,9 @@
 * **`TimetableRepository`**:
   * Single source of truth coordinating Room DAOs, DataStore/SharedPreferences, `AlarmSyncCoordinator`, `AttachmentStore`, and `SyncRepository`.
   * Employs `getLocalSchedule(programme)` which resolves programme aliases, queries Room candidate entries via `getScheduleCandidates`, filters by `entryMatchesGroup`, and runs deterministic in-memory deduplication.
-* **Strict Non-Destructive Migrations (`AppDatabase` v12)**:
-  * Guarantees preservation of student notes, coursework deadlines, and custom activities across upgrades.
-  * Uses `fallbackToDestructiveMigrationFrom(true, 1)` with explicit migrations `MIGRATION_2_3` through `MIGRATION_11_12`, adding `AttachmentStore` relative paths (`attachmentPath`), soft-delete tombstones (`isDeleted`), UUID deduplication (`clientUuid`), and multi-tenant isolation (`ownerId`).
+* **Strict Non-Destructive Migrations (`AppDatabase` v13)**:
+  * Guarantees preservation of student notes, note folders, coursework deadlines, and custom activities across upgrades.
+  * Uses `fallbackToDestructiveMigrationFrom(true, 1)` with explicit migrations `MIGRATION_2_3` through `MIGRATION_12_13`, adding `AttachmentStore` relative paths (`attachmentPath`), soft-delete tombstones (`isDeleted`), UUID deduplication (`clientUuid`), multi-tenant isolation (`ownerId`), and nested `note_folders` (`folderId`).
 * **`DataLoader`**:
   * Copies `app/src/main/assets/mustime_prepopulated.db` on first install via `Room.databaseBuilder(...).createFromAsset(...)`, falls back to parsing `timetable_export.json` if `entryCount == 0`, and seeds `timetable_metadata` plus a first-launch sample note and assignment (`ETagStore` tracks HTTP sync headers separately).
 
@@ -105,14 +105,14 @@
 
 * **`AlarmScheduler` & `TaskAlarmScheduler`** (`com.lectures.core.alarm`):
   * Use deterministic collision-resistant request codes rather than raw 32-bit `hashCode()`, `PendingIntent.FLAG_IMMUTABLE`, Doze-safe `setExactAndAllowWhileIdle` (with graceful inexact fallback when exact alarm permission is denied), and `BootReceiver` / `AlarmSyncCoordinator` recovery.
-* **`AlarmReceiver`, `ClassAlarmReceiver`, `TaskReminderReceiver`, `TaskActionReceiver`**:
+* **`ClassAlarmReceiver`, `DailyReminderReceiver`, `TaskReminderReceiver`, `TaskActionReceiver`**:
   * Guard `goAsync()` background work with bounded `withTimeout(...)` limits inside Android's broadcast execution window.
 * **`TimetableSyncWorker`** (`androidx.work.WorkManager`):
   * Periodically syncs remote timetable updates (12h cadence), flushes queued anonymous feedback, and throttles release notifications to every 36 hours.
 
 ---
 
-## 4. Obsidian-Grade Markdown Notes & Attachments
+## 4. Markdown Notes, Folders & Attachments
 
 * **`MarkdownUtils` (`features/notes/MarkdownUtils.kt`)**:
   * **AST Block Parser (`parseBlocks`)**: Parses multi-line Obsidian callouts (`CalloutType`), GitHub-flavored tables (`MarkdownBlock.Table`), math blocks (`$$...$$`), standalone inline images (`MarkdownBlock.Image`), H1–H6 headers, bulleted/numbered lists, checklists, fenced code blocks, and dividers into strongly typed sealed classes.
@@ -132,7 +132,7 @@
 * **`AuthRepository` (`core/auth/AuthRepository.kt`)**:
   * Integrates Google Sign-In via Jetpack `CredentialManager` (`GetSignInWithGoogleOption`) and Firebase Auth without relying on unprovisioned anonymous authentication.
 * **`SyncRepository` & `SyncConflictResolver` (`core/sync/`)**:
-  * Bidirectional synchronization between local Room SQLite (`ownerId`-scoped) and Firestore (`/users/{uid}/notes|events|assignments|settings`), attaching snapshot error listeners, promoting guest-mode records on first sign-in, merging simultaneous note edits with inline conflict dividers (`--- [Offline Draft from This Device] ---` / `--- [Conflicting Revision from Remote Device] ---`), and purging signed-out user data via `purgeUserDataOnSignOut(uid)`.
+  * Bidirectional synchronization between local Room SQLite (`ownerId`-scoped) and Firestore (`/users/{uid}/notes|folders|events|assignments|settings`), attaching snapshot error listeners, promoting guest-mode records on first sign-in, merging simultaneous note edits with inline conflict dividers (`--- [Offline Draft from This Device] ---` / `--- [Conflicting Revision from Remote Device] ---`), and purging signed-out user data via `purgeUserDataOnSignOut(uid)`.
 * **`FeedbackManager` (`features/feedback/FeedbackManager.kt`)**:
   * Submits anonymous feedback to Firestore `/feedback/{feedbackId}` bounded by `withTimeoutOrNull(1200L)` so offline submissions queue immediately into `pending_feedback_retry_queue` for retry on launch.
 
@@ -150,7 +150,7 @@
 ## 7. Automated Verification & Visual Regression Architecture
 
 The test suite under `app/src/test/java/com/lectures/` covers these verification layers:
-* **Security, Sync & Persistence**: Firestore rules parity, multi-user sync & conflict resolution (`Phase1SecurityAndSyncAuditTest`, `SyncConflictResolverTest`, `Phase2BundleSyncTest`), Room schema migrations v2–v12, and DataStore/prefs consistency (`Phase2PersistenceAndMigrationTest`, `DatabaseMigrationTest`).
+* **Security, Sync & Persistence**: Firestore rules parity, multi-user sync & conflict resolution (`Phase1SecurityAndSyncAuditTest`, `SyncConflictResolverTest`, `Phase2BundleSyncTest`), Room schema migrations v2–v13, and DataStore/prefs consistency (`Phase2PersistenceAndMigrationTest`, `DatabaseMigrationTest`).
 * **Scheduling, Alarms & Domain Logic**: Deterministic alarm/boot recovery, academic-phase pausing, permission non-nagging, Calendar/Room/Markdown/Attachment/`InAppUpdateManager` suites (`Phase2AlarmPauseTest`, `Phase3CalendarSyncTest`, `Phase3AlarmAndNotificationTest`, `Phase4DomainAndUpdaterTest`, `NotesAndSettingsFixesTest`).
 * **Adaptive UI & Visual Snapshots**: Compose CUJs across phone (`320dp`/`360dp`), foldable (`674x841`), and desktop (`1280x800` + `fontScale = 1.5f`) qualifiers (`Phase5UiAndAdaptiveTabletTest`, `Phase6CUiPolishTest`, `DesktopAdaptiveLayoutTest`, `RoborazziVisualSnapshotTest`).
 * **Build Hardening & Policy**: R8/ProGuard keep rules, manifest/export/Play Policy compliance, and release APK assembly (`Phase6BuildHardeningAndPlayPolicyTest`).

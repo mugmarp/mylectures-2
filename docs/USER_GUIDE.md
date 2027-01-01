@@ -1,7 +1,7 @@
 # User Guide — Lectures
 
 **Application Name**: **Lectures**  
-**Author**: **Mark Paul M**  
+**Author**: **Mark Paul Mugendawala**  
 **GitHub**: [@mugmarp](https://github.com/mugmarp) • **Email**: [markpaulmu@gmail.com](mailto:markpaulmu@gmail.com)
 
 Welcome to **Lectures**! This user manual walks you through all the academic features on your Android device.
@@ -9,7 +9,7 @@ Welcome to **Lectures**! This user manual walks you through all the academic fea
 ---
 
 > ### ⚠️ Notice of Non-Affiliation
-> Lectures is an independently developed academic student companion created by Mark Paul M. **Lectures is NOT an official app of, nor is it endorsed by, affiliated with, or sponsored by Mbarara University of Science and Technology (MUST).** Always check official university sources — [timetable.must.ac.ug](https://timetable.must.ac.ug) and the [student portal](https://systems.must.ac.ug) — for schedule announcements, test dates, and room changes.
+> Lectures is an independently developed academic student companion created by Mark Paul Mugendawala. **Lectures is NOT an official app of, nor is it endorsed by, affiliated with, or sponsored by Mbarara University of Science and Technology (MUST).** Always check official university sources — [timetable.must.ac.ug](https://timetable.must.ac.ug) and the [student portal](https://systems.must.ac.ug) — for schedule announcements, test dates, and room changes.
 
 ---
 
@@ -58,7 +58,7 @@ Need to check when a friend has a lecture or verify a room without disrupting yo
 
 ## 4. Writing & Structuring Notes with Obsidian Markdown
 
-Lectures features a full Obsidian-grade Markdown editor with real-time Live Preview:
+Lectures includes a Markdown editor with live syntax highlighting and real-time preview:
 
 1. **Focused Write, Preview & Desktop Split Modes**:
    * On phones, switch between **Write** and **Preview**. On wide tablets and desktops, use **Split** for side-by-side live editing and rendered Markdown preview, alongside a docked Inspector sidebar.
@@ -119,7 +119,7 @@ Lectures features a full Obsidian-grade Markdown editor with real-time Live Prev
 1. Tap the **Tasks** tab in the bottom floating dock.
 2. **Weekly Progress Dashboard**:
    * View your total task completion percentage.
-   * Completed tasks are highlighted in **emerald green**, while pending tasks are represented in **blue**.
+   * Completed tasks are highlighted in **emerald green**, while pending tasks follow your selected **theme accent color**.
    * Inspect the daily bar chart from Monday to Sunday to balance your academic workload.
 3. **Adding an Assignment**:
    * Tap the **Add Task** button (or press `Ctrl+N` on desktop).

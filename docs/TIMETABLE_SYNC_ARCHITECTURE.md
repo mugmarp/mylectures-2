@@ -135,7 +135,7 @@ Pinning `bundle_url` to an immutable `<COMMIT_SHA>` prevents branch-cache stalen
 
 ## 7. Metadata Contract
 
-Fields published to `/timetable/metadata` and `app/src/main/assets/timetable_metadata.json`:
+Fields published to `/timetable/metadata` and `app/src/main/assets/timetable_metadata.json` by the CI sync workflow *(note: the currently checked-in bundled `timetable_metadata.json` only carries the base fields `version_label`, `status`, `is_final`, `draft_number`, `academic_year`, `semester`, `release_notes`, `source`, `total_sessions`, and `last_updated` until a sync workflow run writes the full envelope below)*:
 
 ```json
 {

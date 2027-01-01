@@ -1,7 +1,7 @@
 # Features Specification — Lectures
 
 **Application Name**: **Lectures**  
-**Author**: **Mark Paul M**  
+**Author**: **Mark Paul Mugendawala**  
 **GitHub**: [@mugmarp](https://github.com/mugmarp) • **Email**: [markpaulmu@gmail.com](mailto:markpaulmu@gmail.com)
 
 This document details the functional specifications, user interface behaviors, and business rules implemented across all screens in **Lectures**.
@@ -15,7 +15,7 @@ This document details the functional specifications, user interface behaviors, a
   * Displays the `"Timetable"` title alongside the active programme code badge (e.g. `BSE II`) and semester week subtitle (e.g. `Week 7 · Sem 1`).
   * Fast-access action buttons: **Free Rooms** pill (visible in compact/mobile bar when the navigation rail is inactive) and **Academic Info** menu button (which opens `AcademicProfileSheet` with quick access to **Change Programme** and **Settings & Appearance**).
 * **Intelligent Timetable Filtering & Track Support**:
-  * Cross-program and cross-faculty shared lectures are seamlessly surfaced via `entryMatchesGroup` and canonical alias mapping.
+  * Cross-program and cross-faculty shared lectures are resolved via `entryMatchesGroup` and canonical alias mapping.
   * **Specialised Academic Tracks**: Programmes with curriculum specialisations support dedicated tracks:
     * `BS` (Science Education):
       * Year I: `BS BIOLOGICAL I`, `BS CHEM MATHS I`, `BS PHYSICAL I`
@@ -26,7 +26,7 @@ This document details the functional specifications, user interface behaviors, a
     * `DLT` (Science Laboratory Technology): Year I (`DLT I`) and Year II tracks: `DLT BIOLOGY II`, `DLT CHEMISTRY II`, `DLT PHYSICS II`. Synthetic empty `DLT II` has been eliminated.
     * `BBA` (Business Administration): Year I (`BBA I`), Year II (`BBA II`), and Year III specializations: `ACCOUNTING`, `BANKING AND FINANCE`, `HUMAN RESOURCE`, `MARKETING`, `PROCUREMENT`. Synthetic empty `BBA III` has been eliminated.
     * `BPCD` (Planning & Community Development): Year I (`BPCD I`), Year II (`BPCD II`), and Year III tracks: `SUSTAINABLE RURAL DEVELOPMENT`, `URBAN POLICY`. Synthetic empty `BPCD III` has been eliminated.
-  * **Dynamic Zero-Drift Class Counts**: Entry counts in onboarding and profile switching are derived directly from the timetable database (`filterTimetable`) rather than stale hardcoded maps.
+  * **Dynamic Class Counts**: Entry counts in onboarding and profile switching are derived directly from the timetable database (`filterTimetable`) rather than hardcoded maps.
   * **Contextual Guidance & Tailored Cohorts**:
     * Clinical medical programmes (`DCM`, `DEM`, `DCAM`) clearly inform students of hospital clinical rotations for unscheduled terms.
     * For programmes where specific academic years are absent from the central timetable (such as `BGWH` which only has Year III scheduled in this export), the onboarding and profile switcher restrict selection to genuine class groups (`BGWH III`), preventing confusing 0-entry choices.
@@ -90,7 +90,7 @@ This document details the functional specifications, user interface behaviors, a
 
 ---
 
-## 3. 📝 Obsidian-Grade Markdown Lecture Notes
+## 3. 📝 Markdown Lecture Notes & Folders
 
 ### A. Notes Dashboard (`NotesScreen`)
 * **Real-Time Search & Course Filtering**: Search across note titles and content with horizontal course pill selectors (`All Notes`, `BCS 2101`, `BIT 2104`...).
@@ -160,8 +160,8 @@ The Academic Calendar bridges official university milestones, Uganda public holi
   * Implemented as a read-only `ExposedDropdownMenuBox` populating exclusively from the student's enrolled academic courses.
   * Eliminates free text typing, typos, or malformed course unit codes.
 * **Task Progress Dashboard (`TaskProgressDashboard.kt`)**:
-  * **Visual Color Contrast**: Pending tasks are represented in blue (`Color(0xFF3B82F6)` / `Color(0xFFDBEAFE)`), while completed tasks are represented in emerald green (`Color(0xFF10B981)`).
-  * **Progress Bar**: Dual-color bar where completed progress fills in emerald green over the blue pending background.
+  * **Visual Color Contrast**: Pending tasks follow the active theme accent (`MaterialTheme.colorScheme.primary`), while completed tasks use semantic emerald green.
+  * **Progress Bar**: Dual-color bar where completed progress fills in emerald green over the theme accent pending background.
   * **Weekly Breakdown Stacked Bar Chart**: Visualizes completed vs pending tasks for each day from Monday to Sunday.
 * **Notification Permission Prompt**:
   * Includes an explicit `X` dismissal button (`isNotificationBannerDismissed`) and a direct fallback to Android App Notification Settings (`Settings.ACTION_APP_NOTIFICATION_SETTINGS`).
@@ -175,7 +175,7 @@ The Academic Calendar bridges official university milestones, Uganda public holi
 * **Coverage**: **93 rooms across 7 buildings and 2 campuses**, derived from the university's
   own room allocation timetable (2026/2027 Semester I).
 * **3-Pane Wide Workspace (`>= 960dp` pane width)**: Displays a dedicated Filter Rail, multi-column Room Grid, and docked Room Schedule Inspector side-by-side without blocking dialogs.
-* **Compact Pill Search Bar**: Sleek 44dp height with a 24dp border radius pill shape, featuring instant room code search (e.g. `L1`, `LR2`, `Lab`, `IMS`) with one-tap clear affordance.
+* **Compact Pill Search Bar**: `48.dp` minimum height (`defaultMinSize(minHeight = 48.dp)`) with a `24.dp` pill border radius, featuring instant room code search (e.g. `L1`, `LR2`, `Lab`, `IMS`) with one-tap clear affordance.
 * **Dual-Segment Location Bar**: A prominent elevated card located directly below the search bar that cleanly decouples spatial location from status attributes:
   * **Left Segment (`📍 Campus`)**: Interactive dropdown selecting `All Campuses`, `Kihumuro Campus`, or `Town Campus` with live building counts and faculty default indicator (`★`).
   * **Right Segment (`🏢 Building`)**: Interactive dropdown dynamically repopulating buildings based on the selected campus (e.g. `Science Block`, `FCI Building`, `IMS`, `FAST`, `Clinical / Hospital`) with room counts per venue.
@@ -206,11 +206,11 @@ The Academic Calendar bridges official university milestones, Uganda public holi
   * Clean, typography-first card displaying enrolled degree, cohort code, and faculty with rapid **Switch** reconfiguration.
 * **Single Unified Appearance & Theme Flow**:
   * Theme controls live exclusively in **Settings → Appearance & Theme**, eliminating redundant quick toggles elsewhere in the app.
-  * Visual card previews for **Light**, **Dark**, and **System** modes, paired with 5 Material 3 accent color swatches (*Royal Blue*, *Emerald*, *Violet*, *Amber*, *Ocean Teal*) and a **Live Study Preview** card confirming WCAG contrast.
+  * Visual card previews for **Light**, **Dark**, and **System** modes, paired with 5 Material 3 accent color swatches (*Royal Blue*, *Emerald*, *Violet*, *Amber*, *Ocean Teal*) and programmatic WCAG AA foreground contrast (`contrastOnColor()` in `Theme.kt`).
 * **Notifications, Digest & Sound Delivery**:
   * Master **Class & Task Reminders** switch, class lead time presets (10m–60m + Custom), task lead times (1h–1d), daily 7:30 AM **Morning Schedule Digest** toggle, exact-alarm diagnostic banner, and 1-tap Android channel sound/vibration settings.
 * **Developer, Feedback, Legal & Data Controls**:
-  * Independent developer attribution (**MUGENDAWALA MARK PAUL**), non-affiliation disclaimer, terms of service, local-first privacy policy, **`Share Anonymous Diagnostics`** opt-out switch, anonymous feedback sheet with offline retry queue (`pending_feedback_retry_queue`), offline JSON data export (`lectures_backup_YYYYMMDD.json`) and **Import Data Backup (JSON)** restore, and guarded note/task/activity reset dialogs.
+  * Independent developer attribution (**Mark Paul Mugendawala**), non-affiliation disclaimer, terms of service, local-first privacy policy, **`Share Anonymous Diagnostics`** opt-out switch, anonymous feedback sheet with offline retry queue (`pending_feedback_retry_queue`), offline JSON data export (`lectures_backup_YYYYMMDD.json`) and **Import Data Backup (JSON)** restore, and guarded note/task/activity reset dialogs.
 
 ---
 
@@ -218,7 +218,7 @@ The Academic Calendar bridges official university milestones, Uganda public holi
 
 * **Offline-First Guest Mode**: The entire app functions with zero network connection and no account required.
 * **Jetpack Credential Manager Sign-In**: Optional Google Sign-In with official Google Identity services and dedicated Account workspace screen (`AccountScreen`), including **Delete Cloud Backup Data** (with optional local wipe) and **Sign Out** with local user-data purge.
-* **Bidirectional Cloud Sync**: Automatically backs up lecture notes, assignments, custom calendar activities, and schedule preferences to owner-scoped Firestore documents (`/users/{uid}/...`).
+* **Bidirectional Cloud Sync**: Automatically backs up lecture notes, note folders, assignments, custom calendar activities, and schedule preferences to owner-scoped Firestore documents (`/users/{uid}/...`).
 * **Smart Conflict Resolution**: Client timestamp tracking merges offline changes cleanly, preserves concurrent note edits inline inside the same note using `--- [Offline Draft from This Device] ---` / `--- [Conflicting Revision from Remote Device] ---` dividers, and enforces strict `ownerId` isolation on sign-out.
 * **Offline Export, Import & Sync Controls**: Preserved local record counts, on-demand **Sync Now** / **Sync Cloud**, and local JSON backup export & import restore.
 

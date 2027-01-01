@@ -2,7 +2,7 @@
 
 **Effective Date**: September 30, 2026  
 **Application Name**: **Lectures**  
-**Author**: **MUGENDAWALA MARK PAUL**  
+**Author**: **Mark Paul Mugendawala**  
 **GitHub**: [@mugmarp](https://github.com/mugmarp)  
 **Contact Email**: [markpaulmu@gmail.com](mailto:markpaulmu@gmail.com)
 
@@ -11,7 +11,7 @@
 ## 1. ⚠️ Institutional Non-Affiliation Disclaimer
 
 1.1. **Independent Creation**:  
-**Lectures** is an independently conceived, designed, and developed academic companion application created by **MUGENDAWALA MARK PAUL**.
+**Lectures** is an independently conceived, designed, and developed academic companion application created by **Mark Paul Mugendawala** (the "Developer").
 
 1.2. **No Official Affiliation or Endorsement**:  
 **Lectures is NOT an official application of, nor is it endorsed by, affiliated with, sponsored by, authorized by, or in any way officially connected to Mbarara University of Science and Technology (MUST) or any other academic university, institution, faculty, department, or administrative entity.**
@@ -37,7 +37,7 @@ Users agree to use Lectures in compliance with all applicable local, national, a
 ## 3. Disclaimer of Warranties ("AS IS")
 
 3.1. **No Warranty**:  
-To the maximum extent permitted by applicable law, Lectures is provided on an **"AS IS"** and **"AS AVAILABLE"** basis. The developer (**Mark Paul M**) disclaims all warranties of any kind, whether express, statutory, or implied, including but not limited to the implied warranties of merchantability, fitness for a particular purpose, and non-infringement.
+To the maximum extent permitted by applicable law, Lectures is provided on an **"AS IS"** and **"AS AVAILABLE"** basis. The Developer (**Mark Paul Mugendawala**) disclaims all warranties of any kind, whether express, statutory, or implied, including but not limited to the implied warranties of merchantability, fitness for a particular purpose, and non-infringement.
 
 3.2. **Schedule & Alarm Reliability**:  
 The developer does not guarantee that the application will operate error-free, uninterrupted, or without delays. While every reasonable effort is made to maintain schedule fidelity, the developer assumes no legal liability for:
@@ -50,7 +50,7 @@ The developer does not guarantee that the application will operate error-free, u
 
 ## 4. Limitation of Liability
 
-Under no circumstances shall the developer (**Mark Paul M**) be held liable for any direct, indirect, incidental, special, consequential, or punitive damages arising from the use of, or inability to use, this application, even if advised of the possibility of such damages.
+Under no circumstances shall the Developer (**Mark Paul Mugendawala**) be held liable for any direct, indirect, incidental, special, consequential, or punitive damages arising from the use of, or inability to use, this application, even if advised of the possibility of such damages.
 
 ---
 
@@ -81,9 +81,11 @@ Students may use the entire app offline in Guest mode with zero account linkage.
 
 ---
 
-## 6. Intellectual Property Rights
+## 6. Open-Source License & Data Attribution
 
-All rights, titles, and interests in and to **Lectures**, including but not limited to application architecture, software code, UI design systems, icons, graphics, and documentation, are the exclusive intellectual property of **Mark Paul M** .
+The source code and documentation for **Lectures** are made available under the **MIT License** (see the repository [`LICENSE`](../LICENSE) file for the full terms).
+
+The MIT License does **not** cover publicly published university timetable, room allocation, or academic calendar datasets (`timetable_export.json`, `academic_calendar.json`, `mustime_prepopulated.db`), which originate from MUST's public portals (`timetable.must.ac.ug`). Third-party libraries, fonts, institutional names, course codes, and trademarks remain the property of their respective owners.
 
 ---
 
@@ -92,6 +94,6 @@ All rights, titles, and interests in and to **Lectures**, including but not limi
 The developer reserves the right to modify these Regulations and Terms at any time. Updates will be reflected in application releases and in this repository.
 
 For questions or inquiries regarding these terms, please contact:
-* **Developer**: Mark Paul M
+* **Developer**: Mark Paul Mugendawala
 * **Email**: [markpaulmu@gmail.com](mailto:markpaulmu@gmail.com)
 * **GitHub**: [https://github.com/mugmarp](https://github.com/mugmarp)

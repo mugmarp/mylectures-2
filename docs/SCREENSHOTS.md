@@ -47,7 +47,7 @@ All screens from the current release, grouped by feature area (previous screensh
 
 ## Adaptive & Desktop Snapshots (Roborazzi)
 
-Automated visual regression baselines in [`app/src/test/screenshots/`](../app/src/test/screenshots/) (`RoborazziVisualSnapshotTest`) cover multi-form-factor views including Settings (`Phone`, `Tablet Dark`, `Desktop Dark 1.5× fontScale`), Welcome (`Phone`), and the Desktop `Split` Note Editor (the 3-pane desktop `VacantRoomsScreen` and `Notes` workspace are candidates for fresh captures once post-fix builds run):
+Automated visual regression baselines in [`app/src/test/screenshots/`](../app/src/test/screenshots/) (`RoborazziVisualSnapshotTest`) cover multi-form-factor views including Settings (`Phone`, `Tablet Dark`, `Desktop Dark 1.5× fontScale`), Welcome (`Phone`), and the Desktop `Split` Note Editor (the 3-pane desktop `VacantRoomsScreen` and `Notes` workspace are candidates for future captures):
 
 | | |
 |---|---|

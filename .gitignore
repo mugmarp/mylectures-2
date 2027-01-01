@@ -33,3 +33,8 @@ keystore.properties
 # Firebase CLI output
 firepit-log.txt
 *-debug.log
+
+# Local workspace artifacts and uploaded chat assets
+.aistudio/
+public/
+

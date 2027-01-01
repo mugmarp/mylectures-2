@@ -371,7 +371,7 @@ class SettingsReorganizationAndAdaptiveTest {
         }
 
         composeRule.onNodeWithText("Anonymous Feedback & Bugs").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Stateless").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Anonymous").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Non-Affiliation Disclaimer").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Privacy Policy").performScrollTo().assertIsDisplayed()
 

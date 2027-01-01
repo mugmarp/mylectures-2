@@ -15,7 +15,7 @@
   1. **Remote Timetable Broadcast:** Read-only distribution of published university schedules and timetable version metadata.
   2. **Pseudonymous Telemetry:** Heartbeat metrics tracking app health, active programmes, and Android API levels without collecting personal information.
   3. **Anonymous In-App Feedback:** Ingestion of student bug reports, missing courses, and venue discrepancy submissions.
-  4. **Multi-Device User Sync (Authenticated Only):** Personal lecture notes, custom study events, coursework deadlines, and user preferences.
+  4. **Multi-Device User Sync (Authenticated Only):** Personal lecture notes, note folders, custom study events, coursework deadlines, and user preferences.
 
 > ⚠️ **CRITICAL APP IDENTITY RULE**:  
 > The application is named **Lectures**. Do **NOT** revert to, display, or reference the legacy development moniker ("MUSTIME") in user-facing UI, documentation, notifications, or cloud metadata.
@@ -156,7 +156,7 @@ The client's `SyncRepository` and `TimetableVersionResolver` continuously listen
 
 ## 4. University Timetable Group Mapping Contract
 
-The client contains a comprehensive curriculum and domain matcher (`TimetableMatcher.kt` and `FacultyData.kt`). Any scraper, script, or Cloud Function populating the `/timetable` Firestore collection must adhere to the following normalization guidelines:
+The client contains a curriculum and domain matcher (`TimetableMatcher.kt` and `FacultyData.kt`). Any scraper, script, or Cloud Function populating the `/timetable` Firestore collection must adhere to the following normalization guidelines:
 
 ### 4.1 Specialization Track Groups (DO NOT SYNTHESIZE FAKE PARENTS)
 The university timetable portal publishes sessions under specific track cohorts. Do **NOT** merge these into synthetic umbrella groups (e.g. do not create `BS I`, `BS II`, `BS III`, `DLT II`, `BBA III`, or `BPCD III`). Maintain the actual cohort names:
@@ -196,7 +196,7 @@ When ingesting new HTML tables from `timetable.must.ac.ug`:
 ### 5.2 Conflict Resolution & Tombstones (`SyncConflictResolver.kt`)
 - **Strategy:** Additive Union with Last-Write-Wins (LWW) based on `updatedAt` / `updated_at`.
 - **Lecture Notes Safety:** If both client and remote edited distinct non-empty content on the exact same lecture slot (`naturalKey`), `SyncConflictResolver` preserves both contributions inside a unified note using explicit inline dividers (`--- [Offline Draft from This Device] ---` or `--- [Conflicting Revision from Remote Device] ---`) rather than overwriting or orphaning the slot key.
-- **Tombstones:** Soft deletions write `isDeleted = true` (`is_deleted = true`) and update `updatedAt` (`updated_at` timestamp; there is no separate `deletedAt` column). Whenever a full sync completes with `pushFailures == 0`, tombstones older than 30 days are pruned across all three user entities via `purgeNoteTombstones()`, `customEventDao().purgeTombstones()`, and `assignmentDao().purgeTombstones()`.
+- **Tombstones:** Soft deletions write `isDeleted = true` (`is_deleted = true`) and update `updatedAt` (`updated_at` timestamp; there is no separate `deletedAt` column). Whenever a full sync completes with `pushFailures == 0`, tombstones older than 30 days are pruned across all four user entities via `purgeNoteTombstones()`, `noteFolderDao().purgeTombstones()`, `customEventDao().purgeTombstones()`, and `assignmentDao().purgeTombstones()`.
 
 ---
 
@@ -213,7 +213,7 @@ The Android client bundles `app/src/main/assets/mustime_prepopulated.db` for zer
 
 ## 7. Operational Checklist for Incoming Engineers
 
-- [ ] **Rules Deployment:** When editing `firestore.rules`, deploy immediately using `deploy_firebase` or Firebase CLI (`firebase deploy --only firestore:rules`).
+- [ ] **Rules Deployment:** When editing `firestore.rules`, deploy immediately using the Firebase CLI (`firebase deploy --only firestore:rules`).
 - [ ] **App Check Verification:** Debug builds register `DebugAppCheckProviderFactory` via reflection in `TimetableApplication` (keeping debug artifacts off release classpaths); release builds enforce `PlayIntegrityAppCheckProviderFactory`. Register a debug token (`FIREBASE_APPCHECK_DEBUG_TOKEN`) when testing with enforcement enabled. Note that the Secrets Gradle Plugin is disabled in `app/build.gradle.kts`.
 - [ ] **Index Verification:** The client executes single-document lookups and snapshot listeners. No composite queries requiring complex indexing are mandated by default. If adding queries with multiple `where` and `orderBy` clauses, generate the required composite indexes in `firestore.indexes.json`.
-- [ ] **Build & Verification Gate:** Always run `gradle :app:testDebugUnitTest`, `gradle :app:verifyRoborazziDebug`, `gradle :app:assembleRelease`, and `compile_applet` after modifying Kotlin data classes, Firestore mapping extensions, or UI components.
+- [ ] **Build & Verification Gate:** Always run `gradle :app:testDebugUnitTest`, `gradle :app:verifyRoborazziDebug`, and `gradle :app:assembleRelease` after modifying Kotlin data classes, Firestore mapping extensions, or UI components.

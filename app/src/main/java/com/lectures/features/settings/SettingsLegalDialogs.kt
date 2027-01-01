@@ -170,7 +170,7 @@ internal fun TermsDialog(onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Developed by MUGENDAWALA MARK PAUL as an independent student tool for academic schedule tracking, vacant study hall finding, and offline coursework productivity.",
+                    text = "Developed by Mark Paul Mugendawala as an independent student tool for academic schedule tracking, vacant study hall finding, and offline coursework productivity.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -195,6 +195,18 @@ internal fun TermsDialog(onDismiss: () -> Unit) {
                 )
                 Text(
                     text = "Coursework, personal lecture notes, tasks, and preferences are stored locally in SQLite so the app works offline. When you sign in with Google, your records are encrypted in transit and backed up to your Google Cloud Firestore account for cross-device recovery.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = "6. Open-Source License & University Data",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "The Lectures source code and documentation are released under the MIT License. Publicly published university timetable, room allocation, and academic calendar data remain the property of MUST and are excluded from the MIT License.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -291,3 +303,69 @@ fun PrivacyDialog(onDismiss: () -> Unit) {
         }
     )
 }
+
+@Composable
+internal fun OpenSourceLicenseDialog(onDismiss: () -> Unit) {
+    val windowInfo = rememberLecturesWindow()
+    val ext = LocalExtendedColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .then(
+                if (windowInfo.preferDesktopDialogs) {
+                    Modifier.widthIn(min = 420.dp, max = 560.dp)
+                } else {
+                    Modifier.padding(horizontal = 16.dp).widthIn(max = 460.dp)
+                }
+            )
+            .onEscapeKey(onDismiss),
+        containerColor = ext.surfaceCard,
+        title = { Text("Open-Source License", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "MIT License (Code & Documentation)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Copyright (c) 2026 Mark Paul Mugendawala (@mugmarp)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies, subject to retaining the copyright and permission notice.\n\nThe software is provided \"AS IS\", without warranty of any kind.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = "University Data Notice",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "The MIT License does NOT cover publicly published timetable, room allocation, or academic calendar datasets (originating from timetable.must.ac.ug), nor MUST names, course codes, or trademarks. Those remain the property of their respective owners.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .desktopHandCursor()
+                    .testTag("dialog_license_confirm_btn")
+            ) {
+                Text("Close")
+            }
+        }
+    )
+}
+

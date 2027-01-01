@@ -72,8 +72,8 @@ Derived from the university's own room allocation data: **93 rooms across 7 buil
 - "Free until 14:30" — tells you when the next class arrives, not just that it's empty now
 - Ranked by usefulness: lecture rooms and labs first, libraries last (you already know the library is free)
 
-### 📝 Obsidian-Grade Lecture Notes
-Distraction-free Markdown editor equipped with an Obsidian-style reading and editing experience, scaling from focused mobile editing to a 3-zone desktop workspace:
+### 📝 Markdown Lecture Notes & Folders
+Distraction-free Markdown editor with live syntax highlighting, nested note folders, and an editing experience that scales from focused mobile editing to a 3-zone desktop workspace:
 - **Live Preview Syntax Highlighting**: Real-time syntax coloring inside the editor for headers, bold, italics, code, strikethrough, highlights, and WikiLinks.
 - **3-Mode Desktop Split Workspace**: Switch cleanly between `Split` (side-by-side live editor & preview), `Write`, and `Preview` with a docked Inspector pane on wide screens (`>= 960dp`), keyboard shortcuts (`Ctrl+B/I/K/S`, `Ctrl+/`, `Esc`), and internal `files/attachments/` file persistence.
 - **Obsidian Callouts & Admonitions**: Styled cards for `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!DANGER]`, and `> [!SUCCESS]`.
@@ -86,7 +86,7 @@ Distraction-free Markdown editor equipped with an Obsidian-style reading and edi
 - **Multi-Pane Workspaces**: Master-detail / split workspaces across Timetable, Notes, Calendar, Tasks, Settings, and a 3-pane Vacant Room Finder, plus desktop hover states and keyboard navigation (`Ctrl+1..6`, `Ctrl+,`, `Ctrl+N`, `Ctrl+F`, `←`/`→`, `Esc`).
 
 ### 🎨 Unified Appearance & Notifications
-- **Single Appearance & Theme Hub (`Settings → Appearance & Theme`)**: Choose `Light`, `Dark`, or `System` mode alongside 5 curated accent palettes (*Royal Blue*, *Emerald*, *Violet*, *Amber*, *Ocean Teal*) with a live WCAG-checked preview card.
+- **Single Appearance & Theme Hub (`Settings → Appearance & Theme`)**: Choose `Light`, `Dark`, or `System` mode alongside 5 curated accent palettes (*Royal Blue*, *Emerald*, *Violet*, *Amber*, *Ocean Teal*) with a live theme preview card and programmatic WCAG AA foreground contrast calculation.
 - **Flexible Reminder Controls**: Configure pre-lecture and task deadline lead times, a daily 7:30 AM Morning Schedule Digest, exact-alarm health diagnostics, and Android channel sound profiles.
 
 ### ✅ Tasks & deadlines
@@ -230,7 +230,7 @@ app/src/main/java/com/lectures/
 │   ├── calendar/                  month grid, milestones roadmap + day agenda
 │   ├── developer/                 developer profile modal
 │   ├── feedback/                  anonymous feedback sheet & offline retry queue
-│   ├── notes/                     Obsidian markdown engine, Split/Write/Preview & inspector
+│   ├── notes/                     Markdown engine, note folders, Split/Write/Preview & inspector
 │   ├── onboarding/                faculty → programme → class group flow
 │   ├── rooms/                     RoomDirectory (93 rooms) + 3-pane VacantRoomsScreen
 │   ├── settings/                  dual-pane Settings, Appearance & Theme, Notifications
@@ -303,7 +303,7 @@ Room campus assignment is **derived from the faculties of the cohorts that actua
 
 ### Cloud Backup & Synchronization
 
-Students can optionally link their Google Account (via Jetpack Credential Manager) under **Google Account & Cloud Backup** (accessible from **Settings → Data, Sync & Reset** or the adaptive desktop sidebar). Coursework notes, assignments, calendar events, and preferences synchronize bidirectionally with Firestore using `ownerId` tenant isolation, `SyncConflictResolver` inline draft preservation on conflicting notes, cloud/local deletion controls, and offline JSON export & import backups.
+Students can optionally link their Google Account (via Jetpack Credential Manager) under **Google Account & Cloud Backup** (accessible from **Settings → Data, Sync & Reset** or the adaptive desktop sidebar). Coursework notes, note folders, assignments, calendar events, and preferences synchronize bidirectionally with Firestore using `ownerId` tenant isolation, `SyncConflictResolver` inline draft preservation on conflicting notes, cloud/local deletion controls, and offline JSON export & import backups.
 
 ---
 
@@ -337,10 +337,10 @@ All university names, faculty titles, and course codes are referenced solely to 
 
 ## Developer
 
-**Mark Paul MUGENDAWALA** · [@mugmarp](https://github.com/mugmarp)
+**Mark Paul Mugendawala** · [@mugmarp](https://github.com/mugmarp)
 
 ---
 
 ## License
 
-All rights reserved © 2026. See [`LICENSE`](LICENSE).
+Released under the **MIT License**. See [`LICENSE`](LICENSE) for details.

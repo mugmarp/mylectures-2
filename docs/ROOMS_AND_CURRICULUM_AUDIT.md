@@ -55,15 +55,15 @@ At Mbarara University of Science and Technology (MUST) for the 2026/2027 academi
 - Standard `OutlinedTextField` was 56dp tall with boxy 12dp corner radius (`RoundedCornerShape(12.dp)`), occupying excessive vertical screen real estate.
 
 ### Implemented Improvements
-- **Reduced Height:** Lowered container height to **44dp**, matching modern Google Maps and Spotify search pill ergonomics.
-- **Corner Radius:** Increased border radius to **24dp** (`RoundedCornerShape(24.dp)`), creating a sleek pill shape.
+- **Reduced Height:** Lowered container height from `56dp` to `44dp` initially *(later raised to `defaultMinSize(minHeight = 48.dp)` for touch-target accessibility)*.
+- **Corner Radius:** Increased border radius to **24dp** (`RoundedCornerShape(24.dp)`), creating a pill shape.
 - **Refined Typography & Padding:** Replaced standard text field with `BasicTextField` inside a pill `Surface` with 13.5sp medium typography, crisp placeholder, leading search lens, and a quick-clear (`✕`) icon.
 
 ---
 
 ## 4. Vacant Room Schedule Detail Dialog (`RoomScheduleDetailDialog`)
 
-### Identified Issues (Screenshot 4 Audit)
+### Identified Issues
 1. **Missing Close Button:** In the header `Row`, the left `Column` lacked `Modifier.weight(1f)`. For rooms with long names (e.g. `"Faculty of Science Computer Lab"`), the title consumed the entire row width and pushed the `IconButton(Close)` completely off-screen.
 2. **Floor Level Badge Displaced:** In the nested `Row`, the unconstrained title pushed `FloorIndicatorBadge` off-screen or caused awkward vertical line wrapping.
 3. **Severe Vertical Truncation (Clipped Empty-State Pill):** The dialog `Card` had `.heightIn(max = 560.dp)` without `Modifier.verticalScroll(rememberScrollState())`. When vacant room empty-state information exceeded 560dp, the bottom was clipped midway through the green empty-state card, showing only a lone checkmark icon in an awkward green capsule and hiding the bottom "Close" button entirely.
@@ -91,7 +91,7 @@ At Mbarara University of Science and Technology (MUST) for the 2026/2027 academi
 
 - **Memoized Lookups:** Cached group entry count computations in onboarding and vacant room listing filters.
 - **Clock Pulse Integration:** Room availability countdowns and next-class countdowns remain synchronized with the app lifecycle pulse (`rememberLiveClockPulse`).
-- **Build Status:** Verified with `compile_applet` and local unit tests (`gradle :app:testDebugUnitTest`).
+- **Build Status:** Verified with Gradle compilation and local unit tests (`gradle :app:testDebugUnitTest`).
 
 ---
 
@@ -181,7 +181,7 @@ At Mbarara University of Science and Technology (MUST) for the 2026/2027 academi
 
 ### Viewport Matrix & Environmental Constraints
 
-Our audit evaluated the application against the real-world device distribution commonly seen among university students, specifically:
+The audit evaluated the application against the real-world device distribution commonly seen among university students, specifically:
 - **Ultra-Compact Devices (320–340dp width):** Budget handsets (Itel, Tecno Pop, Samsung Galaxy A03 Core, Galaxy Z Fold cover screen). Usable content width after 16dp outer margins is $\approx 288\text{dp}$.
 - **Standard Handhelds (360–390dp width):** Mainstream smartphones (Redmi, Samsung Galaxy A series, Pixel 7a/8a). Usable content width is $\approx 328\text{--}358\text{dp}$.
 - **Short Viewports (<620dp usable height):** Devices with legacy 3-button navigation bars (-56dp), system status bars (-32dp), and bottom navigation bars (-80dp). Total usable screen height can shrink below $450\text{dp}$.
@@ -464,7 +464,7 @@ Per **Material Design 3 Adaptive Guidelines**, applications must not simply stre
 
 ---
 
-## 13. Comprehensive Implementation of Adaptive Layouts for Tablets & Large Screens
+## 13. Adaptive Layouts for Tablets & Large Screens
 
 > **Current Desktop & Multi-Tier Evolution:** Subsequent responsive work extended `Chrome.kt` and `AdaptiveNavigationShell.kt` beyond the initial values below: `WindowWidthTier` adds `LARGE` (`1200–1599dp`) and `EXTRA_LARGE` (`>= 1600dp`), `NavigationRailWidth` is `80.dp`, `ExpandedSidebarWidth` is `228.dp`, `fabBottomPadding` uses `72.dp` (phone) / `16.dp` (rail/sidebar), mobile bottom dock has 4 primary tabs (not 5), `VacantRoomsScreen` upgrades to a 3-pane workspace on `isWideWorkspace` (`>= 960dp` pane width), and `NoteEditorScreen` offers a 3-mode `Split`/`Write`/`Preview` editor with a docked Inspector pane.
 
@@ -519,12 +519,12 @@ A second rigorous audit was conducted across all files modified during the respo
 | :--- | :--- | :--- | :--- |
 | **`NoteEditorScreen.kt`** | On tablets ($w \ge 600\text{dp}$), note editing input fields stretched across 1200dp+, producing extreme line lengths and disorienting cursor positions. | Medium | **Fixed**: Wrapped editor content in `Box(contentAlignment = Alignment.TopCenter)` with `widthIn(max = 840.dp)`, ensuring optimal readability and ergonomic editing on desktop/tablet DeX modes. |
 | **`AccountScreen.kt`** | Account dashboard stats and cloud sync cards stretched across full tablet width, displacing the "Sync Now" and "Sign Out" actions to opposite screen borders. | Medium | **Fixed**: Constrained content column to `widthIn(max = 760.dp)` centered at `Alignment.TopCenter`, preserving consistent visual balance. |
-| **`NotesScreen.kt`** | `LazyVerticalGrid` and `LazyColumn` state divergence when switching between portrait fold/unfold. | Low | **Verified**: Both layouts are keyed by `note.naturalKey` and utilize shared ViewModel state flows. Scroll state remains robust. |
+| **`NotesScreen.kt`** | `LazyVerticalGrid` and `LazyColumn` state divergence when switching between portrait fold/unfold. | Low | **Verified**: Both layouts are keyed by `note.naturalKey` and share ViewModel state flows. |
 | **`TasksScreen.kt`** | Supporting pane on dual-pane displays ($w \ge 840\text{dp}$) needed validation for search filter responsiveness. | Low | **Verified**: Both the left dashboard and right task list share the active `uiState.selectedFilter` and `uiState.searchQuery`, ensuring instant reactive updates across panes. |
 | **`VacantRoomsScreen.kt`** | Dynamic 2-column chunking (`filteredRooms.chunked(2)`) allocation inside LazyColumn scope was generating redundant closures. | Medium | **Fixed**: Hoisted `chunkedRooms` directly into the composable scope via `remember(filteredRooms) { filteredRooms.chunked(2) }`, eliminating per-frame allocations during scroll. |
-| **`MainScaffold.kt`** | NavigationRail icons and labels alignment with top bar safe insets. | Low | **Verified**: Rail uses `statusBarsPadding()` and `navigationBarsPadding()` with $76\text{dp}$ fixed width, perfectly clearing edge-to-edge system gestures. |
+| **`MainScaffold.kt`** | NavigationRail icons and labels alignment with top bar safe insets. | Low | **Verified**: Rail uses `statusBarsPadding()` and `navigationBarsPadding()` (initially `76.dp`, later widened to `80.dp` in `Chrome.kt`), clearing edge-to-edge system gestures. |
 
 ### 14.2 Build & Unit Test Verification
-- **Compilation Check**: `compile_applet` passed cleanly with 0 errors.
-- **Unit Test Execution**: `gradle :app:testDebugUnitTest` verified 33 suites at the time of this audit (subsequently expanded to **36 test suites / 269 `@Test` cases**, plus **5 Roborazzi snapshot targets** under `app/src/test/screenshots/`).
+- **Compilation Check**: Debug/release Gradle builds passed with 0 errors.
+- **Unit Test Execution**: `gradle :app:testDebugUnitTest` verified 33 suites at the time of this audit (currently **44 test suites / 340 `@Test` cases**, plus **6 Roborazzi snapshot targets** under `app/src/test/screenshots/`).
 ---

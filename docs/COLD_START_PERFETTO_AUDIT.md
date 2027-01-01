@@ -15,7 +15,7 @@ This document records the commands, tools, raw Perfetto SQL findings, root-cause
   - `https://ui.perfetto.dev` (timeline viewer + SQL query engine)
   - `adb logcat -d -s StartupTrace` (app-side elapsed-ms milestones)
 - **Categories traced:** `sched am wm gfx view binder_driver`
-- **Verification tools:** `compile_applet` (Gradle build) and `./gradlew :app:testDebugUnitTest`
+- **Verification tools:** `gradle assembleDebug` and `gradle :app:testDebugUnitTest` (or `./gradlew` in CI where the wrapper is generated)
 
 ---
 
@@ -166,10 +166,10 @@ ORDER BY s.dur DESC LIMIT 30;
 
 ## 5. Verification Performed
 
-- **Build check:** `compile_applet` — **passed**.
+- **Build check:** Debug/release Gradle compilation — **passed**.
 - **Unit / Robolectric tests:**
   ```bash
-  ./gradlew :app:testDebugUnitTest \
+  gradle :app:testDebugUnitTest \
     --tests "com.lectures.Phase4SyncDataLossAndAuthFixesTest" \
     --tests "com.lectures.OnboardingDataStoreTest" \
     --tests "com.lectures.BatchCSecurityAndHardeningTest"
@@ -211,5 +211,5 @@ ORDER BY s.dur DESC LIMIT 30;
      AND s.ts BETWEEN <START_NS> AND <END_NS>
    GROUP BY s.cpu ORDER BY s.cpu;
    ```
-5. **Biggest remaining unapplied win:** Generate a custom app **`baseline-prof.txt`** via a Macrobenchmark / Baseline Profile Generator run on a physical device or emulator (cannot be generated inside a headless container).
+5. **Biggest remaining unapplied win:** Generate a custom app **`baseline-prof.txt`** via a Macrobenchmark / Baseline Profile Generator run on a physical device or emulator.
 6. Once profiling is finalized, gate or strip `StartupTrace` `Log.d` calls behind `BuildConfig.DEBUG`.

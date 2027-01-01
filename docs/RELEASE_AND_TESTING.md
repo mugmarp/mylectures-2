@@ -136,7 +136,7 @@ python3 tools/generate_prepopulated_db.py --schemas app/schemas --check
 # Build minified release APK and verify ProGuard/R8 shrinking
 gradle :app:assembleRelease
 ```
-*(In environments where `/home/appuser/.m2/.../16-robolectric-13921718-i7` exists, `app/build.gradle.kts` automatically injects `robolectric.dependency.dir` for offline execution.)*
+*(When a pre-populated local Robolectric runtime directory exists on disk, `app/build.gradle.kts` automatically injects `robolectric.dependency.dir` for offline execution.)*
 
 ### Test Coverage by Layer
 | Area | Test Suites |

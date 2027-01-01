@@ -235,7 +235,7 @@ fun WelcomeScreen(
                         color = primaryBlue
                     )
                     Text(
-                        text = "Developed by MUGENDAWALA MARK PAUL as an independent student tool for academic schedule tracking, vacant study hall finding, and offline coursework productivity.",
+                        text = "Developed by Mark Paul Mugendawala as an independent student tool for academic schedule tracking, vacant study hall finding, and offline coursework productivity.",
                         fontSize = 12.sp,
                         color = textSecondary
                     )

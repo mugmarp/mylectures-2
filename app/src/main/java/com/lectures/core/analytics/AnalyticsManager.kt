@@ -200,12 +200,36 @@ class AnalyticsManager(private val context: Context) {
         }
     }
 
+    internal fun isEmulator(): Boolean {
+        val fingerprint = Build.FINGERPRINT ?: ""
+        val model = Build.MODEL ?: ""
+        val hardware = Build.HARDWARE ?: ""
+        val product = Build.PRODUCT ?: ""
+        val manufacturer = Build.MANUFACTURER ?: ""
+        val brand = Build.BRAND ?: ""
+        val device = Build.DEVICE ?: ""
+        return fingerprint.startsWith("generic")
+            || model.contains("google_sdk")
+            || model.contains("Emulator", ignoreCase = true)
+            || model.contains("Android SDK built for x86")
+            || manufacturer.contains("Genymotion", ignoreCase = true)
+            || hardware.contains("goldfish")
+            || hardware.contains("ranchu")
+            || hardware.contains("vbox86")
+            || product.contains("sdk_gphone")
+            || product.contains("emulator", ignoreCase = true)
+            || product.contains("simulator", ignoreCase = true)
+            || (brand.startsWith("generic") && device.startsWith("generic"))
+    }
+
     /**
      * Dispatches heartbeat and feature stats to cloud Firestore if available.
+     * Skips debug builds and emulators so test sessions never inflate active-user counts.
      * Queues locally when offline with zero disruption to the user experience.
      */
     fun dispatchHeartbeat(programme: String, scope: CoroutineScope) {
         if (!isTelemetryEnabled()) return
+        if (com.lectures.BuildConfig.DEBUG || isEmulator()) return
         val store = firestore ?: return
         val installId = getInstallId().take(64)
         if (installId.isBlank()) return

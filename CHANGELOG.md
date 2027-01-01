@@ -14,7 +14,7 @@ All notable documented milestones and releases for **Lectures** (`com.lectures.m
 ### Fixes & Audit Follow-ups
 - Unified campus lookup in `AcademicProfileSheet` via `campusForProgramme()` so `BS`, `DLT`, `BBA`, `BSAF`, `ECO`, `BPSM`, and `BSAL` match `RoomDirectory` (**Town Campus**).
 - Changed the update row subtitle in **Settings → About, Updates & Legal** from `"Tap to install"` to `"Tap to view release"` and replaced hard 90-character slicing in `AppUpdateDialog` with word-boundary truncation.
-- Synced `version.json` and `app/build.gradle.kts` to `1.0.1` (`versionCode = 5`) and aligned project documentation with Room `v13`, Firestore `folders` rules, and the **44 test suites (`340` `@Test` cases)**.
+- Aligned project documentation with Room `v13`, Firestore `folders` rules, and the **44 test suites (`340` `@Test` cases)**.
 - Fixed false `Update` prompts for the currently installed SemVer when falling back to GitHub Releases API by tracking `hasExplicitVersionCode` in `AppUpdateInfo` / `InAppUpdateManager` (with matching guards in Settings, `AppUpdateDialog`, `NotificationHelper`, and `MainActivity`).
 - Fixed the desktop/tablet Vacant Room Finder filter sidebar header spacing, `Live Now` chip wrapping, day/time button overflow, multi-column card row heights, and status-dot alignment on wrapped availability text.
 - Guarded `MainActivity` night-mode registration against stale Auto Backup values or OS-reset overrides by checking `resources.configuration.uiMode` against the saved `ThemeMode` before skipping `setApplicationNightMode()`.
@@ -38,7 +38,7 @@ All notable documented milestones and releases for **Lectures** (`com.lectures.m
 - Differentiated between standard **notifications** and **alarms**, and refined alarm resolution logic.
 - Improved accessibility and updated tests for Calendar and note editor components.
 - Optimized app startup, motion performance, and active item count queries; migrated Compose state collection to `collectAsStateWithLifecycle`.
-- Prevented duplicate clicks on onboarding, updated version config, and tightened core alarm, sync, auth, and storage handling.
+- Prevented duplicate clicks on onboarding, synced `version.json` and `app/build.gradle.kts` to `1.0.1` (`versionCode = 5`), and tightened core alarm, sync, auth, and storage handling.
 
 ---
 
@@ -53,9 +53,11 @@ All notable documented milestones and releases for **Lectures** (`com.lectures.m
 
 ---
 
-## Historical Database & Audit Foundations (Room `v2`–`v11`)
+## Historical Database & Audit Foundations (Room `v2`–`v12`)
 - **`v2`–`v3` (`MIGRATION_2_3`)**: Rebuilt `lecture_notes` keyed by `naturalKey` and added lookup indices on assignments, custom events, and timetable entries.
 - **`v3`–`v4` (`MIGRATION_3_4`)**: Standardized snake_case `timetable` columns (`natural_key`, `program_group`, `shared_with`, etc.) matching scraped schedule exports.
 - **`v4`–`v6` (`MIGRATION_4_5`, `MIGRATION_5_6`)**: Added `category` and `colorTag` to `custom_events`, and `title`, `tag`, `attachedClass`, `attachmentName`, and `isPinned` to `lecture_notes`.
 - **`v6`–`v9` (`MIGRATION_6_7`–`MIGRATION_8_9`)**: Added room `floor` index resolution and `timetable_metadata` tracking draft/final release badges and session totals.
 - **`v9`–`v10` (`MIGRATION_9_10`)**: Added `attachmentPath` to `lecture_notes` for persistent internal `files/attachments/` references.
+- **`v10`–`v11` (`MIGRATION_10_11`)**: Added `clientUuid`, `updatedAt`, and `isDeleted` (with unique `clientUuid` indices) to `custom_events` and `assignments`, plus `isDeleted` and its index to `lecture_notes`.
+- **`v11`–`v12` (`MIGRATION_11_12`)**: Added nullable `ownerId` columns and indices to `custom_events`, `assignments`, and `lecture_notes` for multi-tenant user isolation.

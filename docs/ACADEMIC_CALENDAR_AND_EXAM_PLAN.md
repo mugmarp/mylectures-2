@@ -49,7 +49,7 @@ On **Sunday, December 20, 2026** (8 days after Semester I officially ended on **
 1. **Strip HTML comments first:** Inactive links are commented out in `index` (e.g., old `index_mba_teaching_timetable.html`).
 2. **Guard against missing / `#` / broken links:** Treat missing `<a>`, `href=""`, `href="#"`, `javascript:...`, HTTP 4xx/5xx, empty bodies, or 0 tables as `"NOT_PUBLISHED"` and **never overwrite** valid existing JSON/data.
 3. **Final draft selection for exams:** Parse `<h1>`/`<h2>`/`<title>` to distinguish `FINAL` vs `DRAFT N`. Only promote exam timetable data when `FINAL` is detected; never downgrade a `FINAL` schedule back to a draft or empty file.
-4. **Outlier year repair (live bug observed!):** Column 14 of *both* `index_end_of_semseter.html` and `index_examination_monitoring_team.html` literally says `Thursday ,10th December 2023` between `9th December 2026` and `11th December 2026`. Date extraction must normalize outlier years to the dominant year across the header row and cross-check against the academic year heading.
+4. **Outlier year repair (observed portal anomaly):** Column 14 of *both* `index_end_of_semseter.html` and `index_examination_monitoring_team.html` literally says `Thursday ,10th December 2023` between `9th December 2026` and `11th December 2026`. Date extraction must normalize outlier years to the dominant year across the header row and cross-check against the academic year heading.
 5. **Tolerant table dimensions:** Header rows can have 16 `<th>` columns while body rows contain 17 cells (time slot + 16 days); parsers must respect `colspan`/`rowspan` instead of assuming equal row lengths.
 
 ---
@@ -88,12 +88,11 @@ The repository has 5 GitHub Actions secrets configured:
 - `RELEASE_KEY_PASSWORD` → Passed to Gradle as `KEY_PASSWORD` (and exported as `RELEASE_KEY_PASSWORD`).
 - `RELEASE_KEY_ALIAS` → Passed dynamically to both `android-ci.yml` (`keytool` validation & `apksigner` verification) and `app/build.gradle.kts` (`System.getenv("RELEASE_KEY_ALIAS")`, replacing hardcoded `"upload"`).
 
-### B. `paths-ignore` Rules Added to `.github/workflows/android-ci.yml`
+### B. `paths-ignore` Rules in `.github/workflows/android-ci.yml`
 Both `on.push` and `on.pull_request` exclude non-code files so CI minutes are not wasted:
-- `docs/**`, `**/*.md`, `CHANGELOG.md`, `LICENSE`
-- `.vscode/**`, `.idea/**`, `*.iml`
+- `docs/**`, `**/*.md`, `LICENSE`
 - `.gitignore`, `.env.example`, `signing.properties.example`, `metadata.json`
-- `public/**`, `**/*.png` *(wait — note app drawable PNGs are under `app/src/main/res/**`, so only root/docs images like `public/**` and `docs/**` are excluded, keeping `app/src/**` always tested!)*
+- `public/**` (keeps `app/src/**`, including drawable PNGs under `app/src/main/res/**`, always tested)
 
 ---
 
