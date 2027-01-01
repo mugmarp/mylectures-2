@@ -110,7 +110,7 @@ Lectures periodically checks verified release metadata (`version.json` and GitHu
 | [![Welcome](docs/screenshots/Lectures_welcome_screen.png)](docs/screenshots/Lectures_welcome_screen.png) | [![Timetable](docs/screenshots/BSE_II_timetable%20screen.png)](docs/screenshots/BSE_II_timetable%20screen.png) | [![Tasks](docs/screenshots/tasks_screen.png)](docs/screenshots/tasks_screen.png) | [![Vacant Rooms](docs/screenshots/room_finder_at_kihumuro.png)](docs/screenshots/room_finder_at_kihumuro.png) |
 | *Welcome & feature overview* | *BSE II schedule & Next Up card* | *Week progress & deadlines* | *Kihumuro campus, FCI Building* |
 
-**[View all 11 screenshots →](docs/SCREENSHOTS.md)**
+**[View all 16 screenshots →](docs/SCREENSHOTS.md)**
 
 ---
 

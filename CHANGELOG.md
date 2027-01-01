@@ -15,6 +15,10 @@ All notable documented milestones and releases for **Lectures** (`com.lectures.m
 - Unified campus lookup in `AcademicProfileSheet` via `campusForProgramme()` so `BS`, `DLT`, `BBA`, `BSAF`, `ECO`, `BPSM`, and `BSAL` match `RoomDirectory` (**Town Campus**).
 - Changed the update row subtitle in **Settings → About, Updates & Legal** from `"Tap to install"` to `"Tap to view release"` and replaced hard 90-character slicing in `AppUpdateDialog` with word-boundary truncation.
 - Synced `version.json` and `app/build.gradle.kts` to `1.0.1` (`versionCode = 5`) and aligned project documentation with Room `v13`, Firestore `folders` rules, and the **44 test suites (`340` `@Test` cases)**.
+- Fixed false `Update` prompts for the currently installed SemVer when falling back to GitHub Releases API by tracking `hasExplicitVersionCode` in `AppUpdateInfo` / `InAppUpdateManager` (with matching guards in Settings, `AppUpdateDialog`, `NotificationHelper`, and `MainActivity`).
+- Fixed the desktop/tablet Vacant Room Finder filter sidebar header spacing, `Live Now` chip wrapping, day/time button overflow, multi-column card row heights, and status-dot alignment on wrapped availability text.
+- Guarded `MainActivity` night-mode registration against stale Auto Backup values or OS-reset overrides by checking `resources.configuration.uiMode` against the saved `ThemeMode` before skipping `setApplicationNightMode()`.
+- Refreshed `docs/screenshots/` and `docs/SCREENSHOTS.md` to 16 live captures (updated Welcome, Faculty selection, and Tasks; added Timetable recess, Notes list, Academic Calendar phone & tablet, and Settings tablet).
 
 ---
 
