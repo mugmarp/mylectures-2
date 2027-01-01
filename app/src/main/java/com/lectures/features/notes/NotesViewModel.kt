@@ -8,6 +8,7 @@ import com.lectures.core.alarm.AlarmScheduler
 import com.lectures.core.storage.AttachmentStore
 import com.lectures.features.timetable.data.TimetableRepository
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteAttachment
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import kotlinx.coroutines.CoroutineDispatcher
@@ -86,6 +87,8 @@ data class NotesUiState(
     val lastDeletedNote: LectureNote? = null,
     val lastDeletedFolder: TimetableRepository.DeletedFolderUndoSnapshot? = null,
     val lastMoveUndo: MoveNotesUndoSnapshot? = null,
+    val trashedNotes: List<LectureNote> = emptyList(),
+    val trashedCount: Int = 0,
     val userMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -124,6 +127,17 @@ class NotesViewModel(
     init {
         viewModelScope.launch {
             repository.ensureInitialNotesIfEmpty()
+        }
+
+        viewModelScope.launch {
+            repository.getTrashedNotes().collect { trashed ->
+                _uiState.update {
+                    it.copy(
+                        trashedNotes = trashed,
+                        trashedCount = trashed.size
+                    )
+                }
+            }
         }
 
         viewModelScope.launch {
@@ -575,6 +589,74 @@ class NotesViewModel(
         }
     }
 
+    suspend fun loadAttachmentsForNote(noteKey: String): List<NoteAttachment> {
+        return withContext(Dispatchers.IO) {
+            repository.getAttachmentsForNoteSync(noteKey)
+        }
+    }
+
+    /**
+     * Quietly persists edits for an existing note to Room without closing the editor
+     * or emitting a snackbar toast. Returns `true` when the write succeeded.
+     */
+    suspend fun autoSaveExistingNote(
+        naturalKey: String,
+        courseCode: String,
+        title: String,
+        content: String,
+        alarmMinutes: Int?,
+        tag: String?,
+        attachedClass: String?,
+        attachmentName: String?,
+        attachmentPath: String?,
+        folderId: String?,
+        folderExplicitlySet: Boolean,
+        attachments: List<NoteAttachment>? = null
+    ): Boolean {
+        return try {
+            val normalizedCourse = courseCode.trim().ifBlank { "GEN101" }
+            val existingNote = _uiState.value.notes.find { it.naturalKey == naturalKey }
+                ?: repository.dao.getNoteDirect(naturalKey)
+            val isPinned = existingNote?.isPinned ?: false
+            val courseColor = _uiState.value.availableCourses
+                .find { it.code.equals(normalizedCourse, ignoreCase = true) }?.color
+                ?: existingNote?.colourTag
+                ?: "#2563EB"
+            val resolvedFolderId = if (folderExplicitlySet) folderId else (folderId ?: existingNote?.folderId)
+            val resolvedPrimaryName = attachments?.firstOrNull()?.displayName ?: attachmentName
+            val resolvedPrimaryPath = attachments?.firstOrNull()?.relativePath ?: attachmentPath
+
+            // Only preserve alarmMinutes when the class/schedule still supports it
+            val entry = repository.getTimetableEntryByNaturalKey(naturalKey)
+            val savedAlarm = if (alarmMinutes != null && (entry != null || !attachedClass.isNullOrBlank())) {
+                alarmMinutes
+            } else {
+                existingNote?.alarmMinutes?.takeIf { alarmMinutes != null }
+            }
+
+            repository.saveNote(
+                naturalKey = naturalKey,
+                content = content,
+                alarmMinutes = savedAlarm,
+                title = title.ifBlank { "Untitled Note" },
+                tag = tag,
+                attachedClass = attachedClass,
+                attachmentName = resolvedPrimaryName,
+                attachmentPath = resolvedPrimaryPath,
+                colourTag = courseColor,
+                isPinned = isPinned,
+                folderId = resolvedFolderId,
+                preserveExistingFolder = !folderExplicitlySet
+            )
+            if (attachments != null) {
+                repository.replaceAttachmentsForNote(naturalKey, attachments)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun saveNote(
         naturalKey: String?,
         courseCode: String,
@@ -586,7 +668,9 @@ class NotesViewModel(
         attachmentName: String?,
         attachmentPath: String? = null,
         folderId: String? = null,
-        folderExplicitlySet: Boolean = false
+        folderExplicitlySet: Boolean = false,
+        attachments: List<NoteAttachment>? = null,
+        context: Context? = null
     ) {
         viewModelScope.launch {
             try {
@@ -601,14 +685,18 @@ class NotesViewModel(
                     else -> naturalKey
                 }
 
-                // Preserve pinned state if updating existing note
+                // Preserve pinned state and capture old title for WikiLink rename propagation
                 val existingNote = if (!naturalKey.isNullOrBlank()) {
                     _uiState.value.notes.find { it.naturalKey == naturalKey }
                 } else null
+                val previousTitle = existingNote?.title?.trim().orEmpty()
+                val resolvedTitle = title.trim().ifBlank { "Untitled Note" }
                 val isPinned = existingNote?.isPinned ?: false
 
                 // Pick color for course
                 val courseColor = _uiState.value.availableCourses.find { it.code.equals(normalizedCourse, ignoreCase = true) }?.color ?: "#2563EB"
+                val resolvedPrimaryName = attachments?.firstOrNull()?.displayName ?: attachmentName
+                val resolvedPrimaryPath = attachments?.firstOrNull()?.relativePath ?: attachmentPath
 
                 var savedAlarmMinutes = alarmMinutes
                 var alarmStatusNote: String? = null
@@ -633,7 +721,7 @@ class NotesViewModel(
                             content = content,
                             updatedAt = System.currentTimeMillis(),
                             alarmMinutes = alarmMinutes,
-                            title = title,
+                            title = resolvedTitle,
                             attachedClass = attachedClass
                         )
                         val optInSourceKey = if (courseChangedOnStandalone) naturalKey else key
@@ -652,11 +740,8 @@ class NotesViewModel(
                                 "Note saved • $kind set (${alarmMinutes}m before)"
                             }
                         } else if (entry != null || classAlarmScheduler.hasSchedulableSchedule(syntheticNote)) {
-                            // Valid class is linked, but no upcoming instructional day is configured yet.
-                            // Preserve the user's saved alarmMinutes so it auto-arms once the next calendar loads.
                             alarmStatusNote = "Note saved • $kind saved (awaiting next semester calendar)"
                         } else {
-                            // Avoid storing an unschedulable alert when no class day/time is linked
                             savedAlarmMinutes = null
                             naturalKey?.let { repository.etagStore.setExplicitClassAlarm(it, false) }
                             repository.etagStore.setExplicitClassAlarm(key, false)
@@ -684,11 +769,11 @@ class NotesViewModel(
                         updatedAt = System.currentTimeMillis(),
                         colourTag = courseColor,
                         alarmMinutes = savedAlarmMinutes,
-                        title = title.ifBlank { "Untitled Note" },
+                        title = resolvedTitle,
                         tag = tag,
                         attachedClass = attachedClass,
-                        attachmentName = attachmentName,
-                        attachmentPath = attachmentPath,
+                        attachmentName = resolvedPrimaryName,
+                        attachmentPath = resolvedPrimaryPath,
                         isPinned = isPinned,
                         isDeleted = false,
                         ownerId = existingNote?.ownerId,
@@ -700,11 +785,11 @@ class NotesViewModel(
                         naturalKey = key,
                         content = content,
                         alarmMinutes = savedAlarmMinutes,
-                        title = title.ifBlank { "Untitled Note" },
+                        title = resolvedTitle,
                         tag = tag,
                         attachedClass = attachedClass,
-                        attachmentName = attachmentName,
-                        attachmentPath = attachmentPath,
+                        attachmentName = resolvedPrimaryName,
+                        attachmentPath = resolvedPrimaryPath,
                         colourTag = courseColor,
                         isPinned = isPinned,
                         folderId = resolvedFolderId,
@@ -712,9 +797,39 @@ class NotesViewModel(
                     )
                 }
 
+                if (attachments != null) {
+                    val unreferencedPaths = repository.replaceAttachmentsForNote(key, attachments)
+                    if (context != null && unreferencedPaths.isNotEmpty()) {
+                        val appCtx = context.applicationContext
+                        withContext(Dispatchers.IO) {
+                            unreferencedPaths.forEach { AttachmentStore.delete(appCtx, it) }
+                        }
+                    }
+                }
+
+                val updatedLinkCount = if (existingNote != null &&
+                    previousTitle.isNotBlank() &&
+                    !previousTitle.equals(resolvedTitle, ignoreCase = true)
+                ) {
+                    repository.propagateWikiLinkRename(
+                        excludeNoteKey = key,
+                        oldTitle = previousTitle,
+                        newTitle = resolvedTitle
+                    )
+                } else 0
+
+                val baseMessage = alarmStatusNote
+                    ?: if (courseChangedOnStandalone) "Note moved to $normalizedCourse" else "Note saved successfully"
+                val finalMessage = if (updatedLinkCount > 0) {
+                    val suffix = if (updatedLinkCount == 1) "1 linked note" else "$updatedLinkCount linked notes"
+                    "$baseMessage • Updated $suffix"
+                } else {
+                    baseMessage
+                }
+
                 _uiState.update {
                     it.copy(
-                        userMessage = alarmStatusNote ?: if (courseChangedOnStandalone) "Note moved to $normalizedCourse" else "Note saved successfully",
+                        userMessage = finalMessage,
                         errorMessage = null
                     )
                 }
@@ -749,29 +864,20 @@ class NotesViewModel(
     ) {
         viewModelScope.launch {
             try {
-                // Flush any previously pending deleted attachment before overwriting the Undo slot
-                flushPendingDeletedAttachment()
-
                 val snapshot = _uiState.value.notes.firstOrNull { it.naturalKey == naturalKey }
                 val wasExplicitAlarm = snapshot?.alarmMinutes != null &&
                     repository.etagStore.isExplicitClassAlarm(naturalKey)
                 lastDeletedWasExplicitAlarm = wasExplicitAlarm
                 classAlarmScheduler?.cancelClassAlarm(naturalKey)
-                val targetPath = attachmentPath ?: snapshot?.attachmentPath
+                // Soft-delete preserves backing attachment files so notes stay 100% restorable from Trash.
                 repository.deleteNote(naturalKey)
-
-                if (context != null && !targetPath.isNullOrBlank()) {
-                    pendingDeleteAttachmentPath = targetPath
-                    pendingDeleteAppContext = context.applicationContext
-                } else {
-                    pendingDeleteAttachmentPath = null
-                    pendingDeleteAppContext = null
-                }
+                pendingDeleteAttachmentPath = null
+                pendingDeleteAppContext = null
 
                 _uiState.update {
                     it.copy(
                         lastDeletedNote = snapshot,
-                        userMessage = "Note deleted",
+                        userMessage = "Moved to Trash (kept for 30 days)",
                         errorMessage = null
                     )
                 }
@@ -780,6 +886,76 @@ class NotesViewModel(
                     it.copy(
                         errorMessage = "Failed to delete note: ${e.localizedMessage}"
                     )
+                }
+            }
+        }
+    }
+
+    fun restoreTrashedNote(naturalKey: String) {
+        viewModelScope.launch {
+            try {
+                repository.restoreNoteByKey(naturalKey)
+                _uiState.update {
+                    it.copy(
+                        userMessage = "Note restored from Trash",
+                        errorMessage = null
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = "Failed to restore note: ${e.localizedMessage}")
+                }
+            }
+        }
+    }
+
+    fun permanentlyDeleteTrashedNote(naturalKey: String, context: Context) {
+        viewModelScope.launch {
+            try {
+                val appCtx = context.applicationContext
+                val orphanPaths = withContext(Dispatchers.IO) {
+                    repository.permanentlyDeleteTrashedNote(naturalKey)
+                }
+                if (orphanPaths.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        orphanPaths.forEach { AttachmentStore.delete(appCtx, it) }
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        userMessage = "Note permanently deleted",
+                        errorMessage = null
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = "Failed to delete note: ${e.localizedMessage}")
+                }
+            }
+        }
+    }
+
+    fun emptyTrash(context: Context) {
+        viewModelScope.launch {
+            try {
+                val appCtx = context.applicationContext
+                val orphanPaths = withContext(Dispatchers.IO) {
+                    repository.emptyTrash()
+                }
+                if (orphanPaths.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        orphanPaths.forEach { AttachmentStore.delete(appCtx, it) }
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        userMessage = "Trash emptied",
+                        errorMessage = null
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = "Failed to empty Trash: ${e.localizedMessage}")
                 }
             }
         }

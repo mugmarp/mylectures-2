@@ -13,6 +13,15 @@ import java.security.MessageDigest
  * `TransactionTooLargeException` on long lecture notes while preserving unsaved edits
  * across process death, crashes, or configuration changes.
  */
+data class NoteAttachmentDraft(
+    val id: String,
+    val displayName: String,
+    val relativePath: String,
+    val mimeType: String? = null,
+    val sizeBytes: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 data class NoteDraft(
     val courseCode: String,
     val title: String,
@@ -24,7 +33,8 @@ data class NoteDraft(
     val attachmentPath: String?,
     val savedAt: Long,
     val folderId: String? = null,
-    val hasFolderOverride: Boolean = false
+    val hasFolderOverride: Boolean = false,
+    val attachments: List<NoteAttachmentDraft> = emptyList()
 )
 
 object NoteDraftStore {
@@ -58,6 +68,20 @@ object NoteDraftStore {
                 if (draft.hasFolderOverride) {
                     put("folderId", draft.folderId ?: JSONObject.NULL)
                 }
+                if (draft.attachments.isNotEmpty()) {
+                    val arr = org.json.JSONArray()
+                    draft.attachments.forEach { att ->
+                        arr.put(JSONObject().apply {
+                            put("id", att.id)
+                            put("displayName", att.displayName)
+                            put("relativePath", att.relativePath)
+                            if (att.mimeType != null) put("mimeType", att.mimeType)
+                            put("sizeBytes", att.sizeBytes)
+                            put("createdAt", att.createdAt)
+                        })
+                    }
+                    put("attachments", arr)
+                }
             }
             val file = draftFile(context, noteKey)
             val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -80,6 +104,25 @@ object NoteDraftStore {
             val folderId = if (hasFolderOverride && json.has("folderId") && !json.isNull("folderId")) {
                 json.optString("folderId").takeIf { it.isNotBlank() }
             } else null
+            val parsedAttachments = buildList {
+                val arr = json.optJSONArray("attachments")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val path = obj.optString("relativePath").takeIf { it.isNotBlank() } ?: continue
+                        add(
+                            NoteAttachmentDraft(
+                                id = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                                displayName = obj.optString("displayName", path.substringAfterLast('/')),
+                                relativePath = path,
+                                mimeType = if (obj.has("mimeType") && !obj.isNull("mimeType")) obj.optString("mimeType").takeIf { it.isNotBlank() } else null,
+                                sizeBytes = obj.optLong("sizeBytes", 0L),
+                                createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+            }
             NoteDraft(
                 courseCode = json.optString("courseCode", ""),
                 title = json.optString("title", ""),
@@ -95,7 +138,8 @@ object NoteDraftStore {
                 } else null,
                 savedAt = json.optLong("savedAt", 0L),
                 folderId = folderId,
-                hasFolderOverride = hasFolderOverride
+                hasFolderOverride = hasFolderOverride,
+                attachments = parsedAttachments
             )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load note draft", e)

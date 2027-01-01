@@ -132,6 +132,7 @@ import androidx.compose.ui.unit.sp
 import com.lectures.TimetableApplication
 import com.lectures.core.storage.AttachmentStore
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteAttachment
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.ui.Chrome
@@ -169,55 +170,6 @@ private enum class DesktopInspectorDrawer {
     GUIDE
 }
 
-private fun continueMarkdownListOnNewline(oldText: String, newVal: TextFieldValue): TextFieldValue {
-    val newText = newVal.text
-    if (newText.length == oldText.length + 1 && newVal.selection.start == newVal.selection.end) {
-        val cursor = newVal.selection.start
-        if (cursor > 0 && newText[cursor - 1] == '\n') {
-            val textBeforeNewline = newText.substring(0, cursor - 1)
-            val lastLine = textBeforeNewline.substringAfterLast('\n')
-            val trimmedLastLine = lastLine.trim()
-            when {
-                trimmedLastLine in listOf("- [ ]", "- [x]", "- [X]") || trimmedLastLine in listOf("-", "*", "•") -> {
-                    val prefixStart = cursor - 1 - lastLine.length
-                    val cleanedText = newText.substring(0, prefixStart) + "\n" + newText.substring(cursor)
-                    return TextFieldValue(cleanedText, TextRange(prefixStart + 1))
-                }
-                lastLine.startsWith("- [ ] ") || lastLine.startsWith("- [x] ") || lastLine.startsWith("- [X] ") -> {
-                    val continuation = lastLine.takeWhile { it == ' ' || it == '\t' } + "- [ ] "
-                    val autoText = newText.substring(0, cursor) + continuation + newText.substring(cursor)
-                    return TextFieldValue(autoText, TextRange(cursor + continuation.length))
-                }
-                lastLine.startsWith("- ") || lastLine.startsWith("* ") -> {
-                    val bulletChar = if (lastLine.startsWith("- ")) "- " else "* "
-                    val continuation = lastLine.takeWhile { it == ' ' || it == '\t' } + bulletChar
-                    val autoText = newText.substring(0, cursor) + continuation + newText.substring(cursor)
-                    return TextFieldValue(autoText, TextRange(cursor + continuation.length))
-                }
-                NUMBERED_LIST_LINE_REGEX.find(lastLine) != null -> {
-                    val num = NUMBERED_LIST_LINE_REGEX.find(lastLine)?.groupValues?.get(1)?.toIntOrNull()
-                    if (trimmedLastLine == "${num}.") {
-                        val prefixStart = cursor - 1 - lastLine.length
-                        val cleanedText = newText.substring(0, prefixStart) + "\n" + newText.substring(cursor)
-                        return TextFieldValue(cleanedText, TextRange(prefixStart + 1))
-                    } else if (num != null) {
-                        val indent = lastLine.takeWhile { it == ' ' || it == '\t' }
-                        val continuation = "$indent${num + 1}. "
-                        val autoText = newText.substring(0, cursor) + continuation + newText.substring(cursor)
-                        return TextFieldValue(autoText, TextRange(cursor + continuation.length))
-                    }
-                }
-                lastLine.startsWith("> ") || lastLine.startsWith(">") -> {
-                    val continuation = "> "
-                    val autoText = newText.substring(0, cursor) + continuation + newText.substring(cursor)
-                    return TextFieldValue(autoText, TextRange(cursor + continuation.length))
-                }
-            }
-        }
-    }
-    return newVal
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NoteEditorScreen(
@@ -236,6 +188,20 @@ fun NoteEditorScreen(
     onWikiLinkExists: ((String) -> Boolean)? = null,
     onWikiLinkClick: ((String) -> Unit)? = null,
     onOpenQuickSwitcher: (() -> Unit)? = null,
+    onLoadAttachments: (suspend (String) -> List<NoteAttachment>)? = null,
+    onAutoSave: (suspend (
+        naturalKey: String,
+        courseCode: String,
+        title: String,
+        content: String,
+        alarmMinutes: Int?,
+        tag: String?,
+        attachedClass: String?,
+        attachmentName: String?,
+        attachmentPath: String?,
+        attachments: List<NoteAttachment>
+    ) -> Boolean)? = null,
+    onSaveAttachmentsChanged: ((List<NoteAttachment>) -> Unit)? = null,
     onSave: (
         naturalKey: String?,
         courseCode: String,
@@ -321,6 +287,48 @@ fun NoteEditorScreen(
     var attachmentPath by remember(noteKey) {
         mutableStateOf(if (restoredDraft != null) restoredDraft.attachmentPath else initialAttachmentPath)
     }
+    val attachmentsList = remember(noteKey) {
+        mutableStateListOf<NoteAttachment>().apply {
+            val draftItems = restoredDraft?.attachments.orEmpty()
+            if (draftItems.isNotEmpty()) {
+                addAll(draftItems.map { it.toEntity(noteKey) })
+            } else if (!initialAttachmentPath.isNullOrBlank()) {
+                add(
+                    NoteAttachment(
+                        noteKey = noteKey,
+                        displayName = initialAttachment.ifBlank { initialAttachmentPath.substringAfterLast('/') },
+                        relativePath = initialAttachmentPath
+                    )
+                )
+            }
+        }
+    }
+    val initialAttachmentPathsSnapshot = remember(noteKey) {
+        mutableStateListOf<String>().apply {
+            addAll(attachmentsList.map { it.relativePath })
+        }
+    }
+    LaunchedEffect(noteKey, onLoadAttachments) {
+        val loader = onLoadAttachments ?: return@LaunchedEffect
+        val existingKey = initialNote?.naturalKey ?: return@LaunchedEffect
+        val loaded = loader(existingKey)
+        if (loaded.isNotEmpty() && restoredDraft?.attachments.isNullOrEmpty()) {
+            attachmentsList.clear()
+            attachmentsList.addAll(loaded)
+            initialAttachmentPathsSnapshot.clear()
+            initialAttachmentPathsSnapshot.addAll(loaded.map { it.relativePath })
+            if (attachmentPath.isNullOrBlank()) {
+                attachmentName = loaded.first().displayName
+                attachmentPath = loaded.first().relativePath
+            }
+        }
+    }
+    var lightboxAttachment by remember(noteKey) { mutableStateOf<NoteAttachment?>(null) }
+    val syncPrimaryAttachmentMirror: () -> Unit = {
+        val primary = attachmentsList.firstOrNull()
+        attachmentName = primary?.displayName.orEmpty()
+        attachmentPath = primary?.relativePath
+    }
     var selectedFolderId by rememberSaveable(noteKey) {
         mutableStateOf(
             if (restoredDraft != null && restoredDraft.hasFolderOverride) restoredDraft.folderId else initialFolderId
@@ -342,6 +350,12 @@ fun NoteEditorScreen(
     val showFolderPickerControl = availableFolders.isNotEmpty() || onFolderChanged != null
     val hasLocalAttachmentFile = remember(attachmentPath, context) {
         !attachmentPath.isNullOrBlank() && AttachmentStore.resolveFile(context, attachmentPath) != null
+    }
+    val localAvailableAttachmentPaths = remember(attachmentsList.size, attachmentPath, context) {
+        attachmentsList
+            .map { it.relativePath }
+            .filter { it.isNotBlank() && AttachmentStore.resolveFile(context, it) != null }
+            .toSet()
     }
 
     val undoStack = remember(noteKey) { mutableStateListOf<TextFieldValue>() }
@@ -412,9 +426,10 @@ fun NoteEditorScreen(
     var isCopyingAttachment by remember { mutableStateOf(false) }
     val stagedNewPaths = remember(noteKey) { mutableStateListOf<String>() }
 
-    val cleanupOrphanedAttachments: (keepPath: String?) -> Unit = { keepPath ->
-        val candidates = (stagedNewPaths + listOfNotNull(initialAttachmentPath)).distinct()
-            .filter { it != keepPath }
+    val cleanupOrphanedAttachments: (keepPaths: Set<String>) -> Unit = { keepPaths ->
+        val candidates = (stagedNewPaths + initialAttachmentPathsSnapshot + listOfNotNull(initialAttachmentPath))
+            .distinct()
+            .filter { it !in keepPaths }
         if (candidates.isNotEmpty()) {
             val appContext = context.applicationContext
             val cleanupScope = (appContext as? TimetableApplication)?.applicationScope
@@ -430,7 +445,8 @@ fun NoteEditorScreen(
     val discardAndCancel: () -> Unit = {
         draftSettled[0] = true
         NoteDraftStore.clear(context, noteKey)
-        cleanupOrphanedAttachments(initialAttachmentPath)
+        val persistedPaths = initialAttachmentPathsSnapshot.toSet() + setOfNotNull(initialAttachmentPath)
+        cleanupOrphanedAttachments(persistedPaths)
         onCancel()
     }
 
@@ -441,18 +457,33 @@ fun NoteEditorScreen(
             val fallback = "Whiteboard_${System.currentTimeMillis() % 10000}.jpg"
             isCopyingAttachment = true
             coroutineScope.launch {
-                val (displayName, copiedPath) = withContext(Dispatchers.IO) {
+                val (displayName, copiedPath, mimeType, sizeBytes) = withContext(Dispatchers.IO) {
                     val name = AttachmentStore.queryDisplayName(context, uri) ?: fallback
                     val path = AttachmentStore.copyIntoPrivateStorage(context, uri, fallback)
-                    name to path
+                    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: "image/*"
+                    val fileSize = path?.let { AttachmentStore.resolveFile(context, it)?.length() } ?: 0L
+                    listOf(name, path, mime, fileSize)
                 }
                 isCopyingAttachment = false
-                if (copiedPath != null) {
-                    attachmentName = displayName
-                    attachmentPath = copiedPath
-                    stagedNewPaths.add(copiedPath)
-                    val cleanAlt = displayName.substringBeforeLast('.').replace('[', ' ').replace(']', ' ').ifBlank { "Image" }
-                    val imageSnippet = "![$cleanAlt]($copiedPath)"
+                val safeName = displayName as String
+                val safePath = copiedPath as? String
+                val safeMime = mimeType as? String
+                val safeSize = sizeBytes as? Long ?: 0L
+                if (safePath != null) {
+                    val newItem = NoteAttachment(
+                        noteKey = noteKey,
+                        displayName = safeName,
+                        relativePath = safePath,
+                        mimeType = safeMime,
+                        sizeBytes = safeSize
+                    )
+                    if (attachmentsList.none { it.relativePath == safePath }) {
+                        attachmentsList.add(newItem)
+                    }
+                    syncPrimaryAttachmentMirror()
+                    stagedNewPaths.add(safePath)
+                    val cleanAlt = safeName.substringBeforeLast('.').replace('[', ' ').replace(']', ' ').ifBlank { "Image" }
+                    val imageSnippet = "![$cleanAlt]($safePath)"
                     val currentText = contentValue.text
                     val pos = contentValue.selection.start.coerceIn(0, currentText.length)
                     val prefix = if (pos > 0 && currentText[pos - 1] != '\n') "\n\n" else ""
@@ -478,16 +509,31 @@ fun NoteEditorScreen(
             val fallback = "Slides_${selectedCourse.ifBlank { "Lecture" }}.pdf"
             isCopyingAttachment = true
             coroutineScope.launch {
-                val (displayName, copiedPath) = withContext(Dispatchers.IO) {
+                val (displayName, copiedPath, mimeType, sizeBytes) = withContext(Dispatchers.IO) {
                     val name = AttachmentStore.queryDisplayName(context, uri) ?: fallback
                     val path = AttachmentStore.copyIntoPrivateStorage(context, uri, fallback)
-                    name to path
+                    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                    val fileSize = path?.let { AttachmentStore.resolveFile(context, it)?.length() } ?: 0L
+                    listOf(name, path, mime, fileSize)
                 }
                 isCopyingAttachment = false
-                if (copiedPath != null) {
-                    attachmentName = displayName
-                    attachmentPath = copiedPath
-                    stagedNewPaths.add(copiedPath)
+                val safeName = displayName as String
+                val safePath = copiedPath as? String
+                val safeMime = mimeType as? String
+                val safeSize = sizeBytes as? Long ?: 0L
+                if (safePath != null) {
+                    val newItem = NoteAttachment(
+                        noteKey = noteKey,
+                        displayName = safeName,
+                        relativePath = safePath,
+                        mimeType = safeMime,
+                        sizeBytes = safeSize
+                    )
+                    if (attachmentsList.none { it.relativePath == safePath }) {
+                        attachmentsList.add(newItem)
+                    }
+                    syncPrimaryAttachmentMirror()
+                    stagedNewPaths.add(safePath)
                 } else {
                     onAttachmentError?.invoke("Could not attach file (file unreadable or over 25 MB)")
                 }
@@ -567,6 +613,13 @@ fun NoteEditorScreen(
     val canScheduleClassAlert = attachedClassText.isNotBlank() ||
         WEEKDAY_IN_KEY_REGEX.containsMatchIn(initialNote?.naturalKey.orEmpty())
 
+    val sizeStatus = remember(contentValue.text) {
+        computeNoteSizeStatus(contentValue.text)
+    }
+
+    val currentAttachmentPaths = attachmentsList.map { it.relativePath }.toSet()
+    val attachmentsModified = currentAttachmentPaths != initialAttachmentPathsSnapshot.toSet()
+
     val isModified = selectedCourse != initialCourse ||
         title != initialTitleVal ||
         contentValue.text != initialContentVal ||
@@ -575,9 +628,39 @@ fun NoteEditorScreen(
         attachedClassText != initialClassText ||
         attachmentName != initialAttachment ||
         attachmentPath != initialAttachmentPath ||
+        attachmentsModified ||
         selectedFolderId != initialFolderId
 
-    val latestIsModified by rememberUpdatedState(isModified)
+    var autoSaveStatus by remember(noteKey) { mutableStateOf(NoteAutoSaveStatus.CLEAN) }
+    var lastAutosavedSignature by remember(noteKey) { mutableStateOf<String?>(null) }
+    val currentSnapshotSignature = remember(
+        selectedCourse,
+        title,
+        contentValue.text,
+        selectedAlarmMinutes,
+        tag,
+        attachedClassText,
+        attachmentName,
+        attachmentPath,
+        currentAttachmentPaths,
+        selectedFolderId
+    ) {
+        listOf(
+            selectedCourse,
+            title,
+            contentValue.text,
+            selectedAlarmMinutes?.toString().orEmpty(),
+            tag,
+            attachedClassText,
+            attachmentName,
+            attachmentPath.orEmpty(),
+            currentAttachmentPaths.sorted().joinToString(","),
+            selectedFolderId.orEmpty()
+        ).joinToString("\u001F")
+    }
+    val hasUnsavedChangesAfterAutosave = isModified && currentSnapshotSignature != lastAutosavedSignature
+
+    val latestIsModified by rememberUpdatedState(hasUnsavedChangesAfterAutosave)
     val latestCourse by rememberUpdatedState(selectedCourse)
     val latestTitle by rememberUpdatedState(title)
     val latestContent by rememberUpdatedState(contentValue.text)
@@ -588,24 +671,19 @@ fun NoteEditorScreen(
     val latestAttachmentPath by rememberUpdatedState(attachmentPath)
     val latestFolderId by rememberUpdatedState(selectedFolderId)
     val latestInitialFolderId by rememberUpdatedState(initialFolderId)
+    val latestAttachments by rememberUpdatedState(attachmentsList.toList())
 
-    LaunchedEffect(isModified) {
-        onDirtyChanged(isModified)
+    LaunchedEffect(hasUnsavedChangesAfterAutosave) {
+        onDirtyChanged(hasUnsavedChangesAfterAutosave)
     }
     LaunchedEffect(
         noteKey,
-        isModified,
-        selectedCourse,
-        title,
-        contentValue.text,
-        selectedAlarmMinutes,
-        tag,
-        attachedClassText,
-        attachmentName,
-        attachmentPath,
-        selectedFolderId
+        hasUnsavedChangesAfterAutosave,
+        currentSnapshotSignature,
+        isCopyingAttachment
     ) {
-        if (isModified) {
+        if (hasUnsavedChangesAfterAutosave) {
+            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
             delay(600L)
             if (!draftSettled[0]) {
                 val folderChanged = selectedFolderId != initialFolderId
@@ -620,13 +698,49 @@ fun NoteEditorScreen(
                     attachmentPath = attachmentPath,
                     savedAt = System.currentTimeMillis(),
                     folderId = selectedFolderId,
-                    hasFolderOverride = folderChanged
+                    hasFolderOverride = folderChanged,
+                    attachments = attachmentsList.map { it.toDraft() }
                 )
                 withContext(Dispatchers.IO) {
                     NoteDraftStore.save(context, noteKey, draftSnapshot)
                 }
             }
+            // Quiet debounced Room autosave for existing standalone/course notes (no key change)
+            val existingKey = initialNote?.naturalKey
+            val canAutoSaveRoom = existingKey != null &&
+                onAutoSave != null &&
+                !isCopyingAttachment &&
+                selectedCourse == initialCourse &&
+                !draftSettled[0]
+            if (canAutoSaveRoom) {
+                delay(900L) // total 1500 ms since last edit
+                if (!draftSettled[0] && !isCopyingAttachment) {
+                    autoSaveStatus = NoteAutoSaveStatus.SAVING
+                    val ok = onAutoSave(
+                        existingKey,
+                        selectedCourse,
+                        title.ifBlank { "Untitled Note" },
+                        contentValue.text,
+                        if (canScheduleClassAlert) selectedAlarmMinutes else null,
+                        tag,
+                        attachedClassText,
+                        attachmentName,
+                        attachmentPath,
+                        attachmentsList.toList()
+                    )
+                    if (ok) {
+                        lastAutosavedSignature = currentSnapshotSignature
+                        autoSaveStatus = NoteAutoSaveStatus.SAVED
+                        NoteDraftStore.clear(context, noteKey)
+                    } else {
+                        autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                    }
+                }
+            }
         } else {
+            if (lastAutosavedSignature == null) {
+                autoSaveStatus = NoteAutoSaveStatus.CLEAN
+            }
             withContext(Dispatchers.IO) {
                 NoteDraftStore.clear(context, noteKey)
             }
@@ -650,7 +764,8 @@ fun NoteEditorScreen(
                         attachmentPath = latestAttachmentPath,
                         savedAt = System.currentTimeMillis(),
                         folderId = latestFolderId,
-                        hasFolderOverride = latestFolderId != latestInitialFolderId
+                        hasFolderOverride = latestFolderId != latestInitialFolderId,
+                        attachments = latestAttachments.map { it.toDraft() }
                     )
                 )
             }
@@ -663,8 +778,12 @@ fun NoteEditorScreen(
     val handleBackPress: () -> Unit = {
         focusManager.clearFocus()
         keyboardController?.hide()
-        if (isModified) {
+        if (hasUnsavedChangesAfterAutosave) {
             showDiscardConfirmDialog = true
+        } else if (lastAutosavedSignature != null) {
+            draftSettled[0] = true
+            NoteDraftStore.clear(context, noteKey)
+            onCancel()
         } else {
             discardAndCancel()
         }
@@ -878,10 +997,13 @@ fun NoteEditorScreen(
         if (!isCopyingAttachment) {
             focusManager.clearFocus()
             keyboardController?.hide()
-            val finalAttachmentPath = attachmentPath
+            val finalAttachments = attachmentsList.toList()
+            val finalAttachmentName = finalAttachments.firstOrNull()?.displayName ?: attachmentName
+            val finalAttachmentPath = finalAttachments.firstOrNull()?.relativePath ?: attachmentPath
             draftSettled[0] = true
             NoteDraftStore.clear(context, noteKey)
             onFolderChanged?.invoke(selectedFolderId)
+            onSaveAttachmentsChanged?.invoke(finalAttachments)
             onSave(
                 initialNote?.naturalKey,
                 selectedCourse,
@@ -890,22 +1012,24 @@ fun NoteEditorScreen(
                 if (canScheduleClassAlert) selectedAlarmMinutes else null,
                 tag,
                 attachedClassText,
-                attachmentName,
+                finalAttachmentName,
                 finalAttachmentPath
             )
-            cleanupOrphanedAttachments(finalAttachmentPath)
+            val keepPaths = finalAttachments.map { it.relativePath }.toSet() + setOfNotNull(finalAttachmentPath)
+            cleanupOrphanedAttachments(keepPaths)
         }
     }
 
     val handleWikiLinkRequest: (String) -> Unit = { linkTitle ->
         if (onWikiLinkExists != null && !onWikiLinkExists(linkTitle)) {
             Toast.makeText(context, "Linked note \"$linkTitle\" not found", Toast.LENGTH_SHORT).show()
-        } else if (isModified) {
+        } else if (hasUnsavedChangesAfterAutosave) {
             pendingWikiLink = linkTitle
         } else {
             draftSettled[0] = true
             NoteDraftStore.clear(context, noteKey)
-            cleanupOrphanedAttachments(initialAttachmentPath)
+            val persistedPaths = initialAttachmentPathsSnapshot.toSet() + setOfNotNull(initialAttachmentPath)
+            cleanupOrphanedAttachments(persistedPaths)
             onWikiLinkClick?.invoke(linkTitle)
         }
     }
@@ -927,7 +1051,8 @@ fun NoteEditorScreen(
                 pendingWikiLink = null
                 draftSettled[0] = true
                 NoteDraftStore.clear(context, noteKey)
-                cleanupOrphanedAttachments(initialAttachmentPath)
+                val persistedPaths = initialAttachmentPathsSnapshot.toSet() + setOfNotNull(initialAttachmentPath)
+                cleanupOrphanedAttachments(persistedPaths)
                 onWikiLinkClick?.invoke(targetLink)
             },
             onDismiss = { pendingWikiLink = null }
@@ -1106,437 +1231,43 @@ fun NoteEditorScreen(
             } else false
         },
         topBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = Chrome.TopBarGlassAlpha),
-                tonalElevation = 2.dp,
-                shadowElevation = 2.dp,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = if (windowInfo.isNarrow) 8.dp else 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            IconButton(
-                                onClick = handleBackPress,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .desktopHandCursor()
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Spacer(modifier = Modifier.width(2.dp))
-                            if (useDesktopSplitWorkspace) {
-                                val rootCrumb = selectedFolderBreadcrumb ?: selectedCourse.ifBlank { "Notes" }
-                                if (showFolderPickerControl) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { showFolderPicker = true }
-                                            .desktopHandCursor()
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                                            .testTag("editor_breadcrumb_folder_btn")
-                                    ) {
-                                        Text(
-                                            text = rootCrumb,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = rootCrumb,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = " / ",
-                                    fontSize = 13.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                                Text(
-                                    text = title.ifBlank { if (initialNote == null) "Untitled Note" else "Edit Note" },
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            } else {
-                                Text(
-                                    text = if (initialNote == null) "New Note" else "Edit Note",
-                                    fontSize = if (windowInfo.isNarrow) 15.sp else 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (isModified) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                if (windowInfo.isTablet) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                        modifier = Modifier.testTag("note_unsaved_badge")
-                                    ) {
-                                        Text(
-                                            text = "Unsaved",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary)
-                                            .testTag("note_unsaved_badge")
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (windowInfo.isNarrow) 6.dp else 8.dp)
-                        ) {
-                            val isCompactToggle = windowInfo.isNarrow || windowInfo.isTightFont
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (useDesktopSplitWorkspace) {
-                                        val isSplitActive = effectiveTab == NoteEditorTab.SPLIT
-                                        val splitBg by animateColorAsState(
-                                            targetValue = if (isSplitActive) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                                            label = "ne_tab_split_bg"
-                                        )
-                                        val splitFg by animateColorAsState(
-                                            targetValue = if (isSplitActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                                            label = "ne_tab_split_fg"
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .desktopHandCursor()
-                                                .clickable { currentTab = NoteEditorTab.SPLIT }
-                                                .padding(3.dp)
-                                                .testTag("note_editor_split_tab"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .defaultMinSize(minHeight = 36.dp)
-                                                    .clip(RoundedCornerShape(9.dp))
-                                                    .background(splitBg)
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    "Split",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = splitFg
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    val isWriteActive = effectiveTab == NoteEditorTab.WRITE
-                                    val writeBg by animateColorAsState(
-                                        targetValue = if (isWriteActive) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                                        label = "ne_tab_write_bg"
-                                    )
-                                    val writeFg by animateColorAsState(
-                                        targetValue = if (isWriteActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                                        label = "ne_tab_write_fg"
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .desktopHandCursor()
-                                            .clickable {
-                                                if (!useDesktopSplitWorkspace) {
-                                                    focusManager.clearFocus()
-                                                    keyboardController?.hide()
-                                                }
-                                                currentTab = NoteEditorTab.WRITE
-                                            }
-                                            .padding(3.dp)
-                                            .testTag("note_editor_write_tab"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 36.dp)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(writeBg)
-                                                .padding(horizontal = if (isCompactToggle) 8.dp else 10.dp, vertical = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
-                                                    Icons.Default.Edit,
-                                                    contentDescription = "Write",
-                                                    tint = writeFg,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                if (!isCompactToggle) {
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        "Write",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = writeFg
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    val isPreviewActive = effectiveTab == NoteEditorTab.PREVIEW
-                                    val previewBg by animateColorAsState(
-                                        targetValue = if (isPreviewActive) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                                        label = "ne_tab_preview_bg"
-                                    )
-                                    val previewFg by animateColorAsState(
-                                        targetValue = if (isPreviewActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                                        label = "ne_tab_preview_fg"
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .desktopHandCursor()
-                                            .clickable {
-                                                focusManager.clearFocus()
-                                                keyboardController?.hide()
-                                                currentTab = NoteEditorTab.PREVIEW
-                                            }
-                                            .padding(3.dp)
-                                            .testTag("note_editor_preview_tab"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 36.dp)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(previewBg)
-                                                .padding(horizontal = if (isCompactToggle) 8.dp else 10.dp, vertical = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
-                                                    Icons.Default.Visibility,
-                                                    contentDescription = "Preview",
-                                                    tint = previewFg,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                if (!isCompactToggle) {
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        "Preview",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = previewFg
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (windowInfo.isTablet) {
-                                IconButton(
-                                    onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        if (clipboard != null) {
-                                            clipboard.setPrimaryClip(ClipData.newPlainText(title.ifBlank { selectedCourse }, contentValue.text))
-                                            Toast.makeText(context, "Markdown copied to clipboard", Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .desktopHandCursor()
-                                        .testTag("note_editor_copy_md_btn")
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.ContentCopy,
-                                        contentDescription = "Copy Markdown",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-
-                            if (useDesktopSplitWorkspace) {
-                                IconButton(
-                                    onClick = { showFindBar = !showFindBar },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .desktopHandCursor()
-                                        .testTag("note_editor_find_toggle")
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Search,
-                                        contentDescription = "Find in note",
-                                        tint = if (showFindBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showDesktopInspector = !showDesktopInspector },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .desktopHandCursor()
-                                        .testTag("note_editor_inspector_toggle")
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.MenuOpen,
-                                        contentDescription = if (showDesktopInspector) "Hide Inspector" else "Show Inspector",
-                                        tint = if (showDesktopInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-
-                            Box {
-                                IconButton(
-                                    onClick = { showMoreMenu = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .desktopHandCursor()
-                                        .testTag("note_editor_more_menu")
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.MoreVert,
-                                        contentDescription = "Note tools",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showMoreMenu,
-                                    onDismissRequest = { showMoreMenu = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Find in note") },
-                                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            showFindBar = true
-                                        }
-                                    )
-                                    if (!useDesktopSplitWorkspace) {
-                                        DropdownMenuItem(
-                                            text = { Text("Outline & links") },
-                                            leadingIcon = { Icon(Icons.Outlined.ViewList, contentDescription = null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                showOutlineSheet = true
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Note details & files") },
-                                            leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                showDetailsSheet = true
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Templates") },
-                                            leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                showTemplatesSheet = true
-                                            }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Share Markdown") },
-                                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            exportMarkdownAction()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(if (isExportingPdf) "Exporting PDF…" else "Export PDF") },
-                                        leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, contentDescription = null) },
-                                        enabled = !isExportingPdf,
-                                        onClick = {
-                                            showMoreMenu = false
-                                            exportPdfAction()
-                                        }
-                                    )
-                                }
-                            }
-
-                            Button(
-                                onClick = saveNoteAction,
-                                enabled = !isCopyingAttachment,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = if (windowInfo.isNarrow) 10.dp else 14.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .desktopHandCursor()
-                                    .testTag("note_save_button")
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Save", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 1.dp)
+            NoteEditorTopBar(
+                context = context,
+                isNewNote = initialNote == null,
+                title = title,
+                selectedCourse = selectedCourse,
+                selectedFolderLabel = selectedFolderBreadcrumb ?: selectedFolderLabel,
+                showFolderPickerControl = showFolderPickerControl,
+                selectedFolderId = selectedFolderId,
+                contentText = contentValue.text,
+                autoSaveStatus = autoSaveStatus,
+                sizeStatus = sizeStatus,
+                effectiveTab = effectiveTab,
+                useDesktopSplitWorkspace = useDesktopSplitWorkspace,
+                windowInfo = windowInfo,
+                reducedMotion = reducedMotion,
+                showFindBar = showFindBar,
+                showDesktopInspector = showDesktopInspector,
+                showMoreMenu = showMoreMenu,
+                isExportingPdf = isExportingPdf,
+                isCopyingAttachment = isCopyingAttachment,
+                onBack = handleBackPress,
+                onOpenFolderPicker = { showFolderPicker = true },
+                onSelectTab = { currentTab = it },
+                onToggleFindBar = { showFindBar = !showFindBar },
+                onToggleInspector = { showDesktopInspector = !showDesktopInspector },
+                onSetShowMoreMenu = { showMoreMenu = it },
+                onOpenOutline = { showOutlineSheet = true },
+                onOpenDetails = { showDetailsSheet = true },
+                onOpenTemplates = { showTemplatesSheet = true },
+                onExportMarkdown = exportMarkdownAction,
+                onExportPdf = exportPdfAction,
+                onSave = saveNoteAction,
+                onClearFocusForWrite = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
                 }
-            }
+            )
         },
         bottomBar = {
             if (!useDesktopSplitWorkspace && effectiveTab == NoteEditorTab.WRITE) {
@@ -2186,6 +1917,8 @@ fun NoteEditorScreen(
                                                 attachmentName = attachmentName,
                                                 attachmentPath = attachmentPath,
                                                 hasLocalFile = hasLocalAttachmentFile,
+                                                attachments = attachmentsList.toList(),
+                                                localAvailablePaths = localAvailableAttachmentPaths,
                                                 onPickDocument = {
                                                     documentPickerLauncher.launch(
                                                         arrayOf(
@@ -2203,8 +1936,30 @@ fun NoteEditorScreen(
                                                 },
                                                 onOpenAttachment = openAttachmentAction,
                                                 onRemoveAttachment = {
+                                                    attachmentsList.clear()
                                                     attachmentName = ""
                                                     attachmentPath = null
+                                                },
+                                                onOpenAttachmentItem = { item ->
+                                                    if (item.isImage) {
+                                                        lightboxAttachment = item
+                                                    } else {
+                                                        val uri = AttachmentStore.contentUriFor(context, item.relativePath)
+                                                        if (uri == null) {
+                                                            onAttachmentError?.invoke("Attachment file is missing")
+                                                        } else {
+                                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                                setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                            }
+                                                            runCatching { context.startActivity(intent) }
+                                                                .onFailure { onAttachmentError?.invoke("No app can open this file") }
+                                                        }
+                                                    }
+                                                },
+                                                onRemoveAttachmentItem = { item ->
+                                                    attachmentsList.removeAll { it.id == item.id || it.relativePath == item.relativePath }
+                                                    syncPrimaryAttachmentMirror()
                                                 }
                                             )
                                         }
@@ -2347,7 +2102,9 @@ fun NoteEditorScreen(
                                     append(" · ")
                                     append(selectedFolderLabel)
                                 }
-                                if (!attachmentName.isBlank()) append(" · 1 file")
+                                val fileCount = attachmentsList.size.takeIf { it > 0 } ?: if (attachmentName.isNotBlank()) 1 else 0
+                                if (fileCount == 1) append(" · 1 file")
+                                else if (fileCount > 1) append(" · $fileCount files")
                                 if (selectedAlarmMinutes != null) append(" · ${selectedAlarmMinutes}m")
                             }
                             Text(
@@ -2586,8 +2343,32 @@ fun NoteEditorScreen(
                 }
             },
             onRemoveAttachment = {
+                attachmentsList.clear()
                 attachmentName = ""
                 attachmentPath = null
+            },
+            attachments = attachmentsList.toList(),
+            localAvailablePaths = localAvailableAttachmentPaths,
+            onOpenAttachmentItem = { item ->
+                if (item.isImage) {
+                    lightboxAttachment = item
+                } else {
+                    val uri = AttachmentStore.contentUriFor(context, item.relativePath)
+                    if (uri == null) {
+                        onAttachmentError?.invoke("Attachment file is missing")
+                    } else {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        runCatching { context.startActivity(intent) }
+                            .onFailure { onAttachmentError?.invoke("No app can open this file") }
+                    }
+                }
+            },
+            onRemoveAttachmentItem = { item ->
+                attachmentsList.removeAll { it.id == item.id || it.relativePath == item.relativePath }
+                syncPrimaryAttachmentMirror()
             },
             onBacklinkClick = { source ->
                 handleWikiLinkRequest(source.title?.takeIf { it.isNotBlank() } ?: source.naturalKey)
@@ -2595,6 +2376,15 @@ fun NoteEditorScreen(
             onOpenTemplates = { showTemplatesSheet = true },
             onOpenGuide = { showHelpSheet = true },
             onDismiss = { showDetailsSheet = false }
+        )
+    }
+
+    lightboxAttachment?.let { item ->
+        ImageLightboxDialog(
+            relativePath = item.relativePath,
+            caption = item.displayName,
+            context = context,
+            onDismiss = { lightboxAttachment = null }
         )
     }
 

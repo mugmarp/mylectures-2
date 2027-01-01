@@ -1183,6 +1183,46 @@ object MarkdownUtils {
             }
         }
     }
+
+    private val REGEX_WIKILINK_RENAME = Regex("\\[\\[([^\\]|]+)(\\|[^\\]]+)?\\]\\]")
+
+    /**
+     * Rewrites `[[oldTitle]]` and `[[oldTitle|alias]]` references (case-insensitive)
+     * to `[[newTitle]]` / `[[newTitle|alias]]`, skipping fenced code blocks.
+     */
+    fun replaceWikiLinkTarget(
+        markdown: String,
+        oldTitle: String,
+        newTitle: String
+    ): String {
+        val cleanOld = oldTitle.trim()
+        val cleanNew = newTitle.trim()
+        if (markdown.isEmpty() || cleanOld.isBlank() || cleanNew.isBlank() || cleanOld.equals(cleanNew, ignoreCase = true)) {
+            return markdown
+        }
+        var inCodeFence = false
+        var changed = false
+        val lines = markdown.split("\n")
+        val rewritten = lines.map { line ->
+            val trimmed = line.trimStart()
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                inCodeFence = !inCodeFence
+                return@map line
+            }
+            if (inCodeFence || !line.contains("[[")) return@map line
+            REGEX_WIKILINK_RENAME.replace(line) { match ->
+                val target = match.groupValues[1].trim()
+                if (target.equals(cleanOld, ignoreCase = true)) {
+                    changed = true
+                    val alias = match.groupValues[2]
+                    "[[$cleanNew$alias]]"
+                } else {
+                    match.value
+                }
+            }
+        }
+        return if (changed) rewritten.joinToString("\n") else markdown
+    }
 }
 
 /**

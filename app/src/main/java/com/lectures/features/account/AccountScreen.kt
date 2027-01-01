@@ -505,6 +505,7 @@ fun AccountScreen(
                                         application.syncRepository.purgeUserDataOnSignOut(activeUid, context.applicationContext)
                                         application.database.timetableDao().deleteAllNotes()
                                         application.database.noteFolderDao().deleteAll()
+                                        application.database.noteAttachmentDao().deleteAll()
                                         application.database.customEventDao().deleteAll()
                                         application.database.assignmentDao().deleteAll()
                                     }

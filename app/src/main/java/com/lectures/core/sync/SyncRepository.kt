@@ -299,6 +299,7 @@ class SyncRepository(
         // 1. Promote any un-scoped local Guest data to this authenticated user account
         db.timetableDao().promoteGuestNotes(userId)
         db.noteFolderDao().promoteGuestFolders(userId)
+        db.noteAttachmentDao().promoteGuestAttachments(userId)
         db.customEventDao().promoteGuestData(userId)
         db.assignmentDao().promoteGuestData(userId)
 
@@ -1244,6 +1245,7 @@ class SyncRepository(
         db.timetableDao().demoteUserNotesToGuest(userId)
         db.noteFolderDao().purgeUserDeletedFolders(userId)
         db.noteFolderDao().demoteUserFoldersToGuest(userId)
+        db.noteAttachmentDao().demoteUserAttachmentsToGuest(userId)
         db.customEventDao().purgeUserDeletedTombstones(userId)
         db.customEventDao().demoteUserDataToGuest(userId)
         db.assignmentDao().purgeUserDeletedTombstones(userId)
@@ -1260,23 +1262,26 @@ class SyncRepository(
     ) = withContext(NonCancellable + Dispatchers.IO) {
         stopUserSync()
         val userAttachmentPaths = if (context != null) {
-            db.timetableDao().getAllNotesRawSyncForUser(userId)
+            val legacyPaths = db.timetableDao().getAllNotesRawSyncForUser(userId)
                 .filter { it.ownerId == userId }
                 .mapNotNull { it.attachmentPath?.takeIf { path -> path.isNotBlank() } }
-                .toSet()
+            val multiPaths = db.noteAttachmentDao().getPathsForUserSync(userId)
+            (legacyPaths + multiPaths).toSet()
         } else {
             emptySet()
         }
         db.timetableDao().purgeUserNotes(userId)
         db.noteFolderDao().purgeUserFolders(userId)
+        db.noteAttachmentDao().purgeUserAttachments(userId)
         db.customEventDao().purgeUserData(userId)
         db.assignmentDao().purgeUserData(userId)
         if (context != null) {
             com.lectures.features.notes.NoteDraftStore.clearAll(context.applicationContext)
             if (userAttachmentPaths.isNotEmpty()) {
-                val remainingPaths = db.timetableDao().getAllNotesRawSync()
+                val remainingLegacy = db.timetableDao().getAllNotesRawSync()
                     .mapNotNull { it.attachmentPath?.takeIf { path -> path.isNotBlank() } }
-                    .toSet()
+                val remainingMulti = db.noteAttachmentDao().getAllPathsSync()
+                val remainingPaths = (remainingLegacy + remainingMulti).toSet()
                 (userAttachmentPaths - remainingPaths).forEach { orphanPath ->
                     com.lectures.core.storage.AttachmentStore.delete(context.applicationContext, orphanPath)
                 }

@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteAttachment
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMetadata
@@ -16,17 +17,19 @@ import com.lectures.features.timetable.domain.TimetableMetadata
         TimetableEntry::class,
         LectureNote::class,
         NoteFolder::class,
+        NoteAttachment::class,
         CustomEvent::class,
         Assignment::class,
         TimetableMetadata::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 @androidx.room.TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun timetableDao(): TimetableDao
     abstract fun noteFolderDao(): NoteFolderDao
+    abstract fun noteAttachmentDao(): NoteAttachmentDao
     abstract fun customEventDao(): CustomEventDao
     abstract fun assignmentDao(): AssignmentDao
 
@@ -236,6 +239,47 @@ abstract class AppDatabase : RoomDatabase() {
 
                 db.execSQL("ALTER TABLE lecture_notes ADD COLUMN folderId TEXT DEFAULT NULL")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_lecture_notes_folderId ON lecture_notes (folderId)")
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // First-class 1:N note_attachments table + non-destructive backfill from lecture_notes
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS note_attachments (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        noteKey TEXT NOT NULL,
+                        displayName TEXT NOT NULL,
+                        relativePath TEXT NOT NULL,
+                        mimeType TEXT DEFAULT NULL,
+                        sizeBytes INTEGER NOT NULL DEFAULT 0,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        ownerId TEXT DEFAULT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_attachments_noteKey ON note_attachments (noteKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_attachments_updatedAt ON note_attachments (updatedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_attachments_ownerId ON note_attachments (ownerId)")
+
+                // Backfill existing single-attachment rows without modifying lecture_notes
+                db.execSQL("""
+                    INSERT OR IGNORE INTO note_attachments (
+                        id, noteKey, displayName, relativePath, mimeType, sizeBytes, createdAt, updatedAt, ownerId
+                    )
+                    SELECT
+                        lower(hex(randomblob(16))),
+                        naturalKey,
+                        COALESCE(NULLIF(attachmentName, ''), 'attachment'),
+                        attachmentPath,
+                        NULL,
+                        0,
+                        updatedAt,
+                        updatedAt,
+                        ownerId
+                    FROM lecture_notes
+                    WHERE attachmentPath IS NOT NULL AND trim(attachmentPath) != ''
+                """.trimIndent())
             }
         }
     }

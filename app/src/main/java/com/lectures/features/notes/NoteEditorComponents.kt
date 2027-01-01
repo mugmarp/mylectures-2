@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteAttachment
 import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.components.AdaptiveSheetOrDialog
 import com.lectures.ui.components.desktopHandCursor
@@ -328,6 +329,10 @@ internal fun NoteDetailsBottomSheet(
     onPickPhoto: () -> Unit,
     onOpenAttachment: () -> Unit,
     onRemoveAttachment: () -> Unit,
+    attachments: List<NoteAttachment> = emptyList(),
+    localAvailablePaths: Set<String>? = null,
+    onOpenAttachmentItem: ((NoteAttachment) -> Unit)? = null,
+    onRemoveAttachmentItem: ((NoteAttachment) -> Unit)? = null,
     onBacklinkClick: (LectureNote) -> Unit,
     onOpenTemplates: () -> Unit,
     onOpenGuide: () -> Unit,
@@ -421,10 +426,14 @@ internal fun NoteDetailsBottomSheet(
                 attachmentName = attachmentName,
                 attachmentPath = attachmentPath,
                 hasLocalFile = hasLocalAttachmentFile,
+                attachments = attachments,
+                localAvailablePaths = localAvailablePaths,
                 onPickDocument = onPickDocument,
                 onPickPhoto = onPickPhoto,
                 onOpenAttachment = onOpenAttachment,
-                onRemoveAttachment = onRemoveAttachment
+                onRemoveAttachment = onRemoveAttachment,
+                onOpenAttachmentItem = onOpenAttachmentItem,
+                onRemoveAttachmentItem = onRemoveAttachmentItem
             )
 
             // Quick writing helpers

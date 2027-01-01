@@ -52,6 +52,7 @@ class Phase2PersistenceAndMigrationTest {
     fun tearDown() {
         Dispatchers.resetMain()
         context.deleteDatabase("phase2_mig_10_12.db")
+        context.deleteDatabase("phase2_mig_13_14.db")
         context.deleteDatabase("phase2_prepopulated_verify.db")
     }
 
@@ -96,9 +97,14 @@ class Phase2PersistenceAndMigrationTest {
         helper.writableDatabase.close()
         helper.close()
 
-        // Open with real Room builder from v10 -> v13
+        // Open with real Room builder from v10 -> v14
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13)
+            .addMigrations(
+                AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -147,7 +153,8 @@ class Phase2PersistenceAndMigrationTest {
                 AppDatabase.MIGRATION_9_10,
                 AppDatabase.MIGRATION_10_11,
                 AppDatabase.MIGRATION_11_12,
-                AppDatabase.MIGRATION_12_13
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14
             )
             .allowMainThreadQueries()
             .build()
@@ -157,6 +164,77 @@ class Phase2PersistenceAndMigrationTest {
             assertTrue("Expected prepopulated database to have >= 1000 rows, got $count", count >= 1000)
             val meta = roomDb.timetableDao().getTimetableMetadataSync()
             assertNotNull("Expected prepopulated metadata row", meta)
+        } finally {
+            roomDb.close()
+        }
+    }
+
+    @Test
+    fun migration13To14BackfillsLegacyNoteAttachmentsIntoNoteAttachmentsTable() = runBlocking {
+        val dbName = "phase2_mig_13_14.db"
+        context.deleteDatabase(dbName)
+
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(13) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `timetable` (`natural_key` TEXT NOT NULL, `program_group` TEXT NOT NULL, `day` TEXT NOT NULL, `time_slot` TEXT NOT NULL, `start_time` TEXT NOT NULL, `end_time` TEXT, `course_code` TEXT NOT NULL, `course_title` TEXT NOT NULL, `session_type` TEXT, `lecturer` TEXT, `room` TEXT, `shared_with` TEXT NOT NULL, `floor` INTEGER, PRIMARY KEY(`natural_key`))")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_timetable_program_group_start_time` ON `timetable` (`program_group`, `start_time`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_timetable_day_start_time` ON `timetable` (`day`, `start_time`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_timetable_course_code` ON `timetable` (`course_code`)")
+
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `lecture_notes` (`naturalKey` TEXT NOT NULL, `content` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `colourTag` TEXT, `alarmMinutes` INTEGER, `title` TEXT, `tag` TEXT, `attachedClass` TEXT, `attachmentName` TEXT, `attachmentPath` TEXT, `isPinned` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, `ownerId` TEXT, `folderId` TEXT, PRIMARY KEY(`naturalKey`))")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_lecture_notes_updatedAt` ON `lecture_notes` (`updatedAt`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_lecture_notes_isDeleted` ON `lecture_notes` (`isDeleted`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_lecture_notes_ownerId` ON `lecture_notes` (`ownerId`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_lecture_notes_folderId` ON `lecture_notes` (`folderId`)")
+
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `note_folders` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `parentId` TEXT, `colorHex` TEXT, `sortOrder` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, `ownerId` TEXT, PRIMARY KEY(`id`))")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_note_folders_parentId` ON `note_folders` (`parentId`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_note_folders_updatedAt` ON `note_folders` (`updatedAt`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_note_folders_isDeleted` ON `note_folders` (`isDeleted`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_note_folders_ownerId` ON `note_folders` (`ownerId`)")
+
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `custom_events` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `clientUuid` TEXT NOT NULL, `title` TEXT NOT NULL, `dayOfWeek` TEXT NOT NULL, `startTime` TEXT NOT NULL, `endTime` TEXT NOT NULL, `location` TEXT NOT NULL, `notes` TEXT NOT NULL, `repeatWeekly` INTEGER NOT NULL, `alarmMinutes` INTEGER, `category` TEXT NOT NULL, `colorTag` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, `ownerId` TEXT)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_events_dayOfWeek_startTime` ON `custom_events` (`dayOfWeek`, `startTime`)")
+                    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_custom_events_clientUuid` ON `custom_events` (`clientUuid`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_events_ownerId` ON `custom_events` (`ownerId`)")
+
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `assignments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `clientUuid` TEXT NOT NULL, `title` TEXT NOT NULL, `courseCode` TEXT NOT NULL, `dueDate` TEXT NOT NULL, `reminderMinutes` INTEGER, `priority` TEXT NOT NULL, `notes` TEXT NOT NULL, `completed` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, `ownerId` TEXT)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_assignments_completed` ON `assignments` (`completed`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_assignments_dueDate` ON `assignments` (`dueDate`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_assignments_courseCode` ON `assignments` (`courseCode`)")
+                    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_assignments_clientUuid` ON `assignments` (`clientUuid`)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_assignments_ownerId` ON `assignments` (`ownerId`)")
+
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `timetable_metadata` (`id` INTEGER NOT NULL, `versionLabel` TEXT NOT NULL, `status` TEXT NOT NULL, `isFinal` INTEGER NOT NULL, `draftNumber` INTEGER, `academicYear` TEXT NOT NULL, `semester` TEXT NOT NULL, `releaseNotes` TEXT, `lastUpdated` INTEGER NOT NULL, `source` TEXT NOT NULL, `totalSessions` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+
+                    db.execSQL("INSERT INTO lecture_notes (naturalKey, content, updatedAt, title, attachmentName, attachmentPath, isPinned, isDeleted, ownerId, folderId) VALUES ('CSC1101|Note|1', 'Has attachment', 1700000001000, 'Attached Note', 'board.jpg', 'attachments/board.jpg', 0, 0, 'user-1', NULL)")
+                    db.execSQL("INSERT INTO lecture_notes (naturalKey, content, updatedAt, title, attachmentName, attachmentPath, isPinned, isDeleted, ownerId, folderId) VALUES ('CSC1101|Note|2', 'No attachment', 1700000002000, 'Plain Note', NULL, '   ', 0, 0, NULL, NULL)")
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+            })
+            .build()
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(config)
+        helper.writableDatabase.close()
+        helper.close()
+
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_13_14)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val allAttachments = roomDb.noteAttachmentDao().getAllSync()
+            assertEquals(1, allAttachments.size)
+            val att = allAttachments.first()
+            assertEquals("CSC1101|Note|1", att.noteKey)
+            assertEquals("board.jpg", att.displayName)
+            assertEquals("attachments/board.jpg", att.relativePath)
+            assertEquals("user-1", att.ownerId)
+            assertTrue(att.isImage)
         } finally {
             roomDb.close()
         }

@@ -251,6 +251,7 @@ internal fun NotesDesktopWorkspace(
     onToggleSidebar: () -> Unit = {},
     pendingSearchFocus: Boolean = false,
     onSearchFocusConsumed: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -797,8 +798,57 @@ internal fun NotesDesktopWorkspace(
                         }
                     }
 
-                    // Quiet sidebar footer with Academic Info entry point (avoids duplicating programme badge)
+                    // Quiet sidebar footer with Trash and Academic Info entry points
                     HorizontalDivider(color = ext.borderSubtle)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenTrash)
+                            .desktopHoverable()
+                            .desktopHandCursor()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .testTag("desktop_trash_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Recently Deleted",
+                                tint = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Trash",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (uiState.trashedCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${uiState.trashedCount}",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = ext.borderSubtle.copy(alpha = 0.6f))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

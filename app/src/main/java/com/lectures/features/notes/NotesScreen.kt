@@ -64,6 +64,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lectures.TimetableApplication
 import com.lectures.core.alarm.AlarmScheduler
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteAttachment
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.ui.Chrome
 import com.lectures.ui.LocalAppTheme
@@ -130,6 +131,7 @@ fun NotesScreen(
     var moveNoteKeys by remember { mutableStateOf<List<String>?>(null) }
     var movingFolder by remember { mutableStateOf<NoteFolder?>(null) }
     var showMobileFoldersSheet by rememberSaveable { mutableStateOf(false) }
+    var showTrashSheet by rememberSaveable { mutableStateOf(false) }
     var pendingCreateNoteFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var assignCreatedFolderToNotes by remember { mutableStateOf<List<String>?>(null) }
     var showQuickSwitcher by remember { mutableStateOf(false) }
@@ -257,6 +259,9 @@ fun NotesScreen(
             var editorFolderExplicitlyPicked by remember(editingNoteKey, pendingCreateNoteFolderId) {
                 mutableStateOf(noteToEdit == null)
             }
+            var pendingEditorAttachments by remember(editingNoteKey, pendingCreateNoteFolderId) {
+                mutableStateOf<List<NoteAttachment>?>(null)
+            }
             NoteEditorScreen(
                 initialNote = noteToEdit,
                 initialTab = editingInitialTab,
@@ -305,6 +310,26 @@ fun NotesScreen(
                         Toast.makeText(context, "Linked note \"$linkTitle\" not found", Toast.LENGTH_SHORT).show()
                     }
                 },
+                onLoadAttachments = { key -> viewModel.loadAttachmentsForNote(key) },
+                onAutoSave = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, atts ->
+                    viewModel.autoSaveExistingNote(
+                        naturalKey = key,
+                        courseCode = course,
+                        title = title,
+                        content = content,
+                        alarmMinutes = alarm,
+                        tag = tag,
+                        attachedClass = attachedClass,
+                        attachmentName = attachment,
+                        attachmentPath = attachmentPath,
+                        folderId = if (editorFolderExplicitlyPicked) editorSelectedFolderId else null,
+                        folderExplicitlySet = editorFolderExplicitlyPicked,
+                        attachments = atts
+                    )
+                },
+                onSaveAttachmentsChanged = { atts ->
+                    pendingEditorAttachments = atts
+                },
                 onSave = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath ->
                     viewModel.saveNote(
                         naturalKey = key,
@@ -317,13 +342,17 @@ fun NotesScreen(
                         attachmentName = attachment,
                         attachmentPath = attachmentPath,
                         folderId = if (editorFolderExplicitlyPicked) editorSelectedFolderId else null,
-                        folderExplicitlySet = editorFolderExplicitlyPicked
+                        folderExplicitlySet = editorFolderExplicitlyPicked,
+                        attachments = pendingEditorAttachments,
+                        context = context
                     )
+                    pendingEditorAttachments = null
                     isEditing = false
                     editingNoteKey = null
                     pendingCreateNoteFolderId = null
                 },
                 onCancel = {
+                    pendingEditorAttachments = null
                     isEditing = false
                     editingNoteKey = null
                     pendingCreateNoteFolderId = null
@@ -334,7 +363,7 @@ fun NotesScreen(
                 }
             )
         } else {
-        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showQuickSwitcher || showShortcutsDialog
+        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showTrashSheet || showQuickSwitcher || showShortcutsDialog
         LaunchedEffect(windowInfo.isWideWorkspace, hasOverlayOpen, isDesktopSearchFocused) {
             if (windowInfo.isWideWorkspace && !hasOverlayOpen && !isDesktopSearchFocused) {
                 runCatching { workspaceFocusRequester.requestFocus() }
@@ -358,6 +387,7 @@ fun NotesScreen(
                             moveNoteKeys = null
                             movingFolder = null
                             showMobileFoldersSheet = false
+                            showTrashSheet = false
                             showQuickSwitcher = false
                             showShortcutsDialog = false
                             true
@@ -728,7 +758,8 @@ fun NotesScreen(
                     showSidebar = showDesktopSidebar,
                     onToggleSidebar = { showDesktopSidebar = !showDesktopSidebar },
                     pendingSearchFocus = pendingSearchFocus,
-                    onSearchFocusConsumed = { pendingSearchFocus = false }
+                    onSearchFocusConsumed = { pendingSearchFocus = false },
+                    onOpenTrash = { showTrashSheet = true }
                 )
             } else {
             Column(
@@ -877,6 +908,51 @@ fun NotesScreen(
                                 tint = ext.textSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (uiState.trashedCount > 0) {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                        } else {
+                            ext.surfaceCard
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else ext.borderSubtle
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showTrashSheet = true }
+                            .testTag("mobile_trash_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Recently Deleted",
+                                tint = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else ext.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Trash",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else ext.textPrimary
+                            )
+                            if (uiState.trashedCount > 0) {
+                                Text(
+                                    text = "${uiState.trashedCount}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
@@ -1226,6 +1302,16 @@ fun NotesScreen(
                 showMobileFoldersSheet = false
                 folderToDelete = folder
             }
+        )
+    }
+
+    if (showTrashSheet) {
+        NotesTrashSheet(
+            trashedNotes = uiState.trashedNotes,
+            onRestore = { note -> viewModel.restoreTrashedNote(note.naturalKey) },
+            onDeleteForever = { note -> viewModel.permanentlyDeleteTrashedNote(note.naturalKey, context) },
+            onEmptyTrash = { viewModel.emptyTrash(context) },
+            onDismiss = { showTrashSheet = false }
         )
     }
 

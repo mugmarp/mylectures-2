@@ -24,8 +24,10 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -749,24 +751,21 @@ private fun MarkdownInlineImageBlock(
     context: Context
 ) {
     val ext = LocalExtendedColors.current
+    var showLightbox by remember(relativePath) { mutableStateOf(false) }
     val bitmapState by produceState<ImageBitmap?>(initialValue = null, relativePath, context) {
         value = withContext(Dispatchers.IO) {
             val file = AttachmentStore.resolveFile(context, relativePath) ?: return@withContext null
-            try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-                val maxEdge = 1600
-                var sample = 1
-                while (bounds.outWidth / sample > maxEdge || bounds.outHeight / sample > maxEdge) {
-                    sample *= 2
-                }
-                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-                BitmapFactory.decodeFile(file.absolutePath, decodeOpts)?.asImageBitmap()
-            } catch (_: Exception) {
-                null
-            }
+            decodeExifCorrectedBitmap(file.absolutePath, maxEdge = 1600)?.asImageBitmap()
         }
+    }
+
+    if (showLightbox) {
+        ImageLightboxDialog(
+            relativePath = relativePath,
+            caption = alt.ifBlank { relativePath.substringAfterLast('/') },
+            context = context,
+            onDismiss = { showLightbox = false }
+        )
     }
 
     DisableSelection {
@@ -782,11 +781,15 @@ private fun MarkdownInlineImageBlock(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ext.borderSubtle),
                     color = ext.surfaceElevated,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .desktopHandCursor()
+                        .clickable { showLightbox = true }
                 ) {
                     Image(
                         bitmap = imageBitmap,
-                        contentDescription = alt.ifBlank { "Embedded lecture image" },
+                        contentDescription = alt.ifBlank { "Embedded lecture image — tap to zoom" },
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier
                             .fillMaxWidth()

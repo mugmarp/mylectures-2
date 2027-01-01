@@ -130,6 +130,24 @@ interface TimetableDao {
     @Query("SELECT * FROM lecture_notes WHERE isDeleted = 0 ORDER BY updatedAt DESC")
     fun getAllNotes(): Flow<List<LectureNote>>
 
+    @Query("SELECT * FROM lecture_notes WHERE isDeleted = 1 ORDER BY updatedAt DESC")
+    fun getTrashedNotes(): Flow<List<LectureNote>>
+
+    @Query("SELECT COUNT(*) FROM lecture_notes WHERE isDeleted = 1")
+    fun getTrashedNotesCount(): Flow<Int>
+
+    @Query("SELECT * FROM lecture_notes WHERE isDeleted = 1 ORDER BY updatedAt DESC")
+    suspend fun getTrashedNotesSync(): List<LectureNote>
+
+    @Query("UPDATE lecture_notes SET isDeleted = 0, updatedAt = :timestamp WHERE naturalKey = :key")
+    suspend fun restoreNoteByKey(key: String, timestamp: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM lecture_notes WHERE naturalKey = :key AND isDeleted = 1")
+    suspend fun permanentlyDeleteNote(key: String)
+
+    @Query("DELETE FROM lecture_notes WHERE isDeleted = 1")
+    suspend fun permanentlyDeleteAllTrashed(): Int
+
     @Query("SELECT COUNT(*) FROM lecture_notes WHERE isDeleted = 0")
     fun getActiveNotesCount(): Flow<Int>
 

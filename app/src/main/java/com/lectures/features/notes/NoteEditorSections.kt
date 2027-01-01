@@ -38,9 +38,11 @@ import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Today
+import com.lectures.features.timetable.domain.NoteAttachment
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -622,11 +624,30 @@ internal fun NoteAttachmentsSection(
     attachmentName: String,
     attachmentPath: String?,
     hasLocalFile: Boolean = attachmentPath != null,
+    attachments: List<NoteAttachment> = emptyList(),
+    localAvailablePaths: Set<String>? = null,
     onPickDocument: () -> Unit,
     onPickPhoto: () -> Unit,
     onOpenAttachment: () -> Unit,
-    onRemoveAttachment: () -> Unit
+    onRemoveAttachment: () -> Unit,
+    onOpenAttachmentItem: ((NoteAttachment) -> Unit)? = null,
+    onRemoveAttachmentItem: ((NoteAttachment) -> Unit)? = null
 ) {
+    val displayItems: List<NoteAttachment> = if (attachments.isNotEmpty()) {
+        attachments
+    } else if (attachmentName.isNotBlank()) {
+        listOf(
+            NoteAttachment(
+                id = "__legacy__",
+                noteKey = "",
+                displayName = attachmentName,
+                relativePath = attachmentPath.orEmpty()
+            )
+        )
+    } else {
+        emptyList()
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -642,7 +663,8 @@ internal fun NoteAttachmentsSection(
         Text(
             when {
                 isCopyingAttachment -> "Saving file..."
-                attachmentName.isNotBlank() -> "1 file attached"
+                displayItems.size == 1 -> "1 file attached"
+                displayItems.size > 1 -> "${displayItems.size} files attached"
                 else -> "None"
             },
             fontSize = 11.sp,
@@ -735,79 +757,109 @@ internal fun NoteAttachmentsSection(
         }
     }
 
-    if (attachmentName.isNotBlank()) {
+    if (displayItems.isNotEmpty()) {
         Spacer(modifier = Modifier.height(10.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-        ) {
-            Row(
-                modifier = Modifier
-                    .padding(10.dp)
-                    .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .desktopHoverable(enabled = hasLocalFile)
-                        .clickable(enabled = hasLocalFile, onClick = onOpenAttachment)
-                        .padding(horizontal = 4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.Description,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = attachmentName,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            when {
-                                hasLocalFile -> "Tap to open"
-                                attachmentPath != null -> "Stored on another device"
-                                else -> "Name only — file not stored"
-                            },
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            displayItems.forEach { item ->
+                val isLegacyPlaceholder = item.id == "__legacy__"
+                val itemHasLocal = when {
+                    isLegacyPlaceholder -> hasLocalFile
+                    localAvailablePaths != null -> item.relativePath in localAvailablePaths
+                    else -> item.relativePath.isNotBlank()
                 }
-
-                IconButton(
-                    onClick = onRemoveAttachment,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .desktopHandCursor()
+                val sizeLabel = formatAttachmentSize(item.sizeBytes)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 ) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Remove attachment",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .desktopHoverable(enabled = itemHasLocal)
+                                .clickable(enabled = itemHasLocal) {
+                                    if (!isLegacyPlaceholder && onOpenAttachmentItem != null) {
+                                        onOpenAttachmentItem(item)
+                                    } else {
+                                        onOpenAttachment()
+                                    }
+                                }
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (item.isImage) MaterialTheme.colorScheme.tertiaryContainer
+                                        else MaterialTheme.colorScheme.primaryContainer
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isImage) Icons.Outlined.Image else Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = if (item.isImage) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = item.displayName,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val subtitle = when {
+                                    itemHasLocal && sizeLabel.isNotBlank() ->
+                                        if (item.isImage) "$sizeLabel · Tap to zoom" else "$sizeLabel · Tap to open"
+                                    itemHasLocal ->
+                                        if (item.isImage) "Tap to zoom" else "Tap to open"
+                                    item.relativePath.isNotBlank() -> "Stored on another device"
+                                    else -> "Name only — file not stored"
+                                }
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (!isLegacyPlaceholder && onRemoveAttachmentItem != null) {
+                                    onRemoveAttachmentItem(item)
+                                } else {
+                                    onRemoveAttachment()
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor()
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Remove ${item.displayName}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

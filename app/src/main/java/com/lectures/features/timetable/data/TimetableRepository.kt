@@ -2,12 +2,14 @@ package com.lectures.features.timetable.data
 
 import com.lectures.core.database.AssignmentDao
 import com.lectures.core.database.CustomEventDao
+import com.lectures.core.database.NoteAttachmentDao
 import com.lectures.core.database.NoteFolderDao
 import com.lectures.core.database.TimetableDao
 import com.lectures.features.onboarding.OnboardingDataStore
 import com.lectures.features.timetable.domain.Assignment
 import com.lectures.features.timetable.domain.CustomEvent
 import com.lectures.features.timetable.domain.LectureNote
+import com.lectures.features.timetable.domain.NoteAttachment
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.features.timetable.domain.TimetableEntry
 import com.lectures.features.timetable.domain.TimetableMatcher
@@ -44,7 +46,8 @@ class TimetableRepository(
         runCatching { com.lectures.core.auth.AuthRepository.getInstance().currentUser.value?.uid }.getOrNull()
     },
     private val settingsAutoPushScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    val folderDao: NoteFolderDao? = null
+    val folderDao: NoteFolderDao? = null,
+    val attachmentDao: NoteAttachmentDao? = null
 ) {
     suspend fun performFullUserSync(userId: String): com.lectures.core.sync.SyncMergeStats? {
         return syncRepository?.performFullUserSync(userId, userSettingsSyncManager)
@@ -358,6 +361,7 @@ class TimetableRepository(
         val sync = syncRepository ?: return ResetSyncStatus.QUEUED_OFFLINE
         dao.promoteGuestNotes(uid)
         folderDao?.promoteGuestFolders(uid)
+        attachmentDao?.promoteGuestAttachments(uid)
         val notesRes = sync.resetCloudNotes(uid, now)
         val foldersRes = sync.resetCloudFolders(uid, now)
         return if (notesRes.isSuccess && foldersRes.isSuccess) {
@@ -1059,6 +1063,7 @@ class TimetableRepository(
         val owner = newNote.ownerId ?: currentUserIdProvider()
         dao.upsertNote(newNote.copy(ownerId = owner, isDeleted = false))
         if (oldKey != newNote.naturalKey) {
+            attachmentDao?.rekeyForNote(oldKey, newNote.naturalKey, System.currentTimeMillis())
             val wasExplicitAlarm = etagStore.isExplicitClassAlarm(oldKey)
             etagStore.setExplicitClassAlarm(oldKey, false)
             if (wasExplicitAlarm && newNote.alarmMinutes != null) {
@@ -1081,6 +1086,176 @@ class TimetableRepository(
             )
         )
         scheduleNoteAutoPush(note.naturalKey)
+    }
+
+    // -------------------------------------------------------------------------
+    // Trash / Recently Deleted APIs
+    // -------------------------------------------------------------------------
+
+    fun getTrashedNotes(): Flow<List<LectureNote>> = dao.getTrashedNotes()
+
+    fun getTrashedNotesCount(): Flow<Int> = dao.getTrashedNotesCount()
+
+    suspend fun restoreNoteByKey(naturalKey: String) {
+        dao.restoreNoteByKey(naturalKey, System.currentTimeMillis())
+        scheduleNoteAutoPush(naturalKey)
+    }
+
+    /**
+     * Permanently deletes a single trashed note and returns attachment paths that
+     * are no longer referenced by any remaining note or attachment row so the caller
+     * can safely unlink their files on disk.
+     */
+    suspend fun permanentlyDeleteTrashedNote(naturalKey: String): List<String> {
+        val trashed = dao.getNoteRawDirect(naturalKey)
+        val candidatePaths = mutableSetOf<String>()
+        trashed?.attachmentPath?.takeIf { it.isNotBlank() }?.let { candidatePaths.add(it) }
+        attachmentDao?.getPathsForNoteKeys(listOf(naturalKey))
+            ?.filter { it.isNotBlank() }
+            ?.let { candidatePaths.addAll(it) }
+
+        attachmentDao?.deleteForNote(naturalKey)
+        dao.permanentlyDeleteNote(naturalKey)
+        etagStore.setExplicitClassAlarm(naturalKey, false)
+
+        return filterUnreferencedAttachmentPaths(candidatePaths)
+    }
+
+    /**
+     * Permanently deletes all trashed notes and returns unreferenced attachment paths
+     * safe to remove from internal storage.
+     */
+    suspend fun emptyTrash(): List<String> {
+        val trashedNotes = dao.getTrashedNotesSync()
+        if (trashedNotes.isEmpty()) return emptyList()
+        val trashedKeys = trashedNotes.map { it.naturalKey }
+        val candidatePaths = mutableSetOf<String>()
+        trashedNotes.forEach { n ->
+            n.attachmentPath?.takeIf { it.isNotBlank() }?.let { candidatePaths.add(it) }
+        }
+        attachmentDao?.getPathsForNoteKeys(trashedKeys)
+            ?.filter { it.isNotBlank() }
+            ?.let { candidatePaths.addAll(it) }
+
+        trashedKeys.forEach { key ->
+            attachmentDao?.deleteForNote(key)
+            etagStore.setExplicitClassAlarm(key, false)
+        }
+        dao.permanentlyDeleteAllTrashed()
+
+        return filterUnreferencedAttachmentPaths(candidatePaths)
+    }
+
+    // -------------------------------------------------------------------------
+    // 1:N NoteAttachment APIs
+    // -------------------------------------------------------------------------
+
+    fun getAttachmentsForNote(noteKey: String): Flow<List<NoteAttachment>> =
+        attachmentDao?.getForNote(noteKey) ?: flowOf(emptyList())
+
+    suspend fun getAttachmentsForNoteSync(noteKey: String): List<NoteAttachment> {
+        val aDao = attachmentDao ?: return emptyList()
+        val rows = aDao.getForNoteSync(noteKey)
+        if (rows.isNotEmpty()) return rows
+        // Defensive fallback: backfill single legacy attachment if not yet mirrored
+        val note = dao.getNoteRawDirect(noteKey) ?: return emptyList()
+        val legacyPath = note.attachmentPath?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val synthesized = NoteAttachment(
+            noteKey = noteKey,
+            displayName = note.attachmentName?.takeIf { it.isNotBlank() } ?: legacyPath.substringAfterLast('/'),
+            relativePath = legacyPath,
+            createdAt = note.updatedAt,
+            updatedAt = note.updatedAt,
+            ownerId = note.ownerId ?: currentUserIdProvider()
+        )
+        aDao.upsert(synthesized)
+        return listOf(synthesized)
+    }
+
+    /**
+     * Replaces the persisted attachment list for [noteKey] with [attachments] and returns
+     * any removed relative paths that are no longer referenced by any note or attachment row.
+     */
+    suspend fun replaceAttachmentsForNote(
+        noteKey: String,
+        attachments: List<NoteAttachment>
+    ): List<String> {
+        val aDao = attachmentDao ?: return emptyList()
+        val existing = aDao.getForNoteSync(noteKey)
+        val owner = currentUserIdProvider()
+        val now = System.currentTimeMillis()
+        val normalized = attachments
+            .filter { it.relativePath.isNotBlank() }
+            .distinctBy { it.relativePath }
+            .map { att ->
+                att.copy(
+                    noteKey = noteKey,
+                    ownerId = att.ownerId ?: owner,
+                    updatedAt = now
+                )
+            }
+        val keepPaths = normalized.map { it.relativePath }.toSet()
+        val removedPaths = existing.map { it.relativePath }.filterNot { it in keepPaths }.toSet()
+        aDao.deleteForNote(noteKey)
+        if (normalized.isNotEmpty()) {
+            aDao.upsertAll(normalized)
+        }
+        return filterUnreferencedAttachmentPaths(removedPaths)
+    }
+
+    private suspend fun filterUnreferencedAttachmentPaths(candidates: Set<String>): List<String> {
+        if (candidates.isEmpty()) return emptyList()
+        val remainingLegacy = dao.getAllNotesRawSync()
+            .mapNotNull { it.attachmentPath?.takeIf { path -> path.isNotBlank() } }
+            .toSet()
+        val remainingMulti = attachmentDao?.getAllPathsSync()?.toSet().orEmpty()
+        val referenced = remainingLegacy + remainingMulti
+        return candidates.filterNot { it in referenced }
+    }
+
+    // -------------------------------------------------------------------------
+    // WikiLink rename propagation
+    // -------------------------------------------------------------------------
+
+    /**
+     * Rewrites `[[oldTitle]]` / `[[oldTitle|alias]]` references in other active notes
+     * to point to [newTitle]. Returns the count of notes updated.
+     */
+    suspend fun propagateWikiLinkRename(
+        excludeNoteKey: String,
+        oldTitle: String,
+        newTitle: String
+    ): Int {
+        val cleanOld = oldTitle.trim()
+        val cleanNew = newTitle.trim()
+        if (cleanOld.isBlank() || cleanNew.isBlank() || cleanOld.equals(cleanNew, ignoreCase = true)) {
+            return 0
+        }
+        val allActive = dao.getAllNotesSync()
+        val now = System.currentTimeMillis()
+        val updatedNotes = mutableListOf<LectureNote>()
+        for (note in allActive) {
+            if (note.naturalKey == excludeNoteKey) continue
+            val rewritten = com.lectures.features.notes.MarkdownUtils.replaceWikiLinkTarget(
+                markdown = note.content,
+                oldTitle = cleanOld,
+                newTitle = cleanNew
+            )
+            if (rewritten != note.content) {
+                updatedNotes.add(
+                    note.copy(
+                        content = rewritten,
+                        updatedAt = now,
+                        ownerId = note.ownerId ?: currentUserIdProvider()
+                    )
+                )
+            }
+        }
+        if (updatedNotes.isNotEmpty()) {
+            dao.upsertNotes(updatedNotes)
+            updatedNotes.forEach { scheduleNoteAutoPush(it.naturalKey) }
+        }
+        return updatedNotes.size
     }
 
     suspend fun getTimetableEntryByNaturalKey(naturalKey: String): TimetableEntry? {
