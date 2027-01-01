@@ -283,7 +283,9 @@ fun SettingsScreen(
         )
     }
 
-    val updateInfoToShow = uiState.availableUpdateInfo
+    val updateInfoToShow = uiState.availableUpdateInfo?.takeIf {
+        com.lectures.core.update.InAppUpdateManager.isNewerRelease(it)
+    }
     if (uiState.showAppUpdateDialog && updateInfoToShow != null) {
         AppUpdateDialog(
             updateInfo = updateInfoToShow,
@@ -419,7 +421,10 @@ fun SettingsScreen(
                     showCustomLeadDialog = true
                 }
                 val checkOrOpenUpdate = {
-                    if (uiState.availableUpdateInfo != null) {
+                    val currentUpdate = uiState.availableUpdateInfo?.takeIf {
+                        com.lectures.core.update.InAppUpdateManager.isNewerRelease(it)
+                    }
+                    if (currentUpdate != null) {
                         viewModel.openUpdateDialog()
                     } else {
                         viewModel.checkForAppUpdate()

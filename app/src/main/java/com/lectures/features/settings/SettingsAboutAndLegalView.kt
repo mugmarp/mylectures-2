@@ -87,7 +87,9 @@ internal fun AboutAndLegalSettingsView(
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
-                val availableUpdate = uiState.availableUpdateInfo
+                val availableUpdate = uiState.availableUpdateInfo?.takeIf {
+                    com.lectures.core.update.InAppUpdateManager.isNewerRelease(it)
+                }
                 AboutActionRow(
                     title = "Lectures App Releases",
                     subtitle = if (availableUpdate != null) {

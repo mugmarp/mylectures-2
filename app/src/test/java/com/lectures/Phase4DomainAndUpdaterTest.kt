@@ -88,6 +88,47 @@ class Phase4DomainAndUpdaterTest {
         val code = InAppUpdateManager.parseVersionCodeFromTag("v12345.999.999-999999")
         assertTrue("Version code should stay positive and clamped", code > 0)
         assertEquals(999 * 1_000_000 + 99 * 10_000 + 99 * 100 + 99, code)
+
+        // Synthetic tag-derived versionCode from GitHub Releases API (e.g. 1_000_100 for v1.0.1)
+        // must NOT trigger an update prompt when local SemVer already matches (v1.0.1, code 5).
+        assertFalse(
+            InAppUpdateManager.isNewerRelease(
+                remoteVersionName = "1.0.1",
+                remoteVersionCode = InAppUpdateManager.parseVersionCodeFromTag("v1.0.1"),
+                localVersionName = "1.0.1",
+                localVersionCode = 5,
+                remoteHasExplicitVersionCode = false
+            )
+        )
+        assertTrue(
+            InAppUpdateManager.isNewerRelease(
+                remoteVersionName = "1.0.2",
+                remoteVersionCode = InAppUpdateManager.parseVersionCodeFromTag("v1.0.2"),
+                localVersionName = "1.0.1",
+                localVersionCode = 5,
+                remoteHasExplicitVersionCode = false
+            )
+        )
+        assertTrue(
+            InAppUpdateManager.isNewerRelease(
+                remoteVersionName = "1.0.1",
+                remoteVersionCode = 6,
+                localVersionName = "1.0.1",
+                localVersionCode = 5,
+                remoteHasExplicitVersionCode = true
+            )
+        )
+        val noCodeJson = """
+            {
+              "versionName": "1.0.1",
+              "downloadUrl": "https://github.com/mugmarp/mylectures-2/releases/tag/v1.0.1",
+              "releaseNotes": "Tag-only metadata"
+            }
+        """.trimIndent()
+        val parsedNoCode = InAppUpdateManager.parseUpdateJson(noCodeJson)
+        assertNotNull(parsedNoCode)
+        assertFalse(parsedNoCode!!.hasExplicitVersionCode)
+        assertFalse(InAppUpdateManager.isNewerRelease(parsedNoCode, localVersionName = "1.0.1", localVersionCode = 5))
     }
 
     @Test

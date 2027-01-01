@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lectures.features.rooms.BuildingLevel
@@ -115,7 +116,7 @@ internal fun VacantRoomsFilterOptionsContent(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(if (showApplyButton) 16.dp else 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -123,18 +124,29 @@ internal fun VacantRoomsFilterOptionsContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Filter & Schedule Options",
-                fontSize = if (showApplyButton) 18.sp else 15.sp,
+                text = if (showApplyButton) "Filter & Schedule Options" else "Filters & Schedule",
+                fontSize = if (showApplyButton) 18.sp else 14.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = textPrimary
+                color = textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(6.dp))
             TextButton(
                 onClick = onResetAll,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .desktopHandCursor()
             ) {
-                Text("Reset All", color = accentColor, fontSize = 12.5.sp)
+                Text(
+                    text = "Reset All",
+                    color = accentColor,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
@@ -145,11 +157,15 @@ internal fun VacantRoomsFilterOptionsContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Schedule Day & Time",
+                    text = if (showApplyButton) "Schedule Day & Time" else "Day & Time",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = textPrimary
+                    color = textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 FilterChip(
                     selected = isLiveNow,
                     onClick = onSelectLiveNow,
@@ -161,14 +177,20 @@ internal fun VacantRoomsFilterOptionsContent(
                                     .background(if (isLiveNow) ext.successIcon else textMuted, CircleShape)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Live Now", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Live Now",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     },
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.desktopHandCursor()
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -184,7 +206,13 @@ internal fun VacantRoomsFilterOptionsContent(
                 ) {
                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text(queryDay, fontSize = 12.sp, maxLines = 1)
+                    Text(
+                        text = queryDay,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
@@ -198,7 +226,13 @@ internal fun VacantRoomsFilterOptionsContent(
                 ) {
                     Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text(queryTime, fontSize = 12.sp, maxLines = 1)
+                    Text(
+                        text = queryTime,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

@@ -273,7 +273,9 @@ internal fun SettingsAboutSummaryCard(
     horizontalPadding: Dp = 20.dp,
     onOpenAboutAndLegal: () -> Unit
 ) {
-    val availableUpdate = uiState.availableUpdateInfo
+    val availableUpdate = uiState.availableUpdateInfo?.takeIf {
+        com.lectures.core.update.InAppUpdateManager.isNewerRelease(it)
+    }
     SectionHeader("ABOUT & UPDATES", horizontalPadding = horizontalPadding + 4.dp)
     SettingsSummaryHubCard(
         icon = if (availableUpdate != null) Icons.Outlined.SystemUpdate else Icons.Outlined.Info,

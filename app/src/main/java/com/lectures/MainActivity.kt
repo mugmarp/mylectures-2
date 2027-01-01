@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         private const val STATE_UPDATE_SHA256 = "state_update_sha256"
         private const val STATE_UPDATE_IS_MANDATORY = "state_update_is_mandatory"
         private const val STATE_UPDATE_PUBLISHED_AT = "state_update_published_at"
+        private const val STATE_UPDATE_HAS_EXPLICIT_CODE = "state_update_has_explicit_code"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +60,8 @@ class MainActivity : ComponentActivity() {
         val startupSavedMode = runCatching {
             ThemeMode.valueOf((startupEtagStore?.getThemeMode() ?: "LIGHT").uppercase(java.util.Locale.ROOT))
         }.getOrDefault(ThemeMode.LIGHT)
+        val systemNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
         var initialAppliedNightMode: Int? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val savedMode = startupSavedMode
@@ -69,7 +72,11 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
             }
             initialAppliedNightMode = targetNightMode
-            if (etagStore == null || etagStore.getLastAppliedNightMode() != targetNightMode) {
+            // Guard against stale Auto Backup values or OS-reset per-app night mode:
+            // re-register whenever the active configuration disagrees with the saved theme.
+            val nightMismatch = (targetNightMode == UiModeManager.MODE_NIGHT_NO && systemNight) ||
+                (targetNightMode == UiModeManager.MODE_NIGHT_YES && !systemNight)
+            if (nightMismatch || etagStore == null || etagStore.getLastAppliedNightMode() != targetNightMode) {
                 runCatching {
                     getSystemService(UiModeManager::class.java)?.setApplicationNightMode(targetNightMode)
                     etagStore?.setLastAppliedNightMode(targetNightMode)
@@ -122,8 +129,6 @@ class MainActivity : ComponentActivity() {
         }
         Log.d("StartupTrace", "MainActivity.onCreate start")
         super.onCreate(savedInstanceState)
-        val systemNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
         val initialWindowDark = when (startupSavedMode) {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
@@ -160,7 +165,8 @@ class MainActivity : ComponentActivity() {
                     fileSizeBytes = savedInstanceState.getLong(STATE_UPDATE_FILE_SIZE, 0L),
                     sha256 = savedInstanceState.getString(STATE_UPDATE_SHA256),
                     isMandatory = savedInstanceState.getBoolean(STATE_UPDATE_IS_MANDATORY, false),
-                    publishedAt = savedInstanceState.getString(STATE_UPDATE_PUBLISHED_AT)
+                    publishedAt = savedInstanceState.getString(STATE_UPDATE_PUBLISHED_AT),
+                    hasExplicitVersionCode = savedInstanceState.getBoolean(STATE_UPDATE_HAS_EXPLICIT_CODE, true)
                 )
             }
         }
@@ -264,6 +270,7 @@ class MainActivity : ComponentActivity() {
             outState.putString(STATE_UPDATE_SHA256, info.sha256)
             outState.putBoolean(STATE_UPDATE_IS_MANDATORY, info.isMandatory)
             outState.putString(STATE_UPDATE_PUBLISHED_AT, info.publishedAt)
+            outState.putBoolean(STATE_UPDATE_HAS_EXPLICIT_CODE, info.hasExplicitVersionCode)
         }
     }
 
@@ -283,13 +290,15 @@ class MainActivity : ComponentActivity() {
             val fileSizeBytes = intent.getLongExtra("EXTRA_UPDATE_FILE_SIZE", 0L)
             val sha256 = intent.getStringExtra("EXTRA_UPDATE_SHA256")
             val isMandatory = intent.getBooleanExtra("EXTRA_UPDATE_IS_MANDATORY", false)
+            val hasExplicitVersionCode = intent.getBooleanExtra("EXTRA_UPDATE_HAS_EXPLICIT_CODE", true)
 
             if (versionCode > 0 && downloadUrl.isNotBlank()) {
                 val isNewer = com.lectures.core.update.InAppUpdateManager.isNewerRelease(
                     remoteVersionName = versionName,
                     remoteVersionCode = versionCode,
                     localVersionName = BuildConfig.VERSION_NAME,
-                    localVersionCode = BuildConfig.VERSION_CODE
+                    localVersionCode = BuildConfig.VERSION_CODE,
+                    remoteHasExplicitVersionCode = hasExplicitVersionCode
                 )
                 if (isNewer) {
                     pendingUpdateInfo = com.lectures.core.update.AppUpdateInfo(
@@ -299,7 +308,8 @@ class MainActivity : ComponentActivity() {
                         downloadUrl = downloadUrl,
                         fileSizeBytes = fileSizeBytes,
                         sha256 = sha256,
-                        isMandatory = isMandatory
+                        isMandatory = isMandatory,
+                        hasExplicitVersionCode = hasExplicitVersionCode
                     )
                 }
             }

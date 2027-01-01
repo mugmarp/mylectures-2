@@ -508,7 +508,7 @@ fun VacantRoomsScreen(
                         ),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    val railWidth = if (windowInfo.widthDp < 1160) 244.dp else 268.dp
+                    val railWidth = if (windowInfo.widthDp < 1160) 260.dp else 284.dp
                     // ZONE 1: Persistent Left Filter Rail
                     Surface(
                         shape = RoundedCornerShape(20.dp),

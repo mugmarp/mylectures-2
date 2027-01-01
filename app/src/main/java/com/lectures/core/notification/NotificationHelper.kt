@@ -833,6 +833,7 @@ object NotificationHelper {
             putExtra("EXTRA_UPDATE_FILE_SIZE", updateInfo.fileSizeBytes)
             putExtra("EXTRA_UPDATE_SHA256", updateInfo.sha256)
             putExtra("EXTRA_UPDATE_IS_MANDATORY", updateInfo.isMandatory)
+            putExtra("EXTRA_UPDATE_HAS_EXPLICIT_CODE", updateInfo.hasExplicitVersionCode)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,

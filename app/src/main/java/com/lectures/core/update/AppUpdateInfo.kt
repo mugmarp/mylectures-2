@@ -11,5 +11,6 @@ data class AppUpdateInfo(
     val fileSizeBytes: Long = 0L,
     val sha256: String? = null,
     val isMandatory: Boolean = false,
-    val publishedAt: String? = null
+    val publishedAt: String? = null,
+    val hasExplicitVersionCode: Boolean = true
 )

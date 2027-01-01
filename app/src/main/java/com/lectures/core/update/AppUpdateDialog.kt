@@ -44,12 +44,7 @@ fun AppUpdateDialog(
 ) {
     // Guard against showing a downgrade or older build
     val isEligibleUpdate = remember(updateInfo) {
-        InAppUpdateManager.isNewerRelease(
-            remoteVersionName = updateInfo.versionName,
-            remoteVersionCode = updateInfo.versionCode,
-            localVersionName = BuildConfig.VERSION_NAME,
-            localVersionCode = BuildConfig.VERSION_CODE
-        )
+        InAppUpdateManager.isNewerRelease(updateInfo)
     }
 
     if (!isEligibleUpdate) {

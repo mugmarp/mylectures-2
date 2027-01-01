@@ -112,9 +112,10 @@ fun RoomVacancyCard(
         ),
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = if (selectedBuilding == null) 114.dp else 104.dp)
             .desktopHoverable(
                 enabled = !isSelected,
-                hoverContainerColor = primaryColor.copy(alpha = 0.06f)
+                hoverContainerColor = primaryColor.copy(alpha = 0.04f)
             )
             .clickable { onClick() }
             .testTag("vacant_room_card")
@@ -182,9 +183,10 @@ fun RoomVacancyCard(
 
                 Spacer(modifier = Modifier.height(if (selectedBuilding == null) 7.dp else 5.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.Top) {
                     Box(
                         modifier = Modifier
+                            .padding(top = 5.dp)
                             .size(7.dp)
                             .background(statusColor, CircleShape)
                     )
@@ -192,6 +194,7 @@ fun RoomVacancyCard(
                     Text(
                         text = status.formattedAvailability,
                         fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = statusColor
                     )

@@ -92,9 +92,7 @@ object InAppUpdateManager {
             cachedUpdateInfo?.let { (timestamp, info) ->
                 if (now - timestamp < CACHE_TTL_MS) {
                     Log.d(TAG, "Using cached update check result")
-                    val isNewer = info?.let {
-                        isNewerRelease(it.versionName, it.versionCode, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
-                    } ?: false
+                    val isNewer = info?.let { isNewerRelease(it) } ?: false
                     return@withContext Result.success(if (isNewer) info else null)
                 }
             }
@@ -107,9 +105,7 @@ object InAppUpdateManager {
 
             // Fallback to GitHub Releases API if version.json returned nothing or failed,
             // or on manual refresh when version.json is not newer than the installed build.
-            val primaryIsNewer = updateInfo?.let {
-                isNewerRelease(it.versionName, it.versionCode, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
-            } ?: false
+            val primaryIsNewer = updateInfo?.let { isNewerRelease(it) } ?: false
             if (updateInfo == null) {
                 val ghResult = fetchFromGitHubReleases()
                 if (ghResult.isSuccess) {
@@ -123,7 +119,14 @@ object InAppUpdateManager {
             } else if (customUrl == null && forceRefresh && !primaryIsNewer) {
                 val ghResult = fetchFromGitHubReleases()
                 val ghInfo = ghResult.getOrNull()
-                if (ghInfo != null && isNewerRelease(ghInfo.versionName, ghInfo.versionCode, updateInfo.versionName, updateInfo.versionCode)) {
+                if (ghInfo != null && isNewerRelease(
+                        remoteVersionName = ghInfo.versionName,
+                        remoteVersionCode = ghInfo.versionCode,
+                        localVersionName = updateInfo.versionName,
+                        localVersionCode = updateInfo.versionCode,
+                        remoteHasExplicitVersionCode = ghInfo.hasExplicitVersionCode
+                    )
+                ) {
                     updateInfo = ghInfo
                 }
             }
@@ -136,12 +139,7 @@ object InAppUpdateManager {
                 return@withContext Result.success(null)
             }
 
-            val isNewer = isNewerRelease(
-                remoteVersionName = updateInfo.versionName,
-                remoteVersionCode = updateInfo.versionCode,
-                localVersionName = BuildConfig.VERSION_NAME,
-                localVersionCode = BuildConfig.VERSION_CODE
-            )
+            val isNewer = isNewerRelease(updateInfo)
 
             Log.d(
                 TAG,
@@ -313,7 +311,8 @@ object InAppUpdateManager {
                             releaseNotes = releaseNotes,
                             downloadUrl = releasePageUrl,
                             fileSizeBytes = 0L,
-                            publishedAt = publishedAt
+                            publishedAt = publishedAt,
+                            hasExplicitVersionCode = false
                         )
                     )
                 } catch (e: Exception) {
@@ -337,7 +336,8 @@ object InAppUpdateManager {
             if (vName.isBlank()) return null
 
             var vCode = obj.optInt("versionCode", obj.optInt("latest_version_code", -1))
-            if (vCode <= 0) {
+            val hasExplicitVersionCode = vCode > 0
+            if (!hasExplicitVersionCode) {
                 vCode = parseVersionCodeFromTag(vName)
             }
 
@@ -358,7 +358,8 @@ object InAppUpdateManager {
                 fileSizeBytes = size,
                 sha256 = sha256,
                 isMandatory = mandatory,
-                publishedAt = publishedAt
+                publishedAt = publishedAt,
+                hasExplicitVersionCode = hasExplicitVersionCode
             )
         } catch (e: Exception) {
             Log.w(TAG, "parseUpdateJson error: ${e.message}")
@@ -393,14 +394,28 @@ object InAppUpdateManager {
      * Prevents any downgrades or re-installing the identical version.
      */
     fun isNewerRelease(
+        remoteInfo: AppUpdateInfo,
+        localVersionName: String = BuildConfig.VERSION_NAME,
+        localVersionCode: Int = BuildConfig.VERSION_CODE
+    ): Boolean = isNewerRelease(
+        remoteVersionName = remoteInfo.versionName,
+        remoteVersionCode = remoteInfo.versionCode,
+        localVersionName = localVersionName,
+        localVersionCode = localVersionCode,
+        remoteHasExplicitVersionCode = remoteInfo.hasExplicitVersionCode
+    )
+
+    fun isNewerRelease(
         remoteVersionName: String,
         remoteVersionCode: Int,
         localVersionName: String = BuildConfig.VERSION_NAME,
-        localVersionCode: Int = BuildConfig.VERSION_CODE
+        localVersionCode: Int = BuildConfig.VERSION_CODE,
+        remoteHasExplicitVersionCode: Boolean = true
     ): Boolean {
         val semVerCmp = compareSemVer(remoteVersionName, localVersionName)
         if (semVerCmp > 0) return true
         if (semVerCmp < 0) return false
+        if (!remoteHasExplicitVersionCode) return false
         return remoteVersionCode > localVersionCode
     }
 
