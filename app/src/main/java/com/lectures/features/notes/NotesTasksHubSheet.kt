@@ -291,7 +291,7 @@ internal fun NotesTasksHubSheet(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .desktopHandCursor()
-                                        .testTag("task_toggle_${task.lineIndex}")
+                                        .testTag("task_toggle_${task.note.naturalKey.hashCode()}_${task.lineIndex}")
                                 ) {
                                     Icon(
                                         imageVector = if (task.isChecked) {

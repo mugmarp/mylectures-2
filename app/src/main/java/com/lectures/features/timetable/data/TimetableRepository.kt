@@ -1146,6 +1146,37 @@ class TimetableRepository(
         return filterUnreferencedAttachmentPaths(candidatePaths)
     }
 
+    /**
+     * Permanently deletes trashed notes whose last deletion/update timestamp is older
+     * than [retentionDays], returning the number purged and any unreferenced attachment
+     * paths safe to delete from internal storage.
+     */
+    suspend fun purgeExpiredTrashedNotes(
+        retentionDays: Int = 30,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<Int, List<String>> {
+        val cutoffMs = nowMs - (retentionDays.toLong() * 24L * 60L * 60L * 1000L)
+        val expired = dao.getTrashedNotesSync().filter { it.updatedAt <= cutoffMs }
+        if (expired.isEmpty()) return 0 to emptyList()
+
+        val expiredKeys = expired.map { it.naturalKey }
+        val candidatePaths = mutableSetOf<String>()
+        expired.forEach { n ->
+            n.attachmentPath?.takeIf { it.isNotBlank() }?.let { candidatePaths.add(it) }
+        }
+        attachmentDao?.getPathsForNoteKeys(expiredKeys)
+            ?.filter { it.isNotBlank() }
+            ?.let { candidatePaths.addAll(it) }
+
+        expiredKeys.forEach { key ->
+            attachmentDao?.deleteForNote(key)
+            dao.permanentlyDeleteNote(key)
+            etagStore.setExplicitClassAlarm(key, false)
+        }
+
+        return expired.size to filterUnreferencedAttachmentPaths(candidatePaths)
+    }
+
     // -------------------------------------------------------------------------
     // 1:N NoteAttachment APIs
     // -------------------------------------------------------------------------

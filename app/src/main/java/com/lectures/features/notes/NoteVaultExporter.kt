@@ -51,6 +51,24 @@ internal object NoteVaultExporter {
         return sdf.format(Date(epochMs))
     }
 
+    internal fun rewriteAttachmentLinksForVault(
+        content: String,
+        rewrites: Map<String, String>
+    ): String {
+        if (rewrites.isEmpty()) return content
+        var updated = content
+        rewrites.forEach { (origName, finalZipPath) ->
+            val finalFileName = finalZipPath.removePrefix("attachments/")
+            // Rewrite Obsidian embeds: ![[name.png]] or ![[name.png|caption]]
+            val embedRegex = Regex("""!\[\[""" + Regex.escape(origName) + """((?:\|[^\]]*)?)\]\]""")
+            updated = embedRegex.replace(updated) { m -> "![[$finalFileName${m.groupValues[1]}]]" }
+            // Rewrite standard Markdown links/images: (attachments/name.png) or (name.png)
+            val mdLinkRegex = Regex("""\]\((?:attachments/)?""" + Regex.escape(origName) + """\)""")
+            updated = mdLinkRegex.replace(updated) { "]($finalZipPath)" }
+        }
+        return updated
+    }
+
     fun writeVaultZip(
         outFile: File,
         notes: List<LectureNote>,
@@ -102,6 +120,46 @@ internal object NoteVaultExporter {
                         totalOpenTasks += (checklist.second - checklist.first).coerceAtLeast(0)
                     }
 
+                    // Bundle available attachments once inside attachments/ and track any collision renames
+                    val candidatePaths = buildList {
+                        if (!note.attachmentPath.isNullOrBlank()) add(note.attachmentPath)
+                        attachmentsByNoteKey[note.naturalKey].orEmpty().forEach { add(it.relativePath) }
+                    }.distinct()
+
+                    val attachmentNameRewrites = mutableMapOf<String, String>()
+                    candidatePaths.forEach { relPath ->
+                        val file = resolveAttachmentFile(relPath) ?: return@forEach
+                        if (!file.exists() || !file.isFile) return@forEach
+                        val safeName = sanitizeSegment(file.name, "attachment.bin")
+                        if (relPath in copiedAttachmentPaths) return@forEach
+                        var zipAttPath = "attachments/$safeName"
+                        var attSuffix = 2
+                        while (!usedPaths.add(zipAttPath.lowercase(Locale.ROOT))) {
+                            val ext = safeName.substringAfterLast('.', "")
+                            val stem = safeName.substringBeforeLast('.')
+                            zipAttPath = if (ext.isNotEmpty() && ext != safeName) {
+                                "attachments/${stem}_$attSuffix.$ext"
+                            } else {
+                                "attachments/${safeName}_$attSuffix"
+                            }
+                            attSuffix++
+                        }
+                        val finalZipName = zipAttPath.removePrefix("attachments/")
+                        if (finalZipName != file.name) {
+                            attachmentNameRewrites[file.name] = zipAttPath
+                        }
+                        if (finalZipName != safeName) {
+                            attachmentNameRewrites[safeName] = zipAttPath
+                        }
+                        zip.putNextEntry(ZipEntry(zipAttPath))
+                        file.inputStream().use { input -> input.copyTo(zip) }
+                        zip.closeEntry()
+                        copiedAttachmentPaths.add(relPath)
+                        attachmentCount++
+                    }
+
+                    val rewrittenBody = rewriteAttachmentLinksForVault(note.content, attachmentNameRewrites)
+
                     val frontmatter = buildString {
                         append("---\n")
                         append("title: ").append(escapeYaml(title)).append('\n')
@@ -117,10 +175,10 @@ internal object NoteVaultExporter {
                         }
                         append("updated: ").append(escapeYaml(formatIsoDate(note.updatedAt))).append('\n')
                         append("---\n\n")
-                        if (!note.content.trimStart().startsWith("# ")) {
+                        if (!rewrittenBody.trimStart().startsWith("# ")) {
                             append("# ").append(title).append("\n\n")
                         }
-                        append(note.content)
+                        append(rewrittenBody)
                         append('\n')
                     }
 
@@ -129,36 +187,6 @@ internal object NoteVaultExporter {
                     zip.closeEntry()
 
                     indexRows.add("- [[$title]] — `$courseCode` (`$candidatePath`)")
-
-                    // Bundle available attachments once inside attachments/
-                    val candidatePaths = buildList {
-                        if (!note.attachmentPath.isNullOrBlank()) add(note.attachmentPath)
-                        attachmentsByNoteKey[note.naturalKey].orEmpty().forEach { add(it.relativePath) }
-                    }.distinct()
-
-                    candidatePaths.forEach { relPath ->
-                        if (relPath in copiedAttachmentPaths) return@forEach
-                        val file = resolveAttachmentFile(relPath) ?: return@forEach
-                        if (!file.exists() || !file.isFile) return@forEach
-                        val safeName = sanitizeSegment(file.name, "attachment.bin")
-                        var zipAttPath = "attachments/$safeName"
-                        var attSuffix = 2
-                        while (!usedPaths.add(zipAttPath.lowercase(Locale.ROOT))) {
-                            val ext = safeName.substringAfterLast('.', "")
-                            val stem = safeName.substringBeforeLast('.')
-                            zipAttPath = if (ext.isNotEmpty() && ext != safeName) {
-                                "attachments/${stem}_$attSuffix.$ext"
-                            } else {
-                                "attachments/${safeName}_$attSuffix"
-                            }
-                            attSuffix++
-                        }
-                        zip.putNextEntry(ZipEntry(zipAttPath))
-                        file.inputStream().use { input -> input.copyTo(zip) }
-                        zip.closeEntry()
-                        copiedAttachmentPaths.add(relPath)
-                        attachmentCount++
-                    }
                 }
 
             val indexMarkdown = buildString {

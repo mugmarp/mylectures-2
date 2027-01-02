@@ -271,4 +271,81 @@ class NotesPhase3Test {
         assertEquals(1, tasks.first { it.text == "Implement BFS" }.lineIndex)
         assertEquals("MTH1101", tasks.first { it.text == "Submit problem set 2" }.courseCode)
     }
+
+    @Test
+    fun resolveFilterDisplayNameReplacesFolderUuidWithFolderName() {
+        val folder = NoteFolder(id = "5455fc6f-238f-4aab-ae36-9f1bcc17a6b1", name = "TestFolder")
+        val foldersById = mapOf(folder.id to folder)
+
+        assertEquals(
+            "TestFolder",
+            com.lectures.features.notes.resolveFilterDisplayName("folder:${folder.id}", foldersById)
+        )
+        assertEquals(
+            "this folder",
+            com.lectures.features.notes.resolveFilterDisplayName("folder:missing-uuid", foldersById)
+        )
+        assertEquals(
+            "Unfiled",
+            com.lectures.features.notes.resolveFilterDisplayName(
+                com.lectures.features.notes.NoteFilterKeys.UNFILED,
+                foldersById
+            )
+        )
+        assertEquals(
+            "GEN101",
+            com.lectures.features.notes.resolveFilterDisplayName("GEN101", foldersById)
+        )
+    }
+
+    @Test
+    fun vaultExporterRewritesCollidingAttachmentLinksInMarkdown() {
+        val tempRoot = File(context.cacheDir, "vault_collision_${System.nanoTime()}").apply { mkdirs() }
+        val dirA = File(tempRoot, "a").apply { mkdirs() }
+        val dirB = File(tempRoot, "b").apply { mkdirs() }
+        val fileA = File(dirA, "board.png").apply { writeBytes(byteArrayOf(1, 2)) }
+        val fileB = File(dirB, "board.png").apply { writeBytes(byteArrayOf(3, 4)) }
+        val zipFile = File(tempRoot, "collision.zip")
+
+        try {
+            val n1 = LectureNote(
+                naturalKey = "SWE1103|Note|1",
+                title = "Alpha",
+                content = "First image ![a](attachments/board.png)",
+                updatedAt = 1L
+            )
+            val n2 = LectureNote(
+                naturalKey = "SWE1103|Note|2",
+                title = "Beta",
+                content = "Second image ![b](attachments/board.png) and ![[board.png|diagram]]",
+                updatedAt = 2L
+            )
+            val attachments = mapOf(
+                n1.naturalKey to listOf(NoteAttachment(id = "a1", noteKey = n1.naturalKey, displayName = "board.png", relativePath = "a/board.png")),
+                n2.naturalKey to listOf(NoteAttachment(id = "a2", noteKey = n2.naturalKey, displayName = "board.png", relativePath = "b/board.png"))
+            )
+            val summary = NoteVaultExporter.writeVaultZip(
+                outFile = zipFile,
+                notes = listOf(n1, n2),
+                folders = emptyList(),
+                attachmentsByNoteKey = attachments,
+                resolveAttachmentFile = { rel ->
+                    when (rel) {
+                        "a/board.png" -> fileA
+                        "b/board.png" -> fileB
+                        else -> null
+                    }
+                }
+            )
+            assertEquals(2, summary.attachmentCount)
+            ZipFile(zipFile).use { zip ->
+                val betaMd = zip.getInputStream(zip.getEntry("SWE1103/Beta.md"))
+                    .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                assertTrue(betaMd.contains("![b](attachments/board_2.png)"))
+                assertTrue(betaMd.contains("![[board_2.png|diagram]]"))
+            }
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

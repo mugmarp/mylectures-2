@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,22 +79,25 @@ import com.lectures.ui.components.desktopHandCursor
 internal fun NoteFlashcardDeckDialog(
     deckTitle: String,
     cards: List<StudyFlashcard>,
+    onInsertTemplate: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
     val density = LocalDensity.current.density
 
-    val queue = remember(cards) { mutableStateListOf<StudyFlashcard>().apply { addAll(cards) } }
-    val missedCards = remember(cards) { mutableStateListOf<StudyFlashcard>() }
-    var currentIndex by remember(cards) { mutableIntStateOf(0) }
-    var isFlipped by remember(cards) { mutableStateOf(false) }
-    var easyCount by remember(cards) { mutableIntStateOf(0) }
-    var goodCount by remember(cards) { mutableIntStateOf(0) }
-    var againCount by remember(cards) { mutableIntStateOf(0) }
+    // Snapshot the deck on open so background note updates do not reset study progress mid-session
+    val sessionCards = remember { cards.toList() }
+    val queue = remember { mutableStateListOf<StudyFlashcard>().apply { addAll(sessionCards) } }
+    val missedCards = remember { mutableStateListOf<StudyFlashcard>() }
+    var currentIndex by remember { mutableIntStateOf(0) }
+    var isFlipped by remember { mutableStateOf(false) }
+    var easyCount by remember { mutableIntStateOf(0) }
+    var goodCount by remember { mutableIntStateOf(0) }
+    var againCount by remember { mutableIntStateOf(0) }
 
     val activeCard = queue.getOrNull(currentIndex)
-    val isFinished = cards.isNotEmpty() && activeCard == null
-    val totalInitial = cards.size.coerceAtLeast(1)
+    val isFinished = sessionCards.isNotEmpty() && activeCard == null
+    val totalInitial = sessionCards.size.coerceAtLeast(1)
     val completedProgress = (currentIndex.toFloat() / queue.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
 
     val rateCard: (FlashcardRating) -> Unit = { rating ->
@@ -194,7 +198,7 @@ internal fun NoteFlashcardDeckDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (cards.isEmpty()) {
+                                text = if (sessionCards.isEmpty()) {
                                     "Active Recall Study"
                                 } else if (isFinished) {
                                     "Session complete"
@@ -217,7 +221,7 @@ internal fun NoteFlashcardDeckDialog(
                     }
                 }
 
-                if (cards.isNotEmpty() && !isFinished) {
+                if (sessionCards.isNotEmpty() && !isFinished) {
                     Spacer(modifier = Modifier.height(10.dp))
                     LinearProgressIndicator(
                         progress = { completedProgress },
@@ -239,31 +243,96 @@ internal fun NoteFlashcardDeckDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     when {
-                        cards.isEmpty() -> {
+                        sessionCards.isEmpty() -> {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.padding(24.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(vertical = 20.dp, horizontal = 8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Style,
-                                    contentDescription = null,
-                                    tint = ext.textMuted,
-                                    modifier = Modifier.size(44.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Style,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
                                 Text(
-                                    text = "No flashcards found yet",
-                                    fontSize = 17.sp,
+                                    text = "Turn your notes into cards",
+                                    fontSize = 19.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = ext.textPrimary
+                                    color = ext.textPrimary,
+                                    textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "Add any of these to your notes to generate cards automatically:\n• ==highlighted key terms== (cloze)\n• **Term**: Definition lines\n• > [!QUESTION] Prompt callouts",
-                                    fontSize = 13.5.sp,
+                                    text = "Cards are created automatically from any of these three patterns in your notes:",
+                                    fontSize = 13.sp,
                                     color = ext.textSecondary,
                                     textAlign = TextAlign.Center,
-                                    lineHeight = 20.sp
+                                    lineHeight = 19.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                FlashcardPatternExampleTile(
+                                    badge = "CLOZE",
+                                    title = "Highlight key terms",
+                                    snippet = "Time complexity is ==O(n log n)==."
+                                )
+                                FlashcardPatternExampleTile(
+                                    badge = "TERM",
+                                    title = "Bold term & definition",
+                                    snippet = "**Recursion**: A function calling itself."
+                                )
+                                FlashcardPatternExampleTile(
+                                    badge = "Q&A",
+                                    title = "Question callout block",
+                                    snippet = "> [!QUESTION] Why index a table?\n> Faster lookups without full scans."
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (onInsertTemplate != null) {
+                                    Button(
+                                        onClick = onInsertTemplate,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .desktopHandCursor()
+                                            .testTag("flashcard_insert_template_btn")
+                                    ) {
+                                        Text(
+                                            text = "Insert Q&A Template",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = onDismiss,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .desktopHandCursor()
+                                    ) {
+                                        Text("Back to Note", fontSize = 13.sp)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = onDismiss,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .desktopHandCursor()
+                                    ) {
+                                        Text("Got It", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
 
@@ -318,7 +387,7 @@ internal fun NoteFlashcardDeckDialog(
                                     Button(
                                         onClick = {
                                             queue.clear()
-                                            queue.addAll(cards)
+                                            queue.addAll(sessionCards)
                                             missedCards.clear()
                                             currentIndex = 0
                                             isFlipped = false
@@ -524,6 +593,56 @@ internal fun NoteFlashcardDeckDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FlashcardPatternExampleTile(
+    badge: String,
+    title: String,
+    snippet: String
+) {
+    val ext = LocalExtendedColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = ext.surfaceCard,
+        border = BorderStroke(1.dp, ext.borderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = badge,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ext.textPrimary
+                )
+            }
+            Text(
+                text = snippet,
+                fontSize = 12.sp,
+                color = ext.textSecondary,
+                lineHeight = 17.sp
+            )
         }
     }
 }

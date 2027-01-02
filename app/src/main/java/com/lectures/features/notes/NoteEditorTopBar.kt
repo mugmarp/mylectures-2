@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.MenuOpen
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
@@ -100,6 +102,10 @@ internal fun NoteEditorTopBar(
     onExportPdf: () -> Unit,
     flashcardCount: Int = 0,
     onStudyFlashcards: () -> Unit = {},
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    onUndo: (() -> Unit)? = null,
+    onRedo: (() -> Unit)? = null,
     onSave: () -> Unit,
     onClearFocusForWrite: () -> Unit
 ) {
@@ -174,39 +180,68 @@ internal fun NoteEditorTopBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    } else {
-                        Text(
-                            text = if (isNewNote) "New Note" else "Edit Note",
-                            fontSize = if (windowInfo.isNarrow) 15.sp else 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Spacer(modifier = Modifier.width(6.dp))
+                        NoteSaveAndSizeStatusBadge(
+                            autoSaveStatus = autoSaveStatus,
+                            sizeStatus = sizeStatus,
+                            compact = !windowInfo.isTablet
                         )
+                    } else if (onUndo != null && onRedo != null) {
+                        // Mobile: hoist Undo / Redo straight into the calm top bar (never scrolls away)
+                        IconButton(
+                            onClick = onUndo,
+                            enabled = canUndo,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor(canUndo)
+                                .testTag("note_editor_undo_btn")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = "Undo",
+                                tint = if (canUndo) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onRedo,
+                            enabled = canRedo,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor(canRedo)
+                                .testTag("note_editor_redo_btn")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Redo,
+                                contentDescription = "Redo",
+                                tint = if (canRedo) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
-
-                    Spacer(modifier = Modifier.width(6.dp))
-                    NoteSaveAndSizeStatusBadge(
-                        autoSaveStatus = autoSaveStatus,
-                        sizeStatus = sizeStatus,
-                        compact = !windowInfo.isTablet
-                    )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (windowInfo.isNarrow) 6.dp else 8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (useDesktopSplitWorkspace) 8.dp else 2.dp)
                 ) {
-                    val isCompactToggle = windowInfo.isNarrow || windowInfo.isTightFont
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (useDesktopSplitWorkspace) {
+                    if (useDesktopSplitWorkspace) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 EditorModeSegment(
                                     label = "Split",
                                     icon = null,
@@ -216,31 +251,70 @@ internal fun NoteEditorTopBar(
                                     testTag = "note_editor_split_tab",
                                     onClick = { onSelectTab(NoteEditorTab.SPLIT) }
                                 )
+                                EditorModeSegment(
+                                    label = "Write",
+                                    icon = Icons.Default.Edit,
+                                    selected = effectiveTab == NoteEditorTab.WRITE,
+                                    compact = false,
+                                    reducedMotion = reducedMotion,
+                                    testTag = "note_editor_write_tab",
+                                    onClick = { onSelectTab(NoteEditorTab.WRITE) }
+                                )
+                                EditorModeSegment(
+                                    label = "Preview",
+                                    icon = Icons.Default.Visibility,
+                                    selected = effectiveTab == NoteEditorTab.PREVIEW,
+                                    compact = false,
+                                    reducedMotion = reducedMotion,
+                                    testTag = "note_editor_preview_tab",
+                                    onClick = {
+                                        onClearFocusForWrite()
+                                        onSelectTab(NoteEditorTab.PREVIEW)
+                                    }
+                                )
                             }
-                            EditorModeSegment(
-                                label = "Write",
-                                icon = Icons.Default.Edit,
-                                selected = effectiveTab == NoteEditorTab.WRITE,
-                                compact = isCompactToggle,
-                                reducedMotion = reducedMotion,
-                                testTag = "note_editor_write_tab",
-                                onClick = {
-                                    if (!useDesktopSplitWorkspace) onClearFocusForWrite()
+                        }
+                    } else {
+                        // Single boolean toggle for Write <-> Preview (no wasted dual segmented buttons!)
+                        val isPreview = effectiveTab == NoteEditorTab.PREVIEW
+                        val toggleBg by animateColorAsState(
+                            targetValue = if (isPreview) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
+                            label = "mobile_mode_toggle_bg"
+                        )
+                        val toggleTint by animateColorAsState(
+                            targetValue = if (isPreview) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
+                            label = "mobile_mode_toggle_tint"
+                        )
+                        IconButton(
+                            onClick = {
+                                if (isPreview) {
                                     onSelectTab(NoteEditorTab.WRITE)
-                                }
-                            )
-                            EditorModeSegment(
-                                label = "Preview",
-                                icon = Icons.Default.Visibility,
-                                selected = effectiveTab == NoteEditorTab.PREVIEW,
-                                compact = isCompactToggle,
-                                reducedMotion = reducedMotion,
-                                testTag = "note_editor_preview_tab",
-                                onClick = {
+                                } else {
                                     onClearFocusForWrite()
                                     onSelectTab(NoteEditorTab.PREVIEW)
                                 }
-                            )
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor()
+                                .testTag("note_editor_mode_toggle_btn")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(toggleBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPreview) Icons.Default.Edit else Icons.Default.Visibility,
+                                    contentDescription = if (isPreview) "Switch to Write mode" else "Switch to Preview mode",
+                                    tint = toggleTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 
@@ -371,24 +445,62 @@ internal fun NoteEditorTopBar(
                         }
                     }
 
-                    Button(
-                        onClick = onSave,
-                        enabled = !isCopyingAttachment,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = if (windowInfo.isNarrow) 10.dp else 14.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .desktopHandCursor()
-                            .testTag("note_save_button")
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Save", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (useDesktopSplitWorkspace) {
+                        Button(
+                            onClick = onSave,
+                            enabled = !isCopyingAttachment,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .desktopHandCursor()
+                                .testTag("note_save_button")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Save", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+                    } else {
+                        // Mobile: compact checkmark icon button (strong primary circle when unsaved, calm once auto-saved)
+                        val isDirty = autoSaveStatus == NoteAutoSaveStatus.UNSAVED
+                        val saveBg by animateColorAsState(
+                            targetValue = if (isDirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
+                            label = "mobile_save_btn_bg"
+                        )
+                        val saveFg by animateColorAsState(
+                            targetValue = if (isDirty) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
+                            label = "mobile_save_btn_fg"
+                        )
+                        IconButton(
+                            onClick = onSave,
+                            enabled = !isCopyingAttachment,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .desktopHandCursor(!isCopyingAttachment)
+                                .testTag("note_save_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(saveBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = if (isDirty) "Save changes" else "Saved",
+                                    tint = saveFg,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -453,7 +565,8 @@ private fun EditorModeSegment(
 internal fun NoteSaveAndSizeStatusBadge(
     autoSaveStatus: NoteAutoSaveStatus,
     sizeStatus: NoteSizeStatus,
-    compact: Boolean
+    compact: Boolean,
+    forceText: Boolean = false
 ) {
     val ext = LocalExtendedColors.current
 
@@ -490,10 +603,11 @@ internal fun NoteSaveAndSizeStatusBadge(
         return
     }
 
+    val showText = forceText || !compact
     when (autoSaveStatus) {
         NoteAutoSaveStatus.CLEAN -> Unit
         NoteAutoSaveStatus.UNSAVED -> {
-            if (compact) {
+            if (!showText) {
                 Box(
                     modifier = Modifier
                         .size(7.dp)
@@ -509,16 +623,18 @@ internal fun NoteSaveAndSizeStatusBadge(
                 ) {
                     Text(
                         text = "Unsaved",
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
         }
         NoteAutoSaveStatus.SAVING -> {
-            if (!compact) {
+            if (showText) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
@@ -529,20 +645,22 @@ internal fun NoteSaveAndSizeStatusBadge(
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
         }
         NoteAutoSaveStatus.SAVED -> {
-            if (!compact) {
+            if (showText) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = ext.successBg,
                     modifier = Modifier.testTag("note_autosave_badge")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -550,13 +668,15 @@ internal fun NoteSaveAndSizeStatusBadge(
                             Icons.Outlined.CloudDone,
                             contentDescription = "Auto-saved",
                             tint = ext.successText,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
                         Text(
                             text = "Saved",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = ext.successText
+                            color = ext.successText,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

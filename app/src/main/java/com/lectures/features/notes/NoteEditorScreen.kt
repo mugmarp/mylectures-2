@@ -20,6 +20,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,6 +117,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -367,11 +369,20 @@ fun NoteEditorScreen(
         if (newValue.text != contentValue.text) {
             val now = System.currentTimeMillis()
             val deltaLen = kotlin.math.abs(newValue.text.length - contentValue.text.length)
-            val wordBreak = newValue.text.endsWith(" ") && !contentValue.text.endsWith(" ")
-            val shouldPush = forceSnapshot || undoStack.isEmpty() || (now - lastUndoPushTimeMs[0]) > 900L || deltaLen > 12 || wordBreak
+            val cursor = newValue.selection.end.coerceIn(0, newValue.text.length)
+            val prevCharAtCursor = if (cursor > 0) newValue.text[cursor - 1] else '\u0000'
+            val oldCursor = contentValue.selection.end.coerceIn(0, contentValue.text.length)
+            val prevOldChar = if (oldCursor > 0) contentValue.text[oldCursor - 1] else '\u0000'
+            val wordBreak = (prevCharAtCursor == ' ' || prevCharAtCursor == '\n') &&
+                prevCharAtCursor != prevOldChar
+            val shouldPush = forceSnapshot ||
+                undoStack.isEmpty() ||
+                (now - lastUndoPushTimeMs[0]) > 800L ||
+                deltaLen > 12 ||
+                wordBreak
             if (shouldPush) {
                 undoStack.add(contentValue)
-                if (undoStack.size > 50) undoStack.removeAt(0)
+                if (undoStack.size > 100) undoStack.removeAt(0)
                 lastUndoPushTimeMs[0] = now
             }
             redoStack.clear()
@@ -1179,11 +1190,11 @@ fun NoteEditorScreen(
                         showFindBar = !showFindBar
                         true
                     }
-                    cmd && canEditBody && event.key == Key.Z -> {
+                    cmd && effectiveTab != NoteEditorTab.PREVIEW && !hasEditorOverlayOpen && event.key == Key.Z -> {
                         if (shift) performRedo() else performUndo()
                         true
                     }
-                    cmd && canEditBody && event.key == Key.Y -> {
+                    cmd && effectiveTab != NoteEditorTab.PREVIEW && !hasEditorOverlayOpen && event.key == Key.Y -> {
                         performRedo()
                         true
                     }
@@ -1316,6 +1327,10 @@ fun NoteEditorScreen(
                 onExportPdf = exportPdfAction,
                 flashcardCount = noteFlashcards.size,
                 onStudyFlashcards = { showFlashcardsDialog = true },
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                onUndo = performUndo,
+                onRedo = performRedo,
                 onSave = saveNoteAction,
                 onClearFocusForWrite = {
                     focusManager.clearFocus()
@@ -1363,11 +1378,7 @@ fun NoteEditorScreen(
                                 applyMarkdown = applyMarkdown,
                                 insertLinePrefix = insertLinePrefix,
                                 insertSnippet = insertSnippet,
-                                insertDateStamp = insertDateStamp,
-                                canUndo = undoStack.isNotEmpty(),
-                                canRedo = redoStack.isNotEmpty(),
-                                onUndo = performUndo,
-                                onRedo = performRedo
+                                insertDateStamp = insertDateStamp
                             )
                         }
                     }
@@ -2232,14 +2243,22 @@ fun NoteEditorScreen(
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        NoteSaveAndSizeStatusBadge(
+                            autoSaveStatus = autoSaveStatus,
+                            sizeStatus = sizeStatus,
+                            compact = true,
+                            forceText = true
+                        )
                         Text(
-                            text = "$wordsCount words",
+                            text = "$wordsCount w",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                             maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(end = 4.dp)
+                            softWrap = false
                         )
                         IconButton(
                             onClick = { showOutlineSheet = true },
@@ -2383,23 +2402,35 @@ fun NoteEditorScreen(
                                     }
                                 }
 
-                                MarkdownViewer(
-                                    markdown = contentValue.text,
-                                    onToggleChecklist = toggleChecklistInPreview,
-                                    onWikiLinkClick = handleWikiLinkRequest,
-                                    onUrlClick = { rawUrl ->
-                                        val safeUrl = MarkdownUtils.sanitizeWebUrl(rawUrl)
-                                        if (safeUrl == null) {
-                                            onAttachmentError?.invoke("Unsupported or invalid link")
-                                        } else {
-                                            try {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-                                            } catch (_: Exception) {
-                                                onAttachmentError?.invoke("Unable to open link")
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pointerInput(Unit) {
+                                            detectTapGestures(
+                                                onDoubleTap = {
+                                                    currentTab = NoteEditorTab.WRITE
+                                                }
+                                            )
+                                        }
+                                ) {
+                                    MarkdownViewer(
+                                        markdown = contentValue.text,
+                                        onToggleChecklist = toggleChecklistInPreview,
+                                        onWikiLinkClick = handleWikiLinkRequest,
+                                        onUrlClick = { rawUrl ->
+                                            val safeUrl = MarkdownUtils.sanitizeWebUrl(rawUrl)
+                                            if (safeUrl == null) {
+                                                onAttachmentError?.invoke("Unsupported or invalid link")
+                                            } else {
+                                                try {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                                                } catch (_: Exception) {
+                                                    onAttachmentError?.invoke("Unable to open link")
+                                                }
                                             }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
@@ -2548,6 +2579,17 @@ fun NoteEditorScreen(
         NoteFlashcardDeckDialog(
             deckTitle = title.ifBlank { "Lecture Flashcards" },
             cards = noteFlashcards,
+            onInsertTemplate = {
+                val sep = if (contentValue.text.isBlank()) "" else "\n\n"
+                val template = "${sep}> [!QUESTION] Key Question?\n> Write the concise answer here.\n"
+                val nextText = contentValue.text + template
+                commitContentEdit(
+                    TextFieldValue(nextText, TextRange(nextText.length)),
+                    true
+                )
+                showFlashcardsDialog = false
+                currentTab = if (useDesktopSplitWorkspace) lastEditTab else NoteEditorTab.WRITE
+            },
             onDismiss = { showFlashcardsDialog = false }
         )
     }

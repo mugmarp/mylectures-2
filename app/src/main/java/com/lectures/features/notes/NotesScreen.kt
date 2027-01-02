@@ -30,10 +30,12 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -142,7 +144,12 @@ fun NotesScreen(
     var showGraphDialog by rememberSaveable { mutableStateOf(false) }
     var showTasksHubSheet by rememberSaveable { mutableStateOf(false) }
     var showFlashcardsDialog by rememberSaveable { mutableStateOf(false) }
+    var showMobileOverflowMenu by remember { mutableStateOf(false) }
+    var showMobileSortMenu by remember { mutableStateOf(false) }
     var isExportingVault by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        viewModel.purgeExpiredTrash(context)
+    }
     val coroutineScope = rememberCoroutineScope()
     val openTasksCount = remember(uiState.notes) {
         uiState.notes.sumOf { note ->
@@ -602,7 +609,7 @@ fun NotesScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.primary),
                                 contentAlignment = Alignment.Center
@@ -611,30 +618,29 @@ fun NotesScreen(
                                     Icons.Default.School,
                                     contentDescription = null,
                                     tint = contrastOnColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "Academic Notes",
+                                        "Notes",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 17.sp,
+                                        fontSize = 18.sp,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(7.dp))
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
                                     ) {
                                         Text(
-                                            "${uiState.filteredNotes.size} active",
+                                            "${uiState.filteredNotes.size}",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary,
@@ -644,10 +650,9 @@ fun NotesScreen(
                                     }
                                 }
                                 if (uiState.userProgramme.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         uiState.userProgramme,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -656,19 +661,156 @@ fun NotesScreen(
                             }
                         }
 
-                        IconButton(
-                            onClick = { showProfileSheet = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .desktopHandCursor()
-                                .testTag("topbar_academic_info_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Menu,
-                                contentDescription = "Academic Info",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp)
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Tasks Hub action with open-count badge
+                            Box(contentAlignment = Alignment.Center) {
+                                IconButton(
+                                    onClick = { showTasksHubSheet = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .desktopHandCursor()
+                                        .testTag("mobile_tasks_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.TaskAlt,
+                                        contentDescription = "Action Items",
+                                        tint = if (openTasksCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                if (openTasksCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 7.dp, end = 6.dp)
+                                            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (openTasksCount > 99) "99+" else "$openTasksCount",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Knowledge Graph action
+                            IconButton(
+                                onClick = { showGraphDialog = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("mobile_graph_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Hub,
+                                    contentDescription = "Knowledge Graph",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            // Overflow menu for secondary Notes actions & Academic Profile
+                            Box {
+                                IconButton(
+                                    onClick = { showMobileOverflowMenu = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .desktopHandCursor()
+                                        .testTag("mobile_notes_more_menu")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.MoreVert,
+                                        contentDescription = "More options",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showMobileOverflowMenu,
+                                    onDismissRequest = { showMobileOverflowMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (allFlashcards.isNotEmpty()) "Study flashcards (${allFlashcards.size})"
+                                                else "Study flashcards"
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.Style, contentDescription = null) },
+                                        onClick = {
+                                            showMobileOverflowMenu = false
+                                            showFlashcardsDialog = true
+                                        },
+                                        modifier = Modifier.testTag("mobile_flashcards_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (isExportingVault) "Exporting vault…" else "Export vault (.zip)") },
+                                        leadingIcon = {
+                                            if (isExportingVault) {
+                                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(Icons.Outlined.Archive, contentDescription = null)
+                                            }
+                                        },
+                                        enabled = !isExportingVault,
+                                        onClick = {
+                                            showMobileOverflowMenu = false
+                                            exportVaultAction()
+                                        },
+                                        modifier = Modifier.testTag("mobile_export_vault_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("New folder") },
+                                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                                        onClick = {
+                                            showMobileOverflowMenu = false
+                                            editingFolder = null
+                                            newFolderParentId = viewModel.activeFolderIdForNewNote()
+                                            showFolderDialog = true
+                                        },
+                                        modifier = Modifier.testTag("mobile_quick_new_folder_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (uiState.trashedCount > 0) "Trash (${uiState.trashedCount})"
+                                                else "Trash",
+                                                color = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Outlined.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            showMobileOverflowMenu = false
+                                            showTrashSheet = true
+                                        },
+                                        modifier = Modifier.testTag("mobile_trash_btn")
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Academic profile") },
+                                        leadingIcon = { Icon(Icons.Outlined.School, contentDescription = null) },
+                                        onClick = {
+                                            showMobileOverflowMenu = false
+                                            showProfileSheet = true
+                                        },
+                                        modifier = Modifier.testTag("topbar_academic_info_btn")
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -858,334 +1000,196 @@ fun NotesScreen(
                     }
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // Mobile Folders Browse Bar & Active Folder Breadcrumb
+                // Unified single-row filter strip: Folders picker + optional ancestor crumbs + smart/course chips + sort
                 val activeFolderSegs = remember(uiState.selectedFilter, uiState.foldersById) {
                     val fid = NoteFilterKeys.extractFolderId(uiState.selectedFilter)
                     NoteFolderTreeHelper.folderPathSegments(fid, uiState.foldersById)
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (activeFolderSegs.isNotEmpty() || uiState.selectedFilter == NoteFilterKeys.UNFILED) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                        } else {
-                            ext.surfaceCard
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (activeFolderSegs.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else ext.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showMobileFoldersSheet = true }
-                            .testTag("mobile_folders_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Folder,
-                                contentDescription = "Browse folders",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = when {
-                                    activeFolderSegs.isNotEmpty() -> activeFolderSegs.last().name
-                                    uiState.selectedFilter == NoteFilterKeys.UNFILED -> "Unfiled"
-                                    else -> "Folders"
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (activeFolderSegs.isNotEmpty() || uiState.selectedFilter == NoteFilterKeys.UNFILED) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    ext.textPrimary
-                                }
-                            )
-                            if (uiState.folders.isNotEmpty()) {
-                                Text(
-                                    text = "${uiState.folders.size}",
-                                    fontSize = 11.sp,
-                                    color = ext.textMuted
-                                )
-                            }
-                        }
-                    }
+                val isFolderOrUnfiled = activeFolderSegs.isNotEmpty() || uiState.selectedFilter == NoteFilterKeys.UNFILED
 
-                    activeFolderSegs.forEach { seg ->
-                        Text(
-                            text = "/",
-                            color = ext.textMuted,
-                            fontSize = 12.sp
+                if (windowInfo.isTablet) {
+                    // Keep tablet chip strip intact until the dedicated tablet/desktop redesign pass
+                    if (filterChips.size > 1 || uiState.notes.isNotEmpty()) {
+                        NotesFilterChipsStrip(
+                            filterChips = filterChips,
+                            selectedFilter = uiState.selectedFilter,
+                            onFilterSelected = { viewModel.onFilterSelected(it) },
+                            isTabletOrDesktop = true,
+                            sortOrder = uiState.sortOrder,
+                            onSortOrderSelected = { viewModel.onSortOrderSelected(it) }
                         )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ext.surfaceElevated,
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { viewModel.onFilterSelected(NoteFilterKeys.forFolder(seg.id)) }
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                                Text(
-                                    text = seg.name,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ext.textSecondary
-                                )
+                            // Folder picker chip (no misleading total-folders count on active folder!)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isFolderOrUnfiled) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                } else {
+                                    ext.surfaceCard
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isFolderOrUnfiled) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else ext.borderSubtle
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showMobileFoldersSheet = true }
+                                    .testTag("mobile_folders_chip")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Folder,
+                                        contentDescription = "Browse folders",
+                                        tint = if (isFolderOrUnfiled) MaterialTheme.colorScheme.primary else ext.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = when {
+                                            activeFolderSegs.isNotEmpty() -> activeFolderSegs.last().name
+                                            uiState.selectedFilter == NoteFilterKeys.UNFILED -> "Unfiled"
+                                            else -> "Folders"
+                                        },
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isFolderOrUnfiled) MaterialTheme.colorScheme.primary else ext.textPrimary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            if (isFolderOrUnfiled) {
+                                IconButton(
+                                    onClick = { viewModel.onFilterSelected(NoteFilterKeys.ALL) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .desktopHandCursor()
+                                        .testTag("mobile_clear_folder_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear folder filter",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            // Only show ancestor crumbs when nested 2+ levels deep (never duplicate active folder)
+                            if (activeFolderSegs.size > 1) {
+                                activeFolderSegs.dropLast(1).forEach { seg ->
+                                    Text(text = "↑", color = ext.textMuted, fontSize = 11.sp)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = ext.surfaceElevated,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { viewModel.onFilterSelected(NoteFilterKeys.forFolder(seg.id)) }
+                                    ) {
+                                        Text(
+                                            text = seg.name,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = ext.textSecondary,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Smart & course filter chips on the same single row
+                            if (filterChips.size > 1) {
+                                filterChips.forEach { (label, count) ->
+                                    val selected = uiState.selectedFilter.equals(label, ignoreCase = true)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { viewModel.onFilterSelected(label) },
+                                        label = {
+                                            Text(
+                                                text = "$label ($count)",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.desktopHandCursor()
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (activeFolderSegs.isNotEmpty() || uiState.selectedFilter == NoteFilterKeys.UNFILED) {
-                        IconButton(
-                            onClick = { viewModel.onFilterSelected(NoteFilterKeys.ALL) },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear folder filter",
-                                tint = ext.textMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else {
-                        IconButton(
-                            onClick = {
-                                editingFolder = null
-                                newFolderParentId = null
-                                showFolderDialog = true
-                            },
-                            modifier = Modifier.size(48.dp).testTag("mobile_quick_new_folder_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CreateNewFolder,
-                                contentDescription = "New Folder",
-                                tint = ext.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (uiState.trashedCount > 0) {
-                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                        } else {
-                            ext.surfaceCard
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else ext.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showTrashSheet = true }
-                            .testTag("mobile_trash_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = "Recently Deleted",
-                                tint = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else ext.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Trash",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (uiState.trashedCount > 0) MaterialTheme.colorScheme.error else ext.textPrimary
-                            )
-                            if (uiState.trashedCount > 0) {
-                                Text(
-                                    text = "${uiState.trashedCount}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ext.surfaceCard,
-                        border = BorderStroke(1.dp, ext.borderSubtle),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showGraphDialog = true }
-                            .testTag("mobile_graph_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Hub,
-                                contentDescription = "Knowledge Graph",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Graph",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ext.textPrimary
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (openTasksCount > 0) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                        } else {
-                            ext.surfaceCard
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (openTasksCount > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else ext.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showTasksHubSheet = true }
-                            .testTag("mobile_tasks_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.TaskAlt,
-                                contentDescription = "Action Items",
-                                tint = if (openTasksCount > 0) MaterialTheme.colorScheme.primary else ext.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Tasks",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (openTasksCount > 0) MaterialTheme.colorScheme.primary else ext.textPrimary
-                            )
-                            if (openTasksCount > 0) {
-                                Text(
-                                    text = "$openTasksCount",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ext.surfaceCard,
-                        border = BorderStroke(1.dp, ext.borderSubtle),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showFlashcardsDialog = true }
-                            .testTag("mobile_flashcards_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Style,
-                                contentDescription = "Study Flashcards",
-                                tint = if (allFlashcards.isNotEmpty()) MaterialTheme.colorScheme.primary else ext.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Study",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ext.textPrimary
-                            )
-                            if (allFlashcards.isNotEmpty()) {
-                                Text(
-                                    text = "${allFlashcards.size}",
-                                    fontSize = 11.sp,
-                                    color = ext.textMuted
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ext.surfaceCard,
-                        border = BorderStroke(1.dp, ext.borderSubtle),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = !isExportingVault) { exportVaultAction() }
-                            .testTag("mobile_export_vault_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (isExportingVault) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
+                        // Compact Sort icon pinned right
+                        Box {
+                            IconButton(
+                                onClick = { showMobileSortMenu = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("notes_sort_button")
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Archive,
-                                    contentDescription = "Export Vault ZIP",
-                                    tint = ext.textSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.AutoMirrored.Outlined.Sort,
+                                    contentDescription = "Sort notes (${uiState.sortOrder.label})",
+                                    tint = if (uiState.sortOrder != NoteSortOrder.PINNED_FIRST) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        ext.textSecondary
+                                    },
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Text(
-                                text = if (isExportingVault) "Exporting…" else "Export",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ext.textPrimary
-                            )
+                            DropdownMenu(
+                                expanded = showMobileSortMenu,
+                                onDismissRequest = { showMobileSortMenu = false }
+                            ) {
+                                NoteSortOrder.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = option.label,
+                                                fontWeight = if (option == uiState.sortOrder) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (option == uiState.sortOrder) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            showMobileSortMenu = false
+                                            viewModel.onSortOrderSelected(option)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                if (filterChips.size > 1 || windowInfo.isTablet) {
-                    NotesFilterChipsStrip(
-                        filterChips = filterChips,
-                        selectedFilter = uiState.selectedFilter,
-                        onFilterSelected = { viewModel.onFilterSelected(it) },
-                        isTabletOrDesktop = windowInfo.isTablet,
-                        sortOrder = uiState.sortOrder,
-                        onSortOrderSelected = { viewModel.onSortOrderSelected(it) }
-                    )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
@@ -1211,6 +1215,7 @@ fun NotesScreen(
                     NotesEmptyStateView(
                         searchQuery = uiState.searchQuery,
                         selectedFilter = uiState.selectedFilter,
+                        foldersById = uiState.foldersById,
                         onClearFilters = {
                             viewModel.onSearchQueryChanged("")
                             viewModel.onFilterSelected("All Notes")

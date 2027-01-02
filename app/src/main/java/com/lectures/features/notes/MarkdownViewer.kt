@@ -93,7 +93,7 @@ fun MarkdownViewer(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-        blocks.forEach { block ->
+        blocks.forEachIndexed { blockIdx, block ->
             when (block) {
                 // 1. Headers (H1 to H6)
                 is MarkdownBlock.Header -> {
@@ -186,7 +186,7 @@ fun MarkdownViewer(
                         )
                     }
 
-                    var isExpanded by remember(block.type, block.title, block.content, block.defaultCollapsed) {
+                    var isExpanded by remember(blockIdx, block.type, block.defaultCollapsed) {
                         mutableStateOf(!block.isFoldable || !block.defaultCollapsed)
                     }
                     val chevronRotation by animateFloatAsState(

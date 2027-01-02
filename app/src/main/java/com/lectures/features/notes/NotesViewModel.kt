@@ -993,6 +993,24 @@ class NotesViewModel(
         }
     }
 
+    fun purgeExpiredTrash(context: Context) {
+        viewModelScope.launch {
+            try {
+                val appCtx = context.applicationContext
+                val (_, orphanPaths) = withContext(Dispatchers.IO) {
+                    repository.purgeExpiredTrashedNotes()
+                }
+                if (orphanPaths.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        orphanPaths.forEach { AttachmentStore.delete(appCtx, it) }
+                    }
+                }
+            } catch (_: Exception) {
+                // Non-critical housekeeping; retry on next Notes visit.
+            }
+        }
+    }
+
     fun undoDeleteNote() {
         val target = _uiState.value.lastDeletedNote ?: return
         val restoreAsExplicitAlarm = lastDeletedWasExplicitAlarm

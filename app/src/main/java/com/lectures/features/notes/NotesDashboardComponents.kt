@@ -15,8 +15,10 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.*
+import com.lectures.features.timetable.domain.NoteFolder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -407,13 +409,32 @@ internal fun NotesFeedbackBanners(
     }
 }
 
+internal fun resolveFilterDisplayName(
+    selectedFilter: String,
+    foldersById: Map<String, NoteFolder>
+): String {
+    if (selectedFilter == NoteFilterKeys.UNFILED) return "Unfiled"
+    val folderId = NoteFilterKeys.extractFolderId(selectedFilter)
+    if (folderId != null) {
+        return foldersById[folderId]?.name?.takeIf { it.isNotBlank() } ?: "this folder"
+    }
+    return selectedFilter
+}
+
 @Composable
 internal fun NotesEmptyStateView(
     searchQuery: String,
     selectedFilter: String,
+    foldersById: Map<String, NoteFolder> = emptyMap(),
     onClearFilters: () -> Unit,
     onCreateNote: () -> Unit
 ) {
+    val isFolderFilter = NoteFilterKeys.extractFolderId(selectedFilter) != null || selectedFilter == NoteFilterKeys.UNFILED
+    val isFiltered = searchQuery.isNotBlank() || selectedFilter != NoteFilterKeys.ALL
+    val resolvedName = remember(selectedFilter, foldersById) {
+        resolveFilterDisplayName(selectedFilter, foldersById)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -429,32 +450,39 @@ internal fun NotesEmptyStateView(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    if (searchQuery.isNotBlank() || selectedFilter != "All Notes") {
-                        Icons.Outlined.SearchOff
-                    } else {
-                        Icons.AutoMirrored.Outlined.Notes
+                    when {
+                        searchQuery.isNotBlank() -> Icons.Outlined.SearchOff
+                        isFolderFilter -> Icons.Outlined.FolderOpen
+                        isFiltered -> Icons.Outlined.SearchOff
+                        else -> Icons.AutoMirrored.Outlined.Notes
                     },
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = when {
                     searchQuery.isNotBlank() -> "No notes matching \"$searchQuery\""
-                    selectedFilter != "All Notes" -> "No notes for $selectedFilter"
+                    isFolderFilter -> "No notes in $resolvedName yet"
+                    selectedFilter != NoteFilterKeys.ALL -> "No notes in $resolvedName"
                     else -> "No lecture notes yet"
                 },
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = when {
-                    searchQuery.isNotBlank() || selectedFilter != "All Notes" ->
-                        "Try adjusting your query or resetting your course filter to find what you're looking for."
+                    searchQuery.isNotBlank() ->
+                        "Try adjusting your search or clearing filters to see all notes."
+                    isFolderFilter ->
+                        "Create a note here or move existing notes into $resolvedName from their card menu."
+                    selectedFilter != NoteFilterKeys.ALL ->
+                        "No notes match this filter right now. Reset filters or add a new note."
                     else ->
                         "Write rich lecture summaries, link classes from your timetable, and set reminder alarms."
                 },
@@ -464,30 +492,66 @@ internal fun NotesEmptyStateView(
                 lineHeight = 20.sp
             )
 
-            if (searchQuery.isNotBlank() || selectedFilter != "All Notes") {
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedButton(
-                    onClick = onClearFilters,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .desktopHandCursor()
-                ) {
-                    Text("Clear Search & Filters", fontSize = 13.sp)
+            Spacer(modifier = Modifier.height(20.dp))
+
+            when {
+                isFolderFilter && searchQuery.isBlank() -> {
+                    Button(
+                        onClick = onCreateNote,
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .desktopHandCursor()
+                            .testTag("empty_folder_add_note_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (selectedFilter == NoteFilterKeys.UNFILED) "Add Unfiled Note" else "New Note in $resolvedName",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onClearFilters,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .desktopHandCursor()
+                            .testTag("empty_folder_show_all_btn")
+                    ) {
+                        Text("Show All Notes", fontSize = 13.sp)
+                    }
                 }
-            } else {
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = onCreateNote,
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .desktopHandCursor()
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Create Note", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                isFiltered -> {
+                    OutlinedButton(
+                        onClick = onClearFilters,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .desktopHandCursor()
+                            .testTag("empty_clear_filters_btn")
+                    ) {
+                        Text("Clear Search & Filters", fontSize = 13.sp)
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onCreateNote,
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .desktopHandCursor()
+                            .testTag("empty_create_note_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Create Note", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    }
                 }
             }
         }
