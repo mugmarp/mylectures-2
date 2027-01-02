@@ -233,7 +233,6 @@ internal fun NotesDesktopWorkspace(
     onClearSelection: () -> Unit,
     onRestoreSelection: () -> Unit,
     onWikiLinkClick: (String) -> Unit,
-    onOpenAcademicInfo: () -> Unit,
     onClearFilters: () -> Unit,
     onClearFeedback: () -> Unit,
     onUndoDelete: (() -> Unit)?,
@@ -281,7 +280,7 @@ internal fun NotesDesktopWorkspace(
     onToggleInspector: () -> Unit = {},
     inspectorTab: DesktopInspectorTab = DesktopInspectorTab.OUTLINE,
     onInspectorTabSelected: (DesktopInspectorTab) -> Unit = {},
-    onAutoSaveInline: suspend (
+    onSaveInlineUpdate: suspend (
         naturalKey: String,
         courseCode: String,
         title: String,
@@ -292,7 +291,20 @@ internal fun NotesDesktopWorkspace(
         attachmentName: String?,
         attachmentPath: String?,
         folderId: String?
-    ) -> Boolean = { _, _, _, _, _, _, _, _, _, _ -> false },
+    ) -> String? = { _, _, _, _, _, _, _, _, _, _ -> null },
+    onFlushInlineUpdate: (
+        naturalKey: String,
+        courseCode: String,
+        title: String,
+        content: String,
+        alarmMinutes: Int?,
+        tag: String?,
+        attachedClass: String?,
+        attachmentName: String?,
+        attachmentPath: String?,
+        folderId: String?
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onNoteRekeyed: (oldKey: String, newKey: String) -> Unit = { _, _ -> },
     onInlineDirtyChanged: (String, Boolean) -> Unit = { _, _ -> },
     onInlineEditorFocusChanged: (Boolean) -> Unit = {},
     onOpenCommandPalette: () -> Unit = onOpenShortcuts,
@@ -305,6 +317,8 @@ internal fun NotesDesktopWorkspace(
     val reducedMotion = rememberPrefersReducedMotion()
     val coroutineScope = rememberCoroutineScope()
     val readingScrollState = rememberScrollState()
+    val writeScrollState = rememberScrollState()
+    val previewScrollState = rememberScrollState()
     var readingHeaderHeightPx by remember { mutableIntStateOf(0) }
 
     // Resizable pane widths persisted across recompositions
@@ -326,6 +340,8 @@ internal fun NotesDesktopWorkspace(
 
     LaunchedEffect(activePreviewNote?.naturalKey) {
         readingScrollState.scrollTo(0)
+        writeScrollState.scrollTo(0)
+        previewScrollState.scrollTo(0)
         readingHeaderHeightPx = 0
     }
     LaunchedEffect(pendingSearchFocus, showSidebar) {
@@ -388,12 +404,12 @@ internal fun NotesDesktopWorkspace(
                     .fillMaxHeight()
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Explorer header toolbar (New Note, Collapse All, Sort)
+                    // Compact desktop explorer header toolbar (38.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .padding(start = 12.dp, end = 4.dp),
+                            .height(40.dp)
+                            .padding(start = 12.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -403,7 +419,7 @@ internal fun NotesDesktopWorkspace(
                         ) {
                             Text(
                                 text = "Notes",
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -412,85 +428,110 @@ internal fun NotesDesktopWorkspace(
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
                                 Text(
                                     text = "${uiState.filteredNotes.size}",
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onCreateNote,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .desktopHandCursor()
-                                    .testTag("add_note_fab")
-                            ) {
-                                Icon(
-                                    Icons.Default.Add,
-                                    contentDescription = "New Note",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            DesktopIconTooltip("New note (Ctrl+T)") {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onCreateNote)
+                                        .desktopHoverable()
+                                        .desktopHandCursor()
+                                        .testTag("add_note_fab")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = "New Note",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
 
-                            IconButton(
-                                onClick = onCreateRootFolder,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .desktopHandCursor()
-                                    .testTag("create_folder_btn")
-                            ) {
-                                Icon(
-                                    Icons.Default.CreateNewFolder,
-                                    contentDescription = "New Folder",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            DesktopIconTooltip("New folder (Ctrl+Shift+N)") {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onCreateRootFolder)
+                                        .desktopHoverable()
+                                        .desktopHandCursor()
+                                        .testTag("create_folder_btn")
+                                ) {
+                                    Icon(
+                                        Icons.Default.CreateNewFolder,
+                                        contentDescription = "New Folder",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
 
                             val foldersAllCollapsed = uiState.folders.isNotEmpty() && uiState.expandedFolderIds.isEmpty()
-                            IconButton(
-                                onClick = {
-                                    if (uiState.explorerMode == NotesExplorerMode.FOLDERS) {
-                                        if (foldersAllCollapsed) onExpandAllFolders() else onCollapseAllFolders()
-                                    } else {
-                                        val nextState = !allCollapsed
-                                        allCourseKeys.forEach { collapsedCourses[it] = nextState }
-                                    }
-                                },
-                                modifier = Modifier.size(48.dp).desktopHandCursor()
-                            ) {
-                                val showExpandIcon = if (uiState.explorerMode == NotesExplorerMode.FOLDERS) foldersAllCollapsed else allCollapsed
-                                Icon(
-                                    imageVector = if (showExpandIcon) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
-                                    contentDescription = if (showExpandIcon) "Expand all" else "Collapse all",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            val showExpandIcon = if (uiState.explorerMode == NotesExplorerMode.FOLDERS) foldersAllCollapsed else allCollapsed
+                            DesktopIconTooltip(if (showExpandIcon) "Expand all" else "Collapse all") {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            if (uiState.explorerMode == NotesExplorerMode.FOLDERS) {
+                                                if (foldersAllCollapsed) onExpandAllFolders() else onCollapseAllFolders()
+                                            } else {
+                                                val nextState = !allCollapsed
+                                                allCourseKeys.forEach { collapsedCourses[it] = nextState }
+                                            }
+                                        }
+                                        .desktopHoverable()
+                                        .desktopHandCursor()
+                                ) {
+                                    Icon(
+                                        imageVector = if (showExpandIcon) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
+                                        contentDescription = if (showExpandIcon) "Expand all" else "Collapse all",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
 
                             Box {
-                                IconButton(
-                                    onClick = { sortMenuExpanded = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .desktopHandCursor()
-                                        .testTag("notes_sort_button")
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.Sort,
-                                        contentDescription = "Sort notes",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                DesktopIconTooltip("Sort notes") {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { sortMenuExpanded = true }
+                                            .desktopHoverable()
+                                            .desktopHandCursor()
+                                            .testTag("notes_sort_button")
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.Sort,
+                                            contentDescription = "Sort notes",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                                 DropdownMenu(
                                     expanded = sortMenuExpanded,
@@ -530,34 +571,34 @@ internal fun NotesDesktopWorkspace(
                         }
                     }
 
-                    // Slim search input
+                    // Slim desktop search input (36.dp)
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.background,
                         border = BorderStroke(1.dp, ext.borderSubtle),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightInAtLeast(48.dp)
-                                .padding(start = 10.dp, end = 0.dp)
+                                .height(36.dp)
+                                .padding(start = 9.dp, end = 3.dp)
                         ) {
                             Icon(
                                 Icons.Default.Search,
                                 contentDescription = "Search notes",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (uiState.searchQuery.isEmpty()) {
                                     Text(
                                         text = "Search notes...",
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                         maxLines = 1
                                     )
@@ -567,7 +608,7 @@ internal fun NotesDesktopWorkspace(
                                     onValueChange = onSearchQueryChange,
                                     singleLine = true,
                                     textStyle = TextStyle(
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     ),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -585,10 +626,13 @@ internal fun NotesDesktopWorkspace(
                                 )
                             }
                             if (uiState.searchQuery.isNotBlank()) {
-                                IconButton(
-                                    onClick = onClearSearch,
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .clickable(onClick = onClearSearch)
+                                        .desktopHoverable()
                                         .desktopHandCursor()
                                         .testTag("notes_search_clear_btn")
                                 ) {
@@ -596,17 +640,17 @@ internal fun NotesDesktopWorkspace(
                                         Icons.Default.Close,
                                         contentDescription = "Clear search",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             } else {
                                 Box(
-                                    modifier = Modifier.size(48.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "^F",
-                                        fontSize = 10.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = ext.textMuted
                                     )
@@ -798,8 +842,8 @@ internal fun NotesDesktopWorkspace(
                                             .clickable { collapsedCourses[courseCode] = !isCollapsed }
                                             .desktopHoverable()
                                             .desktopHandCursor()
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            .defaultMinSize(minHeight = 32.dp)
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
@@ -1379,7 +1423,9 @@ internal fun NotesDesktopWorkspace(
                     allNotes = uiState.notes,
                     availableCourses = uiState.availableCourses,
                     foldersById = uiState.foldersById,
-                    onAutoSave = onAutoSaveInline,
+                    onSaveUpdate = onSaveInlineUpdate,
+                    onFlushUpdate = onFlushInlineUpdate,
+                    onNoteRekeyed = onNoteRekeyed,
                     onToggleChecklist = onToggleChecklist,
                     onWikiLinkClick = onWikiLinkClick,
                     onRequestMoveFolder = { onRequestMoveNote(activePreviewNote) },
@@ -1393,6 +1439,8 @@ internal fun NotesDesktopWorkspace(
                     },
                     onModeChanged = onInlineEditorModeChanged,
                     onEditorFocusedChanged = onInlineEditorFocusChanged,
+                    writeScrollState = writeScrollState,
+                    previewScrollState = previewScrollState,
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -1614,9 +1662,10 @@ internal fun NotesDesktopWorkspace(
 
             // Slim 28.dp Obsidian-style bottom status bar
             HorizontalDivider(color = ext.borderSubtle)
-            val displayWords = if (isEditingInPlace) inlineWords else remember(activePreviewNote?.content) {
+            val previewWordCount = remember(activePreviewNote?.content) {
                 activePreviewNote?.content?.trim()?.takeIf { it.isNotEmpty() }?.split(Regex("\\s+"))?.size ?: 0
             }
+            val displayWords = if (isEditingInPlace) inlineWords else previewWordCount
             val displayChars = if (isEditingInPlace) inlineChars else (activePreviewNote?.content?.length ?: 0)
             Row(
                 modifier = Modifier
@@ -1697,11 +1746,29 @@ internal fun NotesDesktopWorkspace(
                     noteExistsByTitle = noteExistsByTitle,
                     onHeadingClick = { heading ->
                         val fraction = (heading.lineIndex.toFloat() / totalLines.toFloat()).coerceIn(0f, 1f)
-                        val bodyScrollRange = (readingScrollState.maxValue - readingHeaderHeightPx).coerceAtLeast(0)
-                        val targetPx = (readingHeaderHeightPx + (bodyScrollRange * fraction).toInt())
-                            .coerceIn(0, readingScrollState.maxValue)
                         coroutineScope.launch {
-                            readingScrollState.animateScrollTo(targetPx)
+                            when {
+                                !isEditingInPlace -> {
+                                    val bodyScrollRange = (readingScrollState.maxValue - readingHeaderHeightPx).coerceAtLeast(0)
+                                    val targetPx = (readingHeaderHeightPx + (bodyScrollRange * fraction).toInt())
+                                        .coerceIn(0, readingScrollState.maxValue)
+                                    readingScrollState.animateScrollTo(targetPx)
+                                }
+                                inlineEditorMode == DesktopEditorMode.WRITE -> {
+                                    val targetPx = (writeScrollState.maxValue * fraction).toInt()
+                                        .coerceIn(0, writeScrollState.maxValue)
+                                    writeScrollState.animateScrollTo(targetPx)
+                                }
+                                inlineEditorMode == DesktopEditorMode.SPLIT -> {
+                                    val writeTarget = (writeScrollState.maxValue * fraction).toInt()
+                                        .coerceIn(0, writeScrollState.maxValue)
+                                    val previewTarget = (previewScrollState.maxValue * fraction).toInt()
+                                        .coerceIn(0, previewScrollState.maxValue)
+                                    launch { writeScrollState.animateScrollTo(writeTarget) }
+                                    launch { previewScrollState.animateScrollTo(previewTarget) }
+                                }
+                                else -> Unit
+                            }
                         }
                     },
                     onWikiLinkClick = onWikiLinkClick,

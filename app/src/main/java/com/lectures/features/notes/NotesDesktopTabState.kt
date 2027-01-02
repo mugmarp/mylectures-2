@@ -24,7 +24,8 @@ internal sealed interface DesktopTabKind {
 internal data class DesktopTab(
     val id: String,
     val kind: DesktopTabKind,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val mode: DesktopEditorMode = DesktopEditorMode.PREVIEW
 )
 
 @Immutable
@@ -40,6 +41,7 @@ internal data class DesktopTabsState(
     val histories: Map<String, DesktopTabHistory> = emptyMap(),
     val closedStack: List<DesktopTabKind> = emptyList(),
     val dirtyNoteKeys: Set<String> = emptySet(),
+    val pendingNoteKeys: Set<String> = emptySet(),
     val nextTabSeq: Int = 1
 ) {
     val activeTab: DesktopTab?
@@ -64,34 +66,42 @@ internal object DesktopTabManager {
     fun openNote(
         state: DesktopTabsState,
         noteKey: String,
-        inNewTab: Boolean = false
+        inNewTab: Boolean = false,
+        mode: DesktopEditorMode? = null
     ): DesktopTabsState {
         val targetKind = DesktopTabKind.NoteTab(noteKey)
-        return openKind(state, targetKind, inNewTab)
+        return openKind(state, targetKind, inNewTab, mode)
     }
 
     fun openGraphTab(
         state: DesktopTabsState,
         inNewTab: Boolean = true
     ): DesktopTabsState {
-        return openKind(state, DesktopTabKind.GraphTab, inNewTab)
+        return openKind(state, DesktopTabKind.GraphTab, inNewTab, DesktopEditorMode.PREVIEW)
     }
 
     private fun openKind(
         state: DesktopTabsState,
         targetKind: DesktopTabKind,
-        inNewTab: Boolean
+        inNewTab: Boolean,
+        mode: DesktopEditorMode? = null
     ): DesktopTabsState {
         // Reuse an already-open tab for the same note/graph when navigating in a new tab or matching active
         val existing = state.tabs.firstOrNull { it.kind == targetKind }
         if (existing != null && (inNewTab || existing.id == state.activeTabId)) {
-            return state.copy(activeTabId = existing.id)
+            val updatedTabs = if (mode != null && existing.mode != mode) {
+                state.tabs.map { if (it.id == existing.id) it.copy(mode = mode) else it }
+            } else {
+                state.tabs
+            }
+            return state.copy(tabs = updatedTabs, activeTabId = existing.id)
         }
 
         val currentTab = state.activeTab
+        val resolvedMode = mode ?: DesktopEditorMode.PREVIEW
         if (inNewTab || currentTab == null || currentTab.isPinned) {
             val id = newId(state.nextTabSeq)
-            val newTab = DesktopTab(id = id, kind = targetKind, isPinned = false)
+            val newTab = DesktopTab(id = id, kind = targetKind, isPinned = false, mode = resolvedMode)
             return state.copy(
                 tabs = state.tabs + newTab,
                 activeTabId = id,
@@ -103,7 +113,7 @@ internal object DesktopTabManager {
         val prevHistory = state.histories[currentTab.id] ?: DesktopTabHistory()
         val updatedBack = (prevHistory.backStack + currentTab.kind).takeLast(MAX_HISTORY_DEPTH)
         val updatedTabs = state.tabs.map { tab ->
-            if (tab.id == currentTab.id) tab.copy(kind = targetKind) else tab
+            if (tab.id == currentTab.id) tab.copy(kind = targetKind, mode = resolvedMode) else tab
         }
         return state.copy(
             tabs = updatedTabs,
@@ -115,6 +125,28 @@ internal object DesktopTabManager {
                 )
             )
         )
+    }
+
+    fun setTabMode(
+        state: DesktopTabsState,
+        tabId: String,
+        mode: DesktopEditorMode
+    ): DesktopTabsState {
+        val target = state.tabs.firstOrNull { it.id == tabId } ?: return state
+        if (target.mode == mode) return state
+        return state.copy(
+            tabs = state.tabs.map { if (it.id == tabId) it.copy(mode = mode) else it }
+        )
+    }
+
+    fun markPendingCreate(state: DesktopTabsState, noteKey: String): DesktopTabsState {
+        if (noteKey in state.pendingNoteKeys) return state
+        return state.copy(pendingNoteKeys = state.pendingNoteKeys + noteKey)
+    }
+
+    fun clearPendingCreate(state: DesktopTabsState, noteKey: String): DesktopTabsState {
+        if (noteKey !in state.pendingNoteKeys) return state
+        return state.copy(pendingNoteKeys = state.pendingNoteKeys - noteKey)
     }
 
     fun activateTab(state: DesktopTabsState, tabId: String): DesktopTabsState {
@@ -180,7 +212,9 @@ internal object DesktopTabManager {
         val newBack = history.backStack.dropLast(1)
         val newForward = (history.forwardStack + tab.kind).takeLast(MAX_HISTORY_DEPTH)
         return state.copy(
-            tabs = state.tabs.map { if (it.id == tab.id) it.copy(kind = previousKind) else it },
+            tabs = state.tabs.map {
+                if (it.id == tab.id) it.copy(kind = previousKind, mode = DesktopEditorMode.PREVIEW) else it
+            },
             histories = state.histories + (tab.id to DesktopTabHistory(newBack, newForward))
         )
     }
@@ -194,7 +228,9 @@ internal object DesktopTabManager {
         val newForward = history.forwardStack.dropLast(1)
         val newBack = (history.backStack + tab.kind).takeLast(MAX_HISTORY_DEPTH)
         return state.copy(
-            tabs = state.tabs.map { if (it.id == tab.id) it.copy(kind = nextKind) else it },
+            tabs = state.tabs.map {
+                if (it.id == tab.id) it.copy(kind = nextKind, mode = DesktopEditorMode.PREVIEW) else it
+            },
             histories = state.histories + (tab.id to DesktopTabHistory(newBack, newForward))
         )
     }
@@ -210,8 +246,7 @@ internal object DesktopTabManager {
     fun reopenClosedTab(state: DesktopTabsState): DesktopTabsState {
         val lastClosed = state.closedStack.lastOrNull() ?: return state
         val withoutLast = state.closedStack.dropLast(1)
-        val opened = openKind(state.copy(closedStack = withoutLast), lastClosed, inNewTab = true)
-        return opened
+        return openKind(state.copy(closedStack = withoutLast), lastClosed, inNewTab = true)
     }
 
     fun setDirty(state: DesktopTabsState, noteKey: String, isDirty: Boolean): DesktopTabsState {
@@ -241,11 +276,17 @@ internal object DesktopTabManager {
         } else {
             state.dirtyNoteKeys
         }
+        val updatedPending = if (oldKey in state.pendingNoteKeys) {
+            (state.pendingNoteKeys - oldKey) + newKey
+        } else {
+            state.pendingNoteKeys
+        }
         return state.copy(
             tabs = updatedTabs,
             histories = updatedHistories,
             closedStack = updatedClosed,
-            dirtyNoteKeys = updatedDirty
+            dirtyNoteKeys = updatedDirty,
+            pendingNoteKeys = updatedPending
         )
     }
 
@@ -254,8 +295,10 @@ internal object DesktopTabManager {
         validNoteKeys: Set<String>,
         fallbackNoteKey: String? = null
     ): DesktopTabsState {
+        val remainingPending = state.pendingNoteKeys - validNoteKeys
+        val preservedKeys = validNoteKeys + remainingPending
         fun DesktopTabKind.isValid(): Boolean =
-            this is DesktopTabKind.GraphTab || (this is DesktopTabKind.NoteTab && noteKey in validNoteKeys)
+            this is DesktopTabKind.GraphTab || (this is DesktopTabKind.NoteTab && noteKey in preservedKeys)
 
         val surviving = state.tabs.filter { it.kind.isValid() }
         val survivingIds = surviving.map { it.id }.toSet()
@@ -268,7 +311,7 @@ internal object DesktopTabManager {
                 )
             }
         val prunedClosed = state.closedStack.filter { it.isValid() }
-        val prunedDirty = state.dirtyNoteKeys.intersect(validNoteKeys)
+        val prunedDirty = state.dirtyNoteKeys.intersect(preservedKeys)
 
         val nextActiveId = when {
             state.activeTabId in survivingIds -> state.activeTabId
@@ -281,7 +324,8 @@ internal object DesktopTabManager {
             activeTabId = nextActiveId,
             histories = prunedHistories,
             closedStack = prunedClosed,
-            dirtyNoteKeys = prunedDirty
+            dirtyNoteKeys = prunedDirty,
+            pendingNoteKeys = remainingPending
         )
 
         return if (reconciled.tabs.isEmpty() && fallbackNoteKey != null && fallbackNoteKey in validNoteKeys) {

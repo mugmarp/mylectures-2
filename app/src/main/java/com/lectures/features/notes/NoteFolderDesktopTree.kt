@@ -12,6 +12,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -602,6 +605,9 @@ private fun DesktopFolderTreeRow(
         label = "folder_row_bg"
     )
 
+    val rowInteractionSource = remember { MutableInteractionSource() }
+    val isHovered by rowInteractionSource.collectIsHoveredAsState()
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -609,17 +615,18 @@ private fun DesktopFolderTreeRow(
                 shouldStartDragAndDrop = { event -> event.mimeTypes().contains(ClipDescription.MIMETYPE_TEXT_PLAIN) },
                 target = dropTarget
             )
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .then(
-                if (isDragOver) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                if (isDragOver) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
                 else Modifier
             )
+            .hoverable(rowInteractionSource)
             .clickable(onClick = onSelect)
             .desktopHoverable(enabled = !selected && !isDragOver)
             .desktopHandCursor()
-            .defaultMinSize(minHeight = 40.dp)
-            .padding(start = (2 + (row.depth - 1) * 10).dp, end = 2.dp)
+            .defaultMinSize(minHeight = 32.dp)
+            .padding(start = (2 + (row.depth - 1) * 10).dp, end = 4.dp)
             .testTag("desktop_folder_row_${row.folder.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -628,22 +635,27 @@ private fun DesktopFolderTreeRow(
             Box(
                 modifier = Modifier
                     .width(1.dp)
-                    .height(22.dp)
+                    .height(20.dp)
                     .background(ext.borderSubtle)
             )
             Spacer(modifier = Modifier.width(4.dp))
         }
 
         if (row.hasChildren) {
-            IconButton(
-                onClick = onToggleExpand,
-                modifier = Modifier.size(48.dp).desktopHandCursor()
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = onToggleExpand)
+                    .desktopHoverable()
+                    .desktopHandCursor()
             ) {
                 Icon(
                     imageVector = if (row.isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = if (row.isExpanded) "Collapse ${row.folder.name}" else "Expand ${row.folder.name}",
                     tint = ext.textMuted,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
         } else {
@@ -654,12 +666,12 @@ private fun DesktopFolderTreeRow(
             imageVector = if (row.isExpanded && row.hasChildren) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
             contentDescription = null,
             tint = folderAccent,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(15.dp)
         )
         Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = row.folder.name,
-            fontSize = 12.5.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected || isDragOver) MaterialTheme.colorScheme.primary else ext.textPrimary,
             maxLines = 1,
@@ -668,25 +680,31 @@ private fun DesktopFolderTreeRow(
         )
         Text(
             text = row.totalNoteCount.toString(),
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             color = if (selected) MaterialTheme.colorScheme.primary else ext.textMuted,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
         Box {
-            IconButton(
-                onClick = { menuOpen = true },
+            val showMenuButton = isHovered || menuOpen || selected
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = { menuOpen = true })
+                    .desktopHoverable(enabled = showMenuButton)
                     .desktopHandCursor()
                     .testTag("desktop_folder_menu_${row.folder.id}")
             ) {
-                Icon(
-                    imageVector = Icons.Default.MoreHoriz,
-                    contentDescription = "Actions for ${row.folder.name}",
-                    tint = ext.textMuted,
-                    modifier = Modifier.size(16.dp)
-                )
+                if (showMenuButton) {
+                    Icon(
+                        imageVector = Icons.Default.MoreHoriz,
+                        contentDescription = "Actions for ${row.folder.name}",
+                        tint = ext.textMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
@@ -740,10 +758,13 @@ internal fun DesktopSidebarNoteRow(
     val checklist = MarkdownUtils.countChecklistProgress(note.content)
     val noteTitle = note.title?.takeIf { it.isNotBlank() } ?: "Untitled Note"
 
+    val rowInteractionSource = remember { MutableInteractionSource() }
+    val isHovered by rowInteractionSource.collectIsHoveredAsState()
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(
                 when {
                     isMultiSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
@@ -751,23 +772,23 @@ internal fun DesktopSidebarNoteRow(
                     else -> Color.Transparent
                 }
             )
+            .hoverable(rowInteractionSource)
             .combinedClickable(
                 onClick = onClick,
                 onDoubleClick = onDoubleClick
             )
             .desktopHoverable(enabled = !isSelected && !isMultiSelected)
             .desktopHandCursor()
-            .defaultMinSize(minHeight = 44.dp)
-            .padding(start = 2.dp, end = 0.dp, top = 4.dp, bottom = 4.dp)
+            .defaultMinSize(minHeight = 34.dp)
+            .padding(start = 3.dp, end = 4.dp, top = 3.dp, bottom = 3.dp)
             .testTag("note_card_${note.naturalKey}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Drag handle icon: drag onto any folder row or Unfiled to move!
         Box(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(28.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(24.dp)
+                .clip(RoundedCornerShape(5.dp))
                 .dragAndDropSource {
                     detectDragGestures { _, _ ->
                         startTransfer(
@@ -862,16 +883,24 @@ internal fun DesktopSidebarNoteRow(
             )
         }
         Box {
-            IconButton(
-                onClick = { menuOpen = true },
-                modifier = Modifier.size(48.dp).desktopHandCursor()
+            val showMenuButton = isHovered || menuOpen || isSelected
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = { menuOpen = true })
+                    .desktopHoverable(enabled = showMenuButton)
+                    .desktopHandCursor()
             ) {
-                Icon(
-                    Icons.Default.MoreHoriz,
-                    contentDescription = "Note actions",
-                    tint = ext.textMuted.copy(alpha = 0.7f),
-                    modifier = Modifier.size(15.dp)
-                )
+                if (showMenuButton) {
+                    Icon(
+                        Icons.Default.MoreHoriz,
+                        contentDescription = "Note actions",
+                        tint = ext.textMuted.copy(alpha = 0.8f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(

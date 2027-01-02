@@ -1,14 +1,15 @@
 package com.lectures.features.notes
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -66,19 +67,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -108,9 +121,23 @@ internal fun DesktopResizeHandle(
 ) {
     val ext = LocalExtendedColors.current
     val density = LocalDensity.current
+    val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     var isDragging by remember { mutableStateOf(false) }
+
+    val resizeCursor = remember(context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            PointerIcon(
+                android.view.PointerIcon.getSystemIcon(
+                    context,
+                    android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW
+                )
+            )
+        } else {
+            PointerIcon.Default
+        }
+    }
 
     val lineColor by animateColorAsState(
         targetValue = when {
@@ -127,7 +154,8 @@ internal fun DesktopResizeHandle(
         modifier = modifier
             .width(6.dp)
             .fillMaxHeight()
-            .pointerHoverIcon(PointerIcon.Crosshair)
+            .hoverable(interactionSource)
+            .pointerHoverIcon(resizeCursor)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { isDragging = true },
@@ -176,11 +204,16 @@ internal fun DesktopTabBar(
             .height(38.dp)
             .testTag("desktop_tab_bar")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Base divider drawn behind tabs so the active tab seamlessly covers its own bottom seam
+            HorizontalDivider(
+                color = ext.borderSubtle,
+                thickness = 1.dp,
+                modifier = Modifier.align(Alignment.BottomStart)
+            )
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxSize(),
                 verticalAlignment = Alignment.Bottom
             ) {
                 Row(
@@ -202,8 +235,9 @@ internal fun DesktopTabBar(
                         }
                         var menuExpanded by remember(tab.id) { mutableStateOf(false) }
 
-                        Box {
+                        Box(modifier = Modifier.fillMaxHeight()) {
                             val tabShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+                            val borderColor = ext.borderSubtle
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -214,15 +248,50 @@ internal fun DesktopTabBar(
                                     .background(if (isActive) surfaceBg else Color.Transparent)
                                     .then(
                                         if (isActive) {
-                                            Modifier.border(
-                                                width = 1.dp,
-                                                color = ext.borderSubtle,
-                                                shape = tabShape
-                                            )
+                                            // Open-bottom seam: continuous rounded-top hairline on left, top, and right only
+                                            Modifier.drawBehind {
+                                                val stroke = 1.dp.toPx()
+                                                val half = stroke / 2f
+                                                val r = 8.dp.toPx()
+                                                val path = Path().apply {
+                                                    moveTo(half, size.height)
+                                                    lineTo(half, r)
+                                                    quadraticTo(half, half, r, half)
+                                                    lineTo(size.width - r, half)
+                                                    quadraticTo(size.width - half, half, size.width - half, r)
+                                                    lineTo(size.width - half, size.height)
+                                                }
+                                                drawPath(
+                                                    path = path,
+                                                    color = borderColor,
+                                                    style = Stroke(width = stroke)
+                                                )
+                                            }
                                         } else {
                                             Modifier
                                         }
                                     )
+                                    .pointerInput(tab.id, tab.isPinned) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                if (event.type == PointerEventType.Press) {
+                                                    when {
+                                                        event.buttons.isSecondaryPressed -> {
+                                                            event.changes.forEach { it.consume() }
+                                                            menuExpanded = true
+                                                        }
+                                                        event.buttons.isTertiaryPressed -> {
+                                                            event.changes.forEach { it.consume() }
+                                                            if (!tab.isPinned) {
+                                                                onCloseTab(tab.id)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     .combinedClickable(
                                         onClick = { onActivateTab(tab.id) },
                                         onLongClick = { menuExpanded = true }
@@ -346,7 +415,6 @@ internal fun DesktopTabBar(
                     }
                 }
             }
-            HorizontalDivider(color = ext.borderSubtle, thickness = 1.dp)
         }
     }
 }
@@ -794,11 +862,11 @@ internal fun DesktopCommandPaletteDialog(
         }
     }
 
-    val activateRow: (PaletteRow) -> Unit = { row ->
+    val activateRow: (PaletteRow, Boolean) -> Unit = { row, openInNewTab ->
         onDismiss()
         when (row) {
             is PaletteRow.CommandRow -> row.command.action()
-            is PaletteRow.NoteRow -> onSelectNote(row.note, false)
+            is PaletteRow.NoteRow -> onSelectNote(row.note, openInNewTab)
         }
     }
 
@@ -835,7 +903,8 @@ internal fun DesktopCommandPaletteDialog(
                                 true
                             }
                             Key.Enter -> {
-                                rows.getOrNull(highlightedIndex)?.let(activateRow)
+                                val openInNewTab = event.isShiftPressed || event.isCtrlPressed || event.isMetaPressed
+                                rows.getOrNull(highlightedIndex)?.let { activateRow(it, openInNewTab) }
                                 true
                             }
                             else -> false
@@ -937,7 +1006,7 @@ internal fun DesktopCommandPaletteDialog(
                                             .padding(horizontal = 8.dp, vertical = 1.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(rowBg)
-                                            .clickable { activateRow(row) }
+                                            .clickable { activateRow(row, false) }
                                             .desktopHoverable()
                                             .desktopHandCursor()
                                             .padding(horizontal = 10.dp, vertical = 9.dp)
@@ -983,7 +1052,7 @@ internal fun DesktopCommandPaletteDialog(
                                             .padding(horizontal = 8.dp, vertical = 1.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(rowBg)
-                                            .clickable { activateRow(row) }
+                                            .clickable { activateRow(row, false) }
                                             .desktopHoverable()
                                             .desktopHandCursor()
                                             .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -1026,6 +1095,23 @@ internal fun DesktopCommandPaletteDialog(
                             }
                         }
                     }
+                }
+                HorizontalDivider(color = ext.borderSubtle)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ext.surfaceElevated.copy(alpha = 0.45f))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "↑↓ navigate  ·  Enter open  ·  Shift+Enter new tab  ·  Esc close",
+                        fontSize = 10.5.sp,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

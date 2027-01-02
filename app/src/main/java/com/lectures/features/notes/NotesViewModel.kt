@@ -689,6 +689,188 @@ class NotesViewModel(
         }
     }
 
+    /**
+     * Persists desktop inline editor edits with full course rekeying and [[WikiLink]] rename propagation.
+     * Returns the resolved (possibly rekeyed) `naturalKey` on success, or `null` if persistence failed.
+     */
+    suspend fun saveInlineNoteUpdate(
+        naturalKey: String,
+        courseCode: String,
+        title: String,
+        content: String,
+        alarmMinutes: Int?,
+        tag: String?,
+        attachedClass: String?,
+        attachmentName: String?,
+        attachmentPath: String?,
+        folderId: String?,
+        folderExplicitlySet: Boolean = false,
+        attachments: List<NoteAttachment>? = null,
+        allowRekey: Boolean = true,
+        isInitialCreate: Boolean = false
+    ): String? {
+        return try {
+            val normalizedCourse = courseCode.trim().ifBlank { "GEN101" }
+            val existingNote = _uiState.value.notes.find { it.naturalKey == naturalKey }
+                ?: repository.dao.getNoteDirect(naturalKey)
+            val isStandaloneKey = isStandaloneNoteKey(naturalKey)
+            val courseChangedOnStandalone = allowRekey &&
+                existingNote != null &&
+                isStandaloneKey &&
+                !naturalKey.substringBefore("|").equals(normalizedCourse, ignoreCase = true)
+
+            val targetKey = if (courseChangedOnStandalone) {
+                "$normalizedCourse|Note|${System.currentTimeMillis()}"
+            } else {
+                naturalKey
+            }
+
+            val previousTitle = existingNote?.title?.trim().orEmpty()
+            val resolvedTitle = title.trim().ifBlank { "Untitled Note" }
+            val isPinned = existingNote?.isPinned ?: false
+            val courseColor = _uiState.value.availableCourses
+                .find { it.code.equals(normalizedCourse, ignoreCase = true) }?.color
+                ?: existingNote?.colourTag
+                ?: "#2563EB"
+            val resolvedFolderId = if (folderExplicitlySet) folderId else (folderId ?: existingNote?.folderId)
+            val resolvedPrimaryName = attachments?.firstOrNull()?.displayName ?: attachmentName
+            val resolvedPrimaryPath = attachments?.firstOrNull()?.relativePath ?: attachmentPath
+
+            var savedAlarm = alarmMinutes
+            if (courseChangedOnStandalone) {
+                classAlarmScheduler?.cancelClassAlarm(naturalKey)
+            }
+            if (alarmMinutes != null) {
+                val entry = repository.getTimetableEntryByNaturalKey(targetKey)
+                val schedulable = entry != null || !attachedClass.isNullOrBlank()
+                if (!repository.etagStore.isNotificationsEnabled()) {
+                    classAlarmScheduler?.cancelClassAlarm(targetKey)
+                    if (!schedulable) {
+                        savedAlarm = existingNote?.alarmMinutes
+                    }
+                } else if (classAlarmScheduler != null) {
+                    val syntheticNote = LectureNote(
+                        naturalKey = targetKey,
+                        content = content,
+                        updatedAt = System.currentTimeMillis(),
+                        alarmMinutes = alarmMinutes,
+                        title = resolvedTitle,
+                        attachedClass = attachedClass
+                    )
+                    val optInSourceKey = if (courseChangedOnStandalone) naturalKey else targetKey
+                    val isExplicitAlarm = repository.etagStore.isExplicitClassAlarm(optInSourceKey)
+                    val scheduled = if (entry != null) {
+                        classAlarmScheduler.scheduleClassAlarm(entry, alarmMinutes, isAlarm = isExplicitAlarm)
+                    } else {
+                        classAlarmScheduler.scheduleClassAlarmFromNote(syntheticNote, alarmMinutes, isAlarm = isExplicitAlarm)
+                    }
+                    if (!scheduled && entry == null && !classAlarmScheduler.hasSchedulableSchedule(syntheticNote)) {
+                        savedAlarm = null
+                        repository.etagStore.setExplicitClassAlarm(naturalKey, false)
+                        repository.etagStore.setExplicitClassAlarm(targetKey, false)
+                        classAlarmScheduler.cancelClassAlarm(targetKey)
+                    } else if (courseChangedOnStandalone) {
+                        repository.etagStore.setExplicitClassAlarm(targetKey, isExplicitAlarm)
+                    }
+                }
+            } else {
+                repository.etagStore.setExplicitClassAlarm(naturalKey, false)
+                repository.etagStore.setExplicitClassAlarm(targetKey, false)
+                classAlarmScheduler?.cancelClassAlarm(targetKey)
+            }
+
+            if (courseChangedOnStandalone) {
+                val movedNote = LectureNote(
+                    naturalKey = targetKey,
+                    content = content,
+                    updatedAt = System.currentTimeMillis(),
+                    colourTag = courseColor,
+                    alarmMinutes = savedAlarm,
+                    title = resolvedTitle,
+                    tag = tag,
+                    attachedClass = attachedClass,
+                    attachmentName = resolvedPrimaryName,
+                    attachmentPath = resolvedPrimaryPath,
+                    isPinned = isPinned,
+                    isDeleted = false,
+                    ownerId = existingNote?.ownerId,
+                    folderId = resolvedFolderId
+                )
+                repository.rekeyNote(naturalKey, movedNote)
+            } else {
+                repository.saveNote(
+                    naturalKey = targetKey,
+                    content = content,
+                    alarmMinutes = savedAlarm,
+                    title = resolvedTitle,
+                    tag = tag,
+                    attachedClass = attachedClass,
+                    attachmentName = resolvedPrimaryName,
+                    attachmentPath = resolvedPrimaryPath,
+                    colourTag = courseColor,
+                    isPinned = isPinned,
+                    folderId = resolvedFolderId,
+                    preserveExistingFolder = !folderExplicitlySet
+                )
+            }
+
+            if (attachments != null) {
+                repository.replaceAttachmentsForNote(targetKey, attachments)
+            }
+
+            if (!isInitialCreate &&
+                existingNote != null &&
+                previousTitle.isNotBlank() &&
+                !previousTitle.equals(resolvedTitle, ignoreCase = true)
+            ) {
+                repository.propagateWikiLinkRename(
+                    excludeNoteKey = targetKey,
+                    oldTitle = previousTitle,
+                    newTitle = resolvedTitle
+                )
+            }
+
+            targetKey
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Non-cancellable flush backed by [viewModelScope] so closing/switching tabs never loses unsaved edits.
+     */
+    fun flushInlineNoteUpdate(
+        naturalKey: String,
+        courseCode: String,
+        title: String,
+        content: String,
+        alarmMinutes: Int?,
+        tag: String?,
+        attachedClass: String?,
+        attachmentName: String?,
+        attachmentPath: String?,
+        folderId: String?,
+        folderExplicitlySet: Boolean = false,
+        onComplete: ((String?) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val savedKey = saveInlineNoteUpdate(
+                naturalKey = naturalKey,
+                courseCode = courseCode,
+                title = title,
+                content = content,
+                alarmMinutes = alarmMinutes,
+                tag = tag,
+                attachedClass = attachedClass,
+                attachmentName = attachmentName,
+                attachmentPath = attachmentPath,
+                folderId = folderId,
+                folderExplicitlySet = folderExplicitlySet
+            )
+            onComplete?.invoke(savedKey)
+        }
+    }
+
     fun saveNote(
         naturalKey: String?,
         courseCode: String,

@@ -207,8 +207,8 @@ fun NotesScreen(
     var showDesktopSidebar by rememberSaveable { mutableStateOf(true) }
     var showDesktopInspector by rememberSaveable { mutableStateOf(false) }
     var desktopInspectorTab by rememberSaveable { mutableStateOf(DesktopInspectorTab.OUTLINE) }
-    var desktopInlineMode by rememberSaveable { mutableStateOf(DesktopEditorMode.PREVIEW) }
     var desktopTabsState by remember { mutableStateOf(DesktopTabsState()) }
+    val activeDesktopMode = desktopTabsState.activeTab?.mode ?: DesktopEditorMode.PREVIEW
     var pendingCreateWikiLinkTitle by remember { mutableStateOf<String?>(null) }
     var pendingSearchFocus by remember { mutableStateOf(false) }
     var editorIsDirty by remember { mutableStateOf(false) }
@@ -293,12 +293,17 @@ fun NotesScreen(
         val newKey = "$course|Note|${System.currentTimeMillis()}"
         val resolvedTitle = customTitle?.trim()?.ifBlank { "Untitled Note" } ?: "Untitled Note"
         val resolvedFolder = folderId ?: viewModel.activeFolderIdForNewNote()
-        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, newKey, inNewTab = inNewTab)
+        val withPending = DesktopTabManager.markPendingCreate(desktopTabsState, newKey)
+        desktopTabsState = DesktopTabManager.openNote(
+            state = withPending,
+            noteKey = newKey,
+            inNewTab = inNewTab,
+            mode = DesktopEditorMode.WRITE
+        )
         desktopPreviewKey = newKey
         desktopPreviewDismissed = false
-        desktopInlineMode = DesktopEditorMode.WRITE
         coroutineScope.launch {
-            viewModel.autoSaveExistingNote(
+            val savedKey = viewModel.saveInlineNoteUpdate(
                 naturalKey = newKey,
                 courseCode = course,
                 title = resolvedTitle,
@@ -310,8 +315,14 @@ fun NotesScreen(
                 attachmentPath = null,
                 folderId = resolvedFolder,
                 folderExplicitlySet = true,
-                attachments = null
+                attachments = null,
+                allowRekey = false,
+                isInitialCreate = true
             )
+            if (savedKey == null) {
+                desktopTabsState = DesktopTabManager.clearPendingCreate(desktopTabsState, newKey)
+                Toast.makeText(context, "Could not create note", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -336,14 +347,19 @@ fun NotesScreen(
         focusManager.clearFocus()
         keyboardController?.hide()
         if (windowInfo.isWideWorkspace) {
-            desktopTabsState = DesktopTabManager.openNote(desktopTabsState, target.naturalKey, inNewTab = false)
-            desktopPreviewKey = target.naturalKey
-            desktopPreviewDismissed = false
-            desktopInlineMode = when (tabOverride) {
+            val desiredMode = when (tabOverride) {
                 NoteEditorTab.PREVIEW -> DesktopEditorMode.PREVIEW
                 NoteEditorTab.SPLIT -> DesktopEditorMode.SPLIT
                 else -> DesktopEditorMode.WRITE
             }
+            desktopTabsState = DesktopTabManager.openNote(
+                state = desktopTabsState,
+                noteKey = target.naturalKey,
+                inNewTab = false,
+                mode = desiredMode
+            )
+            desktopPreviewKey = target.naturalKey
+            desktopPreviewDismissed = false
         } else {
             editingNoteKey = target.naturalKey
             editingInitialTab = tabOverride ?: if (target.content.isNotBlank()) {
@@ -635,10 +651,13 @@ fun NotesScreen(
                         }
                         !hasOverlayOpen && cmd && !shift && event.key == Key.E && activePreviewNote != null -> {
                             if (windowInfo.isWideWorkspace) {
-                                desktopInlineMode = if (desktopInlineMode == DesktopEditorMode.PREVIEW) {
-                                    DesktopEditorMode.WRITE
-                                } else {
-                                    DesktopEditorMode.PREVIEW
+                                desktopTabsState.activeTabId?.let { tabId ->
+                                    val nextMode = if (activeDesktopMode == DesktopEditorMode.PREVIEW) {
+                                        DesktopEditorMode.WRITE
+                                    } else {
+                                        DesktopEditorMode.PREVIEW
+                                    }
+                                    desktopTabsState = DesktopTabManager.setTabMode(desktopTabsState, tabId, nextMode)
                                 }
                             } else {
                                 openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
@@ -656,7 +675,12 @@ fun NotesScreen(
             }
             .onKeyEvent { event ->
                 // Bubble phase: only handle list/canvas navigation when no focused button, menu, or text input consumed the key.
-                if (event.type == KeyEventType.KeyDown && !hasOverlayOpen && windowInfo.isWideWorkspace && !isDesktopSearchFocused) {
+                if (event.type == KeyEventType.KeyDown &&
+                    !hasOverlayOpen &&
+                    windowInfo.isWideWorkspace &&
+                    !isDesktopSearchFocused &&
+                    !isDesktopInlineFocused
+                ) {
                     val cmd = event.isCtrlPressed || event.isMetaPressed
                     when {
                         !cmd && event.key == Key.DirectionDown -> {
@@ -664,7 +688,9 @@ fun NotesScreen(
                             if (visible.isNotEmpty()) {
                                 val idx = visible.indexOfFirst { it.naturalKey == activePreviewNote?.naturalKey }
                                 val nextIdx = if (idx == -1) 0 else (idx + 1).coerceAtMost(visible.lastIndex)
-                                desktopPreviewKey = visible[nextIdx].naturalKey
+                                val nextKey = visible[nextIdx].naturalKey
+                                desktopTabsState = DesktopTabManager.openNote(desktopTabsState, nextKey, inNewTab = false)
+                                desktopPreviewKey = desktopTabsState.activeNoteKey
                                 desktopPreviewDismissed = false
                                 true
                             } else false
@@ -674,7 +700,9 @@ fun NotesScreen(
                             if (visible.isNotEmpty()) {
                                 val idx = visible.indexOfFirst { it.naturalKey == activePreviewNote?.naturalKey }
                                 val prevIdx = if (idx <= 0) 0 else idx - 1
-                                desktopPreviewKey = visible[prevIdx].naturalKey
+                                val prevKey = visible[prevIdx].naturalKey
+                                desktopTabsState = DesktopTabManager.openNote(desktopTabsState, prevKey, inNewTab = false)
+                                desktopPreviewKey = desktopTabsState.activeNoteKey
                                 desktopPreviewDismissed = false
                                 true
                             } else false
@@ -1023,10 +1051,14 @@ fun NotesScreen(
                         desktopPreviewDismissed = false
                     },
                     onEditNote = { note ->
-                        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, note.naturalKey, inNewTab = false)
+                        desktopTabsState = DesktopTabManager.openNote(
+                            state = desktopTabsState,
+                            noteKey = note.naturalKey,
+                            inNewTab = false,
+                            mode = DesktopEditorMode.WRITE
+                        )
                         desktopPreviewKey = note.naturalKey
                         desktopPreviewDismissed = false
-                        desktopInlineMode = DesktopEditorMode.WRITE
                     },
                     onTogglePin = { note -> viewModel.togglePin(note.naturalKey) },
                     onDeleteNote = { note -> deleteNoteKey = note.naturalKey },
@@ -1055,7 +1087,6 @@ fun NotesScreen(
                             pendingCreateWikiLinkTitle = linkTitle
                         }
                     },
-                    onOpenAcademicInfo = { showProfileSheet = true },
                     onClearFilters = {
                         viewModel.onSearchQueryChanged("")
                         viewModel.onFilterSelected("All Notes")
@@ -1149,14 +1180,18 @@ fun NotesScreen(
                         desktopTabsState = DesktopTabManager.goForward(desktopTabsState)
                         desktopPreviewKey = desktopTabsState.activeNoteKey
                     },
-                    inlineEditorMode = desktopInlineMode,
-                    onInlineEditorModeChanged = { desktopInlineMode = it },
+                    inlineEditorMode = activeDesktopMode,
+                    onInlineEditorModeChanged = { mode ->
+                        desktopTabsState.activeTabId?.let { id ->
+                            desktopTabsState = DesktopTabManager.setTabMode(desktopTabsState, id, mode)
+                        }
+                    },
                     showInspector = showDesktopInspector,
                     onToggleInspector = { showDesktopInspector = !showDesktopInspector },
                     inspectorTab = desktopInspectorTab,
                     onInspectorTabSelected = { desktopInspectorTab = it },
-                    onAutoSaveInline = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, folderId ->
-                        viewModel.autoSaveExistingNote(
+                    onSaveInlineUpdate = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, folderId ->
+                        viewModel.saveInlineNoteUpdate(
                             naturalKey = key,
                             courseCode = course,
                             title = title,
@@ -1171,6 +1206,36 @@ fun NotesScreen(
                             attachments = null
                         )
                     },
+                    onFlushInlineUpdate = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, folderId ->
+                        viewModel.flushInlineNoteUpdate(
+                            naturalKey = key,
+                            courseCode = course,
+                            title = title,
+                            content = content,
+                            alarmMinutes = alarm,
+                            tag = tag,
+                            attachedClass = attachedClass,
+                            attachmentName = attachment,
+                            attachmentPath = attachmentPath,
+                            folderId = folderId,
+                            folderExplicitlySet = false,
+                            onComplete = { savedKey ->
+                                if (savedKey != null) {
+                                    if (savedKey != key) {
+                                        desktopTabsState = DesktopTabManager.replaceNoteKey(desktopTabsState, key, savedKey)
+                                        if (desktopPreviewKey == key) desktopPreviewKey = savedKey
+                                    }
+                                    desktopTabsState = DesktopTabManager.setDirty(desktopTabsState, savedKey, false)
+                                } else {
+                                    Toast.makeText(context, "Could not save changes to note", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    },
+                    onNoteRekeyed = { oldKey, newKey ->
+                        desktopTabsState = DesktopTabManager.replaceNoteKey(desktopTabsState, oldKey, newKey)
+                        if (desktopPreviewKey == oldKey) desktopPreviewKey = newKey
+                    },
                     onInlineDirtyChanged = { noteKey, dirty ->
                         desktopTabsState = DesktopTabManager.setDirty(desktopTabsState, noteKey, dirty)
                     },
@@ -1178,10 +1243,15 @@ fun NotesScreen(
                     onOpenCommandPalette = { showCommandPalette = true },
                     noteExistsByTitle = { title -> viewModel.findNoteByTitle(title) != null },
                     onOpenNoteFromGraph = { note, tab ->
-                        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, note.naturalKey, inNewTab = true)
+                        val mode = if (tab == NoteEditorTab.WRITE) DesktopEditorMode.WRITE else DesktopEditorMode.PREVIEW
+                        desktopTabsState = DesktopTabManager.openNote(
+                            state = desktopTabsState,
+                            noteKey = note.naturalKey,
+                            inNewTab = true,
+                            mode = mode
+                        )
                         desktopPreviewKey = note.naturalKey
                         desktopPreviewDismissed = false
-                        desktopInlineMode = if (tab == NoteEditorTab.WRITE) DesktopEditorMode.WRITE else DesktopEditorMode.PREVIEW
                     }
                 )
             } else {
@@ -1786,7 +1856,7 @@ fun NotesScreen(
         val desktopCommands = remember(
             showDesktopSidebar,
             showDesktopInspector,
-            desktopInlineMode,
+            activeDesktopMode,
             desktopTabsState.activeTabId,
             desktopTabsState.closedStack.size
         ) {
@@ -1813,15 +1883,18 @@ fun NotesScreen(
                 ),
                 DesktopCommandItem(
                     id = "toggle_edit",
-                    label = if (desktopInlineMode == DesktopEditorMode.PREVIEW) "Edit current note" else "Switch to reading view",
+                    label = if (activeDesktopMode == DesktopEditorMode.PREVIEW) "Edit current note" else "Switch to reading view",
                     shortcut = "Ctrl+E",
                     icon = Icons.Default.Edit,
                     keywords = "write read preview",
                     action = {
-                        desktopInlineMode = if (desktopInlineMode == DesktopEditorMode.PREVIEW) {
-                            DesktopEditorMode.WRITE
-                        } else {
-                            DesktopEditorMode.PREVIEW
+                        desktopTabsState.activeTabId?.let { id ->
+                            val nextMode = if (activeDesktopMode == DesktopEditorMode.PREVIEW) {
+                                DesktopEditorMode.WRITE
+                            } else {
+                                DesktopEditorMode.PREVIEW
+                            }
+                            desktopTabsState = DesktopTabManager.setTabMode(desktopTabsState, id, nextMode)
                         }
                     }
                 ),
@@ -1831,10 +1904,13 @@ fun NotesScreen(
                     icon = Icons.Outlined.VerticalSplit,
                     keywords = "side by side preview",
                     action = {
-                        desktopInlineMode = if (desktopInlineMode == DesktopEditorMode.SPLIT) {
-                            DesktopEditorMode.WRITE
-                        } else {
-                            DesktopEditorMode.SPLIT
+                        desktopTabsState.activeTabId?.let { id ->
+                            val nextMode = if (activeDesktopMode == DesktopEditorMode.SPLIT) {
+                                DesktopEditorMode.WRITE
+                            } else {
+                                DesktopEditorMode.SPLIT
+                            }
+                            desktopTabsState = DesktopTabManager.setTabMode(desktopTabsState, id, nextMode)
                         }
                     }
                 ),

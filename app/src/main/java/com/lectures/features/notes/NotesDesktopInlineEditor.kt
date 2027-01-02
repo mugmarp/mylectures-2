@@ -8,9 +8,11 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -92,6 +96,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lectures.core.storage.AttachmentStore
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.ui.LocalAppTheme
@@ -122,7 +127,7 @@ internal fun NotesDesktopInlineEditor(
     allNotes: List<LectureNote>,
     availableCourses: List<CourseOption>,
     foldersById: Map<String, NoteFolder>,
-    onAutoSave: suspend (
+    onSaveUpdate: suspend (
         naturalKey: String,
         courseCode: String,
         title: String,
@@ -133,7 +138,20 @@ internal fun NotesDesktopInlineEditor(
         attachmentName: String?,
         attachmentPath: String?,
         folderId: String?
-    ) -> Boolean,
+    ) -> String?,
+    onFlushUpdate: (
+        naturalKey: String,
+        courseCode: String,
+        title: String,
+        content: String,
+        alarmMinutes: Int?,
+        tag: String?,
+        attachedClass: String?,
+        attachmentName: String?,
+        attachmentPath: String?,
+        folderId: String?
+    ) -> Unit,
+    onNoteRekeyed: (oldKey: String, newKey: String) -> Unit = { _, _ -> },
     onToggleChecklist: (LectureNote, Int) -> Unit,
     onWikiLinkClick: (String) -> Unit,
     onRequestMoveFolder: () -> Unit,
@@ -141,6 +159,8 @@ internal fun NotesDesktopInlineEditor(
     onStatusChanged: (autoSaveStatus: NoteAutoSaveStatus, sizeStatus: NoteSizeStatus, isDirty: Boolean, words: Int, chars: Int) -> Unit,
     onModeChanged: (DesktopEditorMode) -> Unit,
     onEditorFocusedChanged: (Boolean) -> Unit = {},
+    writeScrollState: ScrollState = rememberScrollState(),
+    previewScrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -159,11 +179,12 @@ internal fun NotesDesktopInlineEditor(
     var contentField by remember(noteKey) { mutableStateOf(TextFieldValue(note.content)) }
     var tag by remember(noteKey) { mutableStateOf(note.tag?.ifBlank { "Lecture" } ?: "Lecture") }
     var selectedCourse by remember(noteKey) { mutableStateOf(courseCode) }
+    var alarmMinutes by remember(noteKey) { mutableStateOf(note.alarmMinutes) }
 
     // Sync external updates (e.g., checklist toggled from right Inspector) when editor is clean
     var isDirty by remember(noteKey) { mutableStateOf(false) }
     var autoSaveStatus by remember(noteKey) { mutableStateOf(NoteAutoSaveStatus.CLEAN) }
-    LaunchedEffect(note.content, note.title, note.tag) {
+    LaunchedEffect(note.content, note.title, note.tag, note.alarmMinutes) {
         if (!isDirty && note.content != contentField.text) {
             contentField = contentField.copy(text = note.content)
         }
@@ -172,6 +193,9 @@ internal fun NotesDesktopInlineEditor(
         }
         if (!isDirty && !note.tag.isNullOrBlank() && note.tag != tag) {
             tag = note.tag
+        }
+        if (!isDirty && note.alarmMinutes != alarmMinutes) {
+            alarmMinutes = note.alarmMinutes
         }
     }
 
@@ -257,10 +281,16 @@ internal fun NotesDesktopInlineEditor(
         autoSaveStatus = NoteAutoSaveStatus.UNSAVED
     }
 
-    // Track focused state so global arrow shortcuts don't hijack typing
-    DisposableEffect(Unit) {
-        onEditorFocusedChanged(true)
-        onDispose { onEditorFocusedChanged(false) }
+    // Track actual BasicTextField focus so keyboard shortcuts work when unfocused or in Preview
+    var titleFocused by remember(noteKey) { mutableStateOf(false) }
+    var bodyFocused by remember(noteKey) { mutableStateOf(false) }
+    val latestOnFocusChanged by rememberUpdatedState(onEditorFocusedChanged)
+    LaunchedEffect(titleFocused, bodyFocused, editorMode) {
+        val activeFocus = editorMode != DesktopEditorMode.PREVIEW && (titleFocused || bodyFocused)
+        latestOnFocusChanged(activeFocus)
+    }
+    DisposableEffect(noteKey) {
+        onDispose { latestOnFocusChanged(false) }
     }
 
     // Find & Replace bar
@@ -278,61 +308,61 @@ internal fun NotesDesktopInlineEditor(
     }
 
     // Auto-save debounce
-    val latestOnAutoSave by rememberUpdatedState(onAutoSave)
+    val latestOnSaveUpdate by rememberUpdatedState(onSaveUpdate)
+    val latestOnFlushUpdate by rememberUpdatedState(onFlushUpdate)
+    val latestOnNoteRekeyed by rememberUpdatedState(onNoteRekeyed)
     val latestTitle by rememberUpdatedState(title)
     val latestContent by rememberUpdatedState(contentField.text)
     val latestTag by rememberUpdatedState(tag)
     val latestCourse by rememberUpdatedState(selectedCourse)
+    val latestAlarmMinutes by rememberUpdatedState(alarmMinutes)
     val latestNote by rememberUpdatedState(note)
 
-    LaunchedEffect(isDirty, title, contentField.text, tag, selectedCourse, noteKey) {
+    LaunchedEffect(isDirty, title, contentField.text, tag, selectedCourse, alarmMinutes, noteKey) {
         if (!isDirty) return@LaunchedEffect
         delay(650L)
         autoSaveStatus = NoteAutoSaveStatus.SAVING
-        val ok = latestOnAutoSave(
+        val savedKey = latestOnSaveUpdate(
             noteKey,
             latestCourse,
             latestTitle,
             latestContent,
-            latestNote.alarmMinutes,
+            latestAlarmMinutes,
             latestTag,
             latestNote.attachedClass,
             latestNote.attachmentName,
             latestNote.attachmentPath,
             latestNote.folderId
         )
-        if (ok) {
+        if (savedKey != null) {
             isDirty = false
             autoSaveStatus = NoteAutoSaveStatus.SAVED
+            if (savedKey != noteKey) {
+                latestOnNoteRekeyed(noteKey, savedKey)
+            }
         } else {
             autoSaveStatus = NoteAutoSaveStatus.UNSAVED
         }
     }
 
-    // Flush unsaved edits cleanly when leaving or switching tabs
+    // Flush unsaved edits via ViewModel scope so tab close/switch never cancels the write
     val latestIsDirty by rememberUpdatedState(isDirty)
     DisposableEffect(noteKey) {
         onDispose {
             if (latestIsDirty) {
-                val saveTitle = latestTitle
-                val saveContent = latestContent
-                val saveTag = latestTag
-                val saveCourse = latestCourse
                 val snapshotNote = latestNote
-                coroutineScope.launch {
-                    latestOnAutoSave(
-                        noteKey,
-                        saveCourse,
-                        saveTitle,
-                        saveContent,
-                        snapshotNote.alarmMinutes,
-                        saveTag,
-                        snapshotNote.attachedClass,
-                        snapshotNote.attachmentName,
-                        snapshotNote.attachmentPath,
-                        snapshotNote.folderId
-                    )
-                }
+                latestOnFlushUpdate(
+                    noteKey,
+                    latestCourse,
+                    latestTitle,
+                    latestContent,
+                    latestAlarmMinutes,
+                    latestTag,
+                    snapshotNote.attachedClass,
+                    snapshotNote.attachmentName,
+                    snapshotNote.attachmentPath,
+                    snapshotNote.folderId
+                )
             }
         }
     }
@@ -359,14 +389,12 @@ internal fun NotesDesktopInlineEditor(
 
     var showTagMenu by remember { mutableStateOf(false) }
     var showCourseMenu by remember { mutableStateOf(false) }
+    var showAlertMenu by remember { mutableStateOf(false) }
     var showTemplateMenu by remember { mutableStateOf(false) }
 
     val folderName = remember(note.folderId, foldersById) {
         note.folderId?.let { foldersById[it]?.name } ?: "Unfiled"
     }
-
-    val writeScroll = rememberScrollState()
-    val previewScroll = rememberScrollState()
 
     Column(
         modifier = modifier
@@ -400,21 +428,24 @@ internal fun NotesDesktopInlineEditor(
                         cmd && !shift && event.key == Key.S -> {
                             coroutineScope.launch {
                                 autoSaveStatus = NoteAutoSaveStatus.SAVING
-                                val ok = latestOnAutoSave(
+                                val savedKey = latestOnSaveUpdate(
                                     noteKey,
                                     selectedCourse,
                                     title,
                                     contentField.text,
-                                    note.alarmMinutes,
+                                    alarmMinutes,
                                     tag,
                                     note.attachedClass,
                                     note.attachmentName,
                                     note.attachmentPath,
                                     note.folderId
                                 )
-                                if (ok) {
+                                if (savedKey != null) {
                                     isDirty = false
                                     autoSaveStatus = NoteAutoSaveStatus.SAVED
+                                    if (savedKey != noteKey) {
+                                        latestOnNoteRekeyed(noteKey, savedKey)
+                                    }
                                 } else {
                                     autoSaveStatus = NoteAutoSaveStatus.UNSAVED
                                 }
@@ -671,7 +702,7 @@ internal fun NotesDesktopInlineEditor(
                             )
                             .fillMaxWidth()
                             .fillMaxHeight()
-                            .verticalScroll(writeScroll)
+                            .verticalScroll(writeScrollState)
                             .padding(
                                 horizontal = if (editorMode == DesktopEditorMode.WRITE) 40.dp else 22.dp,
                                 vertical = 22.dp
@@ -709,6 +740,7 @@ internal fun NotesDesktopInlineEditor(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onFocusChanged { titleFocused = it.isFocused }
                                 .testTag("desktop_editor_title_input")
                         )
 
@@ -798,19 +830,77 @@ internal fun NotesDesktopInlineEditor(
                                 }
                             }
 
-                            note.alarmMinutes?.let { mins ->
-                                PropertyChip(
-                                    icon = Icons.Default.NotificationsActive,
-                                    label = "${mins}m alert",
-                                    tint = primaryColor,
-                                    onClick = {}
-                                )
+                            alarmMinutes?.let { mins ->
+                                Box {
+                                    PropertyChip(
+                                        icon = Icons.Default.NotificationsActive,
+                                        label = "${mins}m alert",
+                                        tint = primaryColor,
+                                        onClick = { showAlertMenu = true }
+                                    )
+                                    DropdownMenu(
+                                        expanded = showAlertMenu,
+                                        onDismissRequest = { showAlertMenu = false }
+                                    ) {
+                                        listOf(5, 10, 15, 30, 60).forEach { option ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text("${option}m before", fontSize = 12.5.sp)
+                                                        if (option == mins) {
+                                                            Icon(Icons.Default.Check, null, tint = primaryColor, modifier = Modifier.size(14.dp))
+                                                        }
+                                                    }
+                                                },
+                                                onClick = {
+                                                    showAlertMenu = false
+                                                    alarmMinutes = option
+                                                    isDirty = true
+                                                    autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                                }
+                                            )
+                                        }
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = { Text("Remove alert", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error) },
+                                            onClick = {
+                                                showAlertMenu = false
+                                                alarmMinutes = null
+                                                isDirty = true
+                                                autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                            }
+                                        )
+                                    }
+                                }
                             }
                             note.attachmentName?.takeIf { it.isNotBlank() }?.let { att ->
                                 PropertyChip(
                                     icon = Icons.Default.AttachFile,
                                     label = att,
-                                    onClick = {}
+                                    onClick = {
+                                        val path = note.attachmentPath
+                                        if (!path.isNullOrBlank()) {
+                                            val uri = AttachmentStore.contentUriFor(context, path)
+                                            if (uri != null) {
+                                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                try {
+                                                    context.startActivity(intent)
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, "No app available to open this file", Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else {
+                                                Toast.makeText(context, "Attachment file not found", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } else {
+                                            Toast.makeText(context, "Attachment file not found", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -845,12 +935,23 @@ internal fun NotesDesktopInlineEditor(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
+                                .heightIn(min = 320.dp)
                                 .focusRequester(bodyFocusRequester)
+                                .onFocusChanged { bodyFocused = it.isFocused }
                                 .testTag("desktop_editor_body_input")
                         )
 
-                        Spacer(modifier = Modifier.height(220.dp))
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    runCatching { bodyFocusRequester.requestFocus() }
+                                }
+                        )
                     }
                 }
             }
@@ -877,7 +978,7 @@ internal fun NotesDesktopInlineEditor(
                             )
                             .fillMaxWidth()
                             .fillMaxHeight()
-                            .verticalScroll(previewScroll)
+                            .verticalScroll(previewScrollState)
                             .padding(
                                 horizontal = if (editorMode == DesktopEditorMode.PREVIEW) 40.dp else 22.dp,
                                 vertical = 22.dp
