@@ -1,6 +1,8 @@
 package com.lectures.features.notes
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.automirrored.outlined.Sort
@@ -269,6 +272,50 @@ fun NotesScreen(
     val workspaceFocusRequester = remember { FocusRequester() }
     var desktopPreviewKey by rememberSaveable { mutableStateOf<String?>(null) }
     var desktopPreviewDismissed by rememberSaveable { mutableStateOf(false) }
+    var isImportingMarkdown by remember { mutableStateOf(false) }
+    val importMarkdownLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty() && !isImportingMarkdown) {
+            isImportingMarkdown = true
+            coroutineScope.launch {
+                val result = NoteMarkdownImporter.loadFromUris(context, uris)
+                isImportingMarkdown = false
+                val targetFolderId = viewModel.activeFolderIdForNewNote()
+                val fallbackCourse = uiState.availableCourses.firstOrNull()?.code ?: "GEN101"
+                viewModel.importMarkdownNotes(
+                    items = result.imported,
+                    fallbackCourseCode = fallbackCourse,
+                    folderId = targetFolderId,
+                    skippedCount = result.skippedCount,
+                    failureReason = result.failureReason
+                ) { createdKeys ->
+                    val firstKey = createdKeys.firstOrNull()
+                    if (firstKey != null && windowInfo.isWideWorkspace) {
+                        desktopTabsState = DesktopTabManager.openNote(
+                            state = desktopTabsState,
+                            noteKey = firstKey,
+                            inNewTab = true,
+                            mode = DesktopEditorMode.PREVIEW
+                        )
+                        desktopPreviewKey = firstKey
+                        desktopPreviewDismissed = false
+                    }
+                }
+            }
+        }
+    }
+    val importMarkdownAction: () -> Unit = {
+        if (!isImportingMarkdown) {
+            runCatching {
+                importMarkdownLauncher.launch(
+                    arrayOf("text/markdown", "text/plain", "application/octet-stream", "*/*")
+                )
+            }.onFailure {
+                Toast.makeText(context, "Unable to open file picker", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // Reconcile desktop tabs whenever notes change so deleted notes close cleanly and initial note opens
     LaunchedEffect(windowInfo.isWideWorkspace, uiState.notes, uiState.filteredNotes) {
@@ -472,7 +519,7 @@ fun NotesScreen(
                     }
                 },
                 onLoadAttachments = { key -> viewModel.loadAttachmentsForNote(key) },
-                onAutoSave = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, atts ->
+                onAutoSave = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, folderId, folderExplicitlySet, atts, allowRekey, isInitialCreate ->
                     viewModel.autoSaveExistingNote(
                         naturalKey = key,
                         courseCode = course,
@@ -483,9 +530,30 @@ fun NotesScreen(
                         attachedClass = attachedClass,
                         attachmentName = attachment,
                         attachmentPath = attachmentPath,
-                        folderId = if (editorFolderExplicitlyPicked) editorSelectedFolderId else null,
-                        folderExplicitlySet = editorFolderExplicitlyPicked,
-                        attachments = atts
+                        folderId = folderId,
+                        folderExplicitlySet = folderExplicitlySet,
+                        attachments = atts,
+                        allowRekey = allowRekey,
+                        isInitialCreate = isInitialCreate
+                    )
+                },
+                onFlushAutoSave = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, folderId, folderExplicitlySet, atts, allowRekey, isInitialCreate, onComplete ->
+                    viewModel.flushInlineNoteUpdate(
+                        naturalKey = key,
+                        courseCode = course,
+                        title = title,
+                        content = content,
+                        alarmMinutes = alarm,
+                        tag = tag,
+                        attachedClass = attachedClass,
+                        attachmentName = attachment,
+                        attachmentPath = attachmentPath,
+                        folderId = folderId,
+                        folderExplicitlySet = folderExplicitlySet,
+                        attachments = atts,
+                        allowRekey = allowRekey,
+                        isInitialCreate = isInitialCreate,
+                        onComplete = onComplete
                     )
                 },
                 onSaveAttachmentsChanged = { atts ->
@@ -956,6 +1024,22 @@ fun NotesScreen(
                                         modifier = Modifier.testTag("mobile_flashcards_btn")
                                     )
                                     DropdownMenuItem(
+                                        text = { Text(if (isImportingMarkdown) "Importing Markdown…" else "Import Markdown (.md)") },
+                                        leadingIcon = {
+                                            if (isImportingMarkdown) {
+                                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(Icons.Outlined.UploadFile, contentDescription = null)
+                                            }
+                                        },
+                                        enabled = !isImportingMarkdown,
+                                        onClick = {
+                                            showMobileOverflowMenu = false
+                                            importMarkdownAction()
+                                        },
+                                        modifier = Modifier.testTag("mobile_import_md_btn")
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(if (isExportingVault) "Exporting vault…" else "Export vault (.zip)") },
                                         leadingIcon = {
                                             if (isExportingVault) {
@@ -1201,6 +1285,7 @@ fun NotesScreen(
                     },
                     onOpenFlashcards = { showFlashcardsDialog = true },
                     onExportVault = exportVaultAction,
+                    onImportMarkdown = importMarkdownAction,
                     tabsState = desktopTabsState,
                     onActivateTab = { tabId ->
                         desktopTabsState = DesktopTabManager.activateTab(desktopTabsState, tabId)
@@ -1987,6 +2072,13 @@ fun NotesScreen(
                     icon = Icons.Outlined.Style,
                     keywords = "active recall deck",
                     action = { showFlashcardsDialog = true }
+                ),
+                DesktopCommandItem(
+                    id = "import_md",
+                    label = "Import Markdown (.md)",
+                    icon = Icons.Outlined.UploadFile,
+                    keywords = "import upload obsidian markdown file",
+                    action = importMarkdownAction
                 ),
                 DesktopCommandItem(
                     id = "export_vault",

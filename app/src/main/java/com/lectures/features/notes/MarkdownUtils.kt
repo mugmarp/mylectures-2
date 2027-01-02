@@ -838,6 +838,7 @@ object MarkdownUtils {
         codeBgColor: Color = if (isDark) Color(0xFF20242D) else Color(0xFFF1F5F9),
         onWikiLinkClick: ((String) -> Unit)? = null,
         onUrlClick: ((String) -> Unit)? = null,
+        onWikiLinkExists: ((String) -> Boolean)? = null,
         depth: Int = 0
     ): AnnotatedString {
         if (depth > 4) return AnnotatedString(text)
@@ -874,6 +875,7 @@ object MarkdownUtils {
                                 codeBgColor = codeBgColor,
                                 onWikiLinkClick = onWikiLinkClick,
                                 onUrlClick = onUrlClick,
+                                onWikiLinkExists = onWikiLinkExists,
                                 depth = depth + 1
                             )
                         )
@@ -888,7 +890,16 @@ object MarkdownUtils {
                     val end = text.indexOf("]]", i + 2)
                     if (end != -1) {
                         val linkText = text.substring(i + 2, end)
-                        val wikiStyle = linkStyle.copy(fontWeight = FontWeight.Bold)
+                        val exists = onWikiLinkExists?.invoke(linkText) ?: true
+                        val wikiStyle = if (exists) {
+                            linkStyle.copy(fontWeight = FontWeight.Bold)
+                        } else {
+                            SpanStyle(
+                                color = primaryColor.copy(alpha = 0.55f),
+                                fontWeight = FontWeight.Medium,
+                                textDecoration = TextDecoration.None
+                            )
+                        }
                         if (onWikiLinkClick != null) {
                             withLink(
                                 LinkAnnotation.Clickable(
@@ -966,6 +977,7 @@ object MarkdownUtils {
                                 codeBgColor = codeBgColor,
                                 onWikiLinkClick = onWikiLinkClick,
                                 onUrlClick = onUrlClick,
+                                onWikiLinkExists = onWikiLinkExists,
                                 depth = depth + 1
                             )
                         )
@@ -989,6 +1001,7 @@ object MarkdownUtils {
                                 codeBgColor = codeBgColor,
                                 onWikiLinkClick = onWikiLinkClick,
                                 onUrlClick = onUrlClick,
+                                onWikiLinkExists = onWikiLinkExists,
                                 depth = depth + 1
                             )
                         )
@@ -1012,6 +1025,7 @@ object MarkdownUtils {
                                 codeBgColor = codeBgColor,
                                 onWikiLinkClick = onWikiLinkClick,
                                 onUrlClick = onUrlClick,
+                                onWikiLinkExists = onWikiLinkExists,
                                 depth = depth + 1
                             )
                         )
@@ -1035,6 +1049,7 @@ object MarkdownUtils {
                                 codeBgColor = codeBgColor,
                                 onWikiLinkClick = onWikiLinkClick,
                                 onUrlClick = onUrlClick,
+                                onWikiLinkExists = onWikiLinkExists,
                                 depth = depth + 1
                             )
                         )

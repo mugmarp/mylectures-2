@@ -104,8 +104,13 @@ import com.lectures.ui.LocalExtendedColors
 import com.lectures.ui.components.DesktopTooltip
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val DESKTOP_NOTE_TAGS = listOf(
     "Lecture",
@@ -157,9 +162,11 @@ internal fun NotesDesktopInlineEditor(
     onWikiLinkClick: (String) -> Unit,
     onRequestMoveFolder: () -> Unit,
     onOpenFlashcards: () -> Unit,
-    onStatusChanged: (autoSaveStatus: NoteAutoSaveStatus, sizeStatus: NoteSizeStatus, isDirty: Boolean, words: Int, chars: Int) -> Unit,
+    onStatusChanged: (noteKey: String, autoSaveStatus: NoteAutoSaveStatus, sizeStatus: NoteSizeStatus, isDirty: Boolean, words: Int, chars: Int) -> Unit,
     onModeChanged: (DesktopEditorMode) -> Unit,
     onEditorFocusedChanged: (Boolean) -> Unit = {},
+    sessionKey: String = note.naturalKey,
+    noteExistsByTitle: (String) -> Boolean = { true },
     writeScrollState: ScrollState = rememberScrollState(),
     previewScrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier
@@ -171,39 +178,98 @@ internal fun NotesDesktopInlineEditor(
     val coroutineScope = rememberCoroutineScope()
     val bodyFocusRequester = remember { FocusRequester() }
 
-    val noteKey = note.naturalKey
-    val courseCode = remember(noteKey) {
-        noteKey.split("|").firstOrNull()?.ifBlank { "GEN101" } ?: "GEN101"
+    // Keep session state keyed by tab/sessionKey so course rekeying or Edit <-> Read never wipes undo/focus
+    var currentNoteKey by remember(sessionKey) { mutableStateOf(note.naturalKey) }
+    val initialCourseCode = remember(sessionKey) {
+        note.naturalKey.split("|").firstOrNull()?.ifBlank { "GEN101" } ?: "GEN101"
     }
 
-    var title by remember(noteKey) { mutableStateOf(note.title.orEmpty()) }
-    var contentField by remember(noteKey) { mutableStateOf(TextFieldValue(note.content)) }
-    var tag by remember(noteKey) { mutableStateOf(note.tag?.ifBlank { "Lecture" } ?: "Lecture") }
-    var selectedCourse by remember(noteKey) { mutableStateOf(courseCode) }
-    var alarmMinutes by remember(noteKey) { mutableStateOf(note.alarmMinutes) }
+    val restoredDraft = remember(sessionKey) {
+        val draft = NoteDraftStore.load(context, note.naturalKey)
+        if (draft != null && draft.savedAt > note.updatedAt) draft else null
+    }
 
-    // Sync external updates (e.g., checklist toggled from right Inspector) when editor is clean
-    var isDirty by remember(noteKey) { mutableStateOf(false) }
-    var autoSaveStatus by remember(noteKey) { mutableStateOf(NoteAutoSaveStatus.CLEAN) }
-    LaunchedEffect(note.content, note.title, note.tag, note.alarmMinutes) {
-        if (!isDirty && note.content != contentField.text) {
-            contentField = contentField.copy(text = note.content)
+    var title by remember(sessionKey) { mutableStateOf(restoredDraft?.title ?: note.title.orEmpty()) }
+    var contentField by remember(sessionKey) {
+        mutableStateOf(TextFieldValue(restoredDraft?.content ?: note.content))
+    }
+    var tag by remember(sessionKey) {
+        mutableStateOf(restoredDraft?.tag?.ifBlank { "Lecture" } ?: note.tag?.ifBlank { "Lecture" } ?: "Lecture")
+    }
+    var selectedCourse by remember(sessionKey) {
+        mutableStateOf(restoredDraft?.courseCode?.takeIf { it.isNotBlank() } ?: initialCourseCode)
+    }
+    var alarmMinutes by remember(sessionKey) {
+        mutableStateOf(if (restoredDraft != null) restoredDraft.alarmMinutes else note.alarmMinutes)
+    }
+    var attachedClass by remember(sessionKey) {
+        mutableStateOf(restoredDraft?.attachedClass ?: note.attachedClass)
+    }
+    var attachmentName by remember(sessionKey) {
+        mutableStateOf(restoredDraft?.attachmentName?.takeIf { it.isNotBlank() } ?: note.attachmentName)
+    }
+    var attachmentPath by remember(sessionKey) {
+        mutableStateOf(if (restoredDraft != null) restoredDraft.attachmentPath else note.attachmentPath)
+    }
+    var folderId by remember(sessionKey) {
+        mutableStateOf(
+            if (restoredDraft != null && restoredDraft.hasFolderOverride) restoredDraft.folderId else note.folderId
+        )
+    }
+
+    // Monotonic revision counters eliminate Ctrl+S / mid-save dirty races
+    var dirtyRevision by remember(sessionKey) { mutableIntStateOf(if (restoredDraft != null) 1 else 0) }
+    var savedRevision by remember(sessionKey) { mutableIntStateOf(0) }
+    val isDirty = dirtyRevision != savedRevision
+    var autoSaveStatus by remember(sessionKey) {
+        mutableStateOf(if (restoredDraft != null) NoteAutoSaveStatus.UNSAVED else NoteAutoSaveStatus.CLEAN)
+    }
+    val markDirty: () -> Unit = {
+        dirtyRevision += 1
+        autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+    }
+
+    // Sync external updates (e.g., checklist toggled from right Inspector, move folder, rename) when clean
+    LaunchedEffect(
+        note.naturalKey,
+        note.content,
+        note.title,
+        note.tag,
+        note.alarmMinutes,
+        note.folderId,
+        note.attachedClass,
+        note.attachmentName,
+        note.attachmentPath
+    ) {
+        if (note.naturalKey != currentNoteKey && !isDirty) {
+            currentNoteKey = note.naturalKey
+            selectedCourse = note.naturalKey.split("|").firstOrNull()?.ifBlank { "GEN101" } ?: "GEN101"
         }
-        if (!isDirty && note.title.orEmpty() != title) {
-            title = note.title.orEmpty()
-        }
-        if (!isDirty && !note.tag.isNullOrBlank() && note.tag != tag) {
-            tag = note.tag
-        }
-        if (!isDirty && note.alarmMinutes != alarmMinutes) {
-            alarmMinutes = note.alarmMinutes
+        if (!isDirty) {
+            if (note.content != contentField.text) {
+                contentField = contentField.copy(
+                    text = note.content,
+                    selection = TextRange(
+                        contentField.selection.start.coerceIn(0, note.content.length),
+                        contentField.selection.end.coerceIn(0, note.content.length)
+                    )
+                )
+            }
+            if (note.title.orEmpty() != title) title = note.title.orEmpty()
+            val resolvedTag = note.tag?.ifBlank { "Lecture" } ?: "Lecture"
+            if (resolvedTag != tag) tag = resolvedTag
+            if (note.alarmMinutes != alarmMinutes) alarmMinutes = note.alarmMinutes
+            if (note.folderId != folderId) folderId = note.folderId
+            if (note.attachedClass != attachedClass) attachedClass = note.attachedClass
+            if (note.attachmentName != attachmentName) attachmentName = note.attachmentName
+            if (note.attachmentPath != attachmentPath) attachmentPath = note.attachmentPath
         }
     }
 
     // Cursor-aware 100-step Undo / Redo stacks
-    val undoStack = remember(noteKey) { mutableStateListOf<TextFieldValue>() }
-    val redoStack = remember(noteKey) { mutableStateListOf<TextFieldValue>() }
-    var lastCommittedSnapshotAt by remember(noteKey) { mutableStateOf(0L) }
+    val undoStack = remember(sessionKey) { mutableStateListOf<TextFieldValue>() }
+    val redoStack = remember(sessionKey) { mutableStateListOf<TextFieldValue>() }
+    var lastCommittedSnapshotAt by remember(sessionKey) { mutableStateOf(0L) }
 
     val pushUndoSnapshot: (TextFieldValue, Boolean) -> Unit = { prev, force ->
         val now = System.currentTimeMillis()
@@ -221,8 +287,7 @@ internal fun NotesDesktopInlineEditor(
             redoStack.add(contentField)
             if (redoStack.size > 100) redoStack.removeAt(0)
             contentField = undoStack.removeAt(undoStack.lastIndex)
-            isDirty = true
-            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+            markDirty()
         }
     }
 
@@ -231,8 +296,7 @@ internal fun NotesDesktopInlineEditor(
             undoStack.add(contentField)
             if (undoStack.size > 100) undoStack.removeAt(0)
             contentField = redoStack.removeAt(redoStack.lastIndex)
-            isDirty = true
-            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+            markDirty()
         }
     }
 
@@ -246,8 +310,7 @@ internal fun NotesDesktopInlineEditor(
             val isBoundary = delta < 0 || kotlin.math.abs(delta) > 1 || insertedChar == ' ' || insertedChar == '\n'
             pushUndoSnapshot(prev, isBoundary)
             redoStack.clear()
-            isDirty = true
-            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+            markDirty()
         }
         contentField = continued
     }
@@ -264,8 +327,7 @@ internal fun NotesDesktopInlineEditor(
         val selStart = start + prefix.length
         val selEnd = selStart + selected.length
         contentField = TextFieldValue(nextText, TextRange(selStart, selEnd))
-        isDirty = true
-        autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+        markDirty()
     }
 
     val insertLinePrefix: (String) -> Unit = { prefix ->
@@ -278,8 +340,7 @@ internal fun NotesDesktopInlineEditor(
             .let { if (cursor == 0 || it == -1) 0 else it + 1 }
         val nextText = text.substring(0, lineStart) + prefix + text.substring(lineStart)
         contentField = TextFieldValue(nextText, TextRange(cursor + prefix.length))
-        isDirty = true
-        autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+        markDirty()
     }
 
     val applyLineEdit: (MarkdownUtils.TextEditResult) -> Unit = { res ->
@@ -288,30 +349,29 @@ internal fun NotesDesktopInlineEditor(
             pushUndoSnapshot(prev, true)
             redoStack.clear()
             contentField = TextFieldValue(res.text, TextRange(res.selectionStart, res.selectionEnd))
-            isDirty = true
-            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+            markDirty()
         }
     }
 
     // Track actual BasicTextField focus so keyboard shortcuts work when unfocused or in Preview
-    var titleFocused by remember(noteKey) { mutableStateOf(false) }
-    var bodyFocused by remember(noteKey) { mutableStateOf(false) }
+    var titleFocused by remember(sessionKey) { mutableStateOf(false) }
+    var bodyFocused by remember(sessionKey) { mutableStateOf(false) }
     val latestOnFocusChanged by rememberUpdatedState(onEditorFocusedChanged)
     LaunchedEffect(titleFocused, bodyFocused, editorMode) {
         val activeFocus = editorMode != DesktopEditorMode.PREVIEW && (titleFocused || bodyFocused)
         latestOnFocusChanged(activeFocus)
     }
-    DisposableEffect(noteKey) {
+    DisposableEffect(sessionKey) {
         onDispose { latestOnFocusChanged(false) }
     }
 
     // Find & Replace bar
-    var showFindBar by remember(noteKey) { mutableStateOf(false) }
-    var findQuery by remember(noteKey) { mutableStateOf("") }
-    var replaceText by remember(noteKey) { mutableStateOf("") }
-    var showReplace by remember(noteKey) { mutableStateOf(false) }
-    var matchCase by remember(noteKey) { mutableStateOf(false) }
-    var activeMatchIdx by remember(noteKey) { mutableIntStateOf(0) }
+    var showFindBar by remember(sessionKey) { mutableStateOf(false) }
+    var findQuery by remember(sessionKey) { mutableStateOf("") }
+    var replaceText by remember(sessionKey) { mutableStateOf("") }
+    var showReplace by remember(sessionKey) { mutableStateOf(false) }
+    var matchCase by remember(sessionKey) { mutableStateOf(false) }
+    var activeMatchIdx by remember(sessionKey) { mutableIntStateOf(0) }
     val matchOffsets = remember(contentField.text, findQuery, matchCase) {
         findAllQueryOffsets(contentField.text, findQuery, matchCase = matchCase)
     }
@@ -319,74 +379,132 @@ internal fun NotesDesktopInlineEditor(
         activeMatchIdx = if (matchOffsets.isEmpty()) 0 else activeMatchIdx.coerceIn(0, matchOffsets.lastIndex)
     }
 
-    // Auto-save debounce
+    // Periodic 2-second auto-save loop + NoteDraftStore crash protection
     val latestOnSaveUpdate by rememberUpdatedState(onSaveUpdate)
     val latestOnFlushUpdate by rememberUpdatedState(onFlushUpdate)
     val latestOnNoteRekeyed by rememberUpdatedState(onNoteRekeyed)
+    val latestCurrentNoteKey by rememberUpdatedState(currentNoteKey)
     val latestTitle by rememberUpdatedState(title)
     val latestContent by rememberUpdatedState(contentField.text)
     val latestTag by rememberUpdatedState(tag)
     val latestCourse by rememberUpdatedState(selectedCourse)
     val latestAlarmMinutes by rememberUpdatedState(alarmMinutes)
-    val latestNote by rememberUpdatedState(note)
+    val latestAttachedClass by rememberUpdatedState(attachedClass)
+    val latestAttachmentName by rememberUpdatedState(attachmentName)
+    val latestAttachmentPath by rememberUpdatedState(attachmentPath)
+    val latestFolderId by rememberUpdatedState(folderId)
+    val latestDirtyRevision by rememberUpdatedState(dirtyRevision)
+    val latestIsDirty by rememberUpdatedState(isDirty)
 
-    LaunchedEffect(isDirty, title, contentField.text, tag, selectedCourse, alarmMinutes, noteKey) {
-        if (!isDirty) return@LaunchedEffect
-        delay(650L)
+    val persistCurrentSnapshot: suspend () -> Boolean = {
+        val targetRev = latestDirtyRevision
+        val targetKey = latestCurrentNoteKey
+        val snapshotDraft = NoteDraft(
+            courseCode = latestCourse,
+            title = latestTitle,
+            content = latestContent,
+            tag = latestTag,
+            attachedClass = latestAttachedClass.orEmpty(),
+            alarmMinutes = latestAlarmMinutes,
+            attachmentName = latestAttachmentName.orEmpty(),
+            attachmentPath = latestAttachmentPath,
+            savedAt = System.currentTimeMillis(),
+            folderId = latestFolderId,
+            hasFolderOverride = false
+        )
+        withContext(Dispatchers.IO) {
+            NoteDraftStore.save(context, targetKey, snapshotDraft)
+        }
         autoSaveStatus = NoteAutoSaveStatus.SAVING
         val savedKey = latestOnSaveUpdate(
-            noteKey,
+            targetKey,
             latestCourse,
             latestTitle,
             latestContent,
             latestAlarmMinutes,
             latestTag,
-            latestNote.attachedClass,
-            latestNote.attachmentName,
-            latestNote.attachmentPath,
-            latestNote.folderId
+            latestAttachedClass,
+            latestAttachmentName,
+            latestAttachmentPath,
+            latestFolderId
         )
         if (savedKey != null) {
-            isDirty = false
-            autoSaveStatus = NoteAutoSaveStatus.SAVED
-            if (savedKey != noteKey) {
-                latestOnNoteRekeyed(noteKey, savedKey)
+            savedRevision = maxOf(savedRevision, targetRev)
+            if (savedKey != targetKey) {
+                withContext(Dispatchers.IO) { NoteDraftStore.clear(context, targetKey) }
+                currentNoteKey = savedKey
+                latestOnNoteRekeyed(targetKey, savedKey)
             }
+            if (latestDirtyRevision == savedRevision) {
+                withContext(Dispatchers.IO) { NoteDraftStore.clear(context, savedKey) }
+                autoSaveStatus = NoteAutoSaveStatus.SAVED
+            } else {
+                autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+            }
+            true
         } else {
             autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+            false
         }
     }
 
-    // Flush unsaved edits via ViewModel scope so tab close/switch never cancels the write
-    val latestIsDirty by rememberUpdatedState(isDirty)
-    DisposableEffect(noteKey) {
+    // Runs ~2s after edits start and repeats every 2s until no more changes remain
+    LaunchedEffect(sessionKey, isDirty) {
+        if (!isDirty) return@LaunchedEffect
+        while (latestIsDirty) {
+            delay(NotesViewModel.AUTO_SAVE_INTERVAL_MS)
+            if (!latestIsDirty) break
+            persistCurrentSnapshot()
+        }
+    }
+
+    // Flush unsaved edits immediately via ViewModel scope when switching tabs or closing
+    DisposableEffect(sessionKey) {
         onDispose {
             if (latestIsDirty) {
-                val snapshotNote = latestNote
+                val targetKey = latestCurrentNoteKey
+                NoteDraftStore.save(
+                    context,
+                    targetKey,
+                    NoteDraft(
+                        courseCode = latestCourse,
+                        title = latestTitle,
+                        content = latestContent,
+                        tag = latestTag,
+                        attachedClass = latestAttachedClass.orEmpty(),
+                        alarmMinutes = latestAlarmMinutes,
+                        attachmentName = latestAttachmentName.orEmpty(),
+                        attachmentPath = latestAttachmentPath,
+                        savedAt = System.currentTimeMillis(),
+                        folderId = latestFolderId,
+                        hasFolderOverride = false
+                    )
+                )
                 latestOnFlushUpdate(
-                    noteKey,
+                    targetKey,
                     latestCourse,
                     latestTitle,
                     latestContent,
                     latestAlarmMinutes,
                     latestTag,
-                    snapshotNote.attachedClass,
-                    snapshotNote.attachmentName,
-                    snapshotNote.attachmentPath,
-                    snapshotNote.folderId
+                    latestAttachedClass,
+                    latestAttachmentName,
+                    latestAttachmentPath,
+                    latestFolderId
                 )
+                NoteDraftStore.clear(context, targetKey)
             }
         }
     }
 
-    // Report status to the quiet bottom bar
+    // Report status to the quiet bottom bar using the editor's own currentNoteKey
     val sizeStatus = remember(contentField.text) { computeNoteSizeStatus(contentField.text) }
     val wordCount = remember(contentField.text) {
         contentField.text.trim().takeIf { it.isNotEmpty() }?.split(Regex("\\s+"))?.size ?: 0
     }
     val charCount = contentField.text.length
-    LaunchedEffect(autoSaveStatus, sizeStatus, isDirty, wordCount, charCount) {
-        onStatusChanged(autoSaveStatus, sizeStatus, isDirty, wordCount, charCount)
+    LaunchedEffect(currentNoteKey, autoSaveStatus, sizeStatus, isDirty, wordCount, charCount) {
+        onStatusChanged(currentNoteKey, autoSaveStatus, sizeStatus, isDirty, wordCount, charCount)
     }
 
     val liveTransformation = remember(isDark, primaryColor) {
@@ -404,8 +522,8 @@ internal fun NotesDesktopInlineEditor(
     var showAlertMenu by remember { mutableStateOf(false) }
     var showTemplateMenu by remember { mutableStateOf(false) }
 
-    val folderName = remember(note.folderId, foldersById) {
-        note.folderId?.let { foldersById[it]?.name } ?: "Unfiled"
+    val folderName = remember(folderId, foldersById) {
+        folderId?.let { foldersById[it]?.name } ?: "Unfiled"
     }
 
     Column(
@@ -499,30 +617,7 @@ internal fun NotesDesktopInlineEditor(
                             true
                         }
                         cmd && !shift && event.key == Key.S -> {
-                            coroutineScope.launch {
-                                autoSaveStatus = NoteAutoSaveStatus.SAVING
-                                val savedKey = latestOnSaveUpdate(
-                                    noteKey,
-                                    selectedCourse,
-                                    title,
-                                    contentField.text,
-                                    alarmMinutes,
-                                    tag,
-                                    note.attachedClass,
-                                    note.attachmentName,
-                                    note.attachmentPath,
-                                    note.folderId
-                                )
-                                if (savedKey != null) {
-                                    isDirty = false
-                                    autoSaveStatus = NoteAutoSaveStatus.SAVED
-                                    if (savedKey != noteKey) {
-                                        latestOnNoteRekeyed(noteKey, savedKey)
-                                    }
-                                } else {
-                                    autoSaveStatus = NoteAutoSaveStatus.UNSAVED
-                                }
-                            }
+                            coroutineScope.launch { persistCurrentSnapshot() }
                             true
                         }
                         event.key == Key.Escape && showFindBar -> {
@@ -625,11 +720,11 @@ internal fun NotesDesktopInlineEditor(
                                     onClick = {
                                         showTemplateMenu = false
                                         pushUndoSnapshot(contentField, true)
+                                        redoStack.clear()
                                         val separator = if (contentField.text.isBlank()) "" else "\n\n"
                                         val next = contentField.text + separator + tpl.content
                                         contentField = TextFieldValue(next, TextRange(next.length))
-                                        isDirty = true
-                                        autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                        markDirty()
                                     }
                                 )
                             }
@@ -737,21 +832,21 @@ internal fun NotesDesktopInlineEditor(
                         val offset = matchOffsets.getOrNull(activeMatchIdx)
                         if (offset != null && findQuery.isNotEmpty()) {
                             pushUndoSnapshot(contentField, true)
+                            redoStack.clear()
                             val end = (offset + findQuery.length).coerceAtMost(contentField.text.length)
                             val nextText = contentField.text.substring(0, offset) + replaceText + contentField.text.substring(end)
                             contentField = TextFieldValue(nextText, TextRange(offset, offset + replaceText.length))
-                            isDirty = true
-                            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                            markDirty()
                         }
                     },
                     onReplaceAll = {
                         if (findQuery.isNotEmpty()) {
                             pushUndoSnapshot(contentField, true)
+                            redoStack.clear()
                             val (replaced, count) = replaceAllQueryMatches(contentField.text, findQuery, replaceText, matchCase = matchCase)
                             if (count > 0) {
                                 contentField = TextFieldValue(replaced, TextRange(contentField.selection.start.coerceIn(0, replaced.length)))
-                                isDirty = true
-                                autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                markDirty()
                                 Toast.makeText(context, "Replaced $count match${if (count == 1) "" else "es"}", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -797,8 +892,7 @@ internal fun NotesDesktopInlineEditor(
                             value = title,
                             onValueChange = {
                                 title = it
-                                isDirty = true
-                                autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                markDirty()
                             },
                             singleLine = false,
                             textStyle = TextStyle(
@@ -867,8 +961,7 @@ internal fun NotesDesktopInlineEditor(
                                             onClick = {
                                                 showCourseMenu = false
                                                 selectedCourse = course.code
-                                                isDirty = true
-                                                autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                                markDirty()
                                             }
                                         )
                                     }
@@ -909,8 +1002,7 @@ internal fun NotesDesktopInlineEditor(
                                             onClick = {
                                                 showTagMenu = false
                                                 tag = option
-                                                isDirty = true
-                                                autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                                markDirty()
                                             }
                                         )
                                     }
@@ -946,8 +1038,7 @@ internal fun NotesDesktopInlineEditor(
                                                 onClick = {
                                                     showAlertMenu = false
                                                     alarmMinutes = option
-                                                    isDirty = true
-                                                    autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                                    markDirty()
                                                 }
                                             )
                                         }
@@ -957,20 +1048,19 @@ internal fun NotesDesktopInlineEditor(
                                             onClick = {
                                                 showAlertMenu = false
                                                 alarmMinutes = null
-                                                isDirty = true
-                                                autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                                                markDirty()
                                             }
                                         )
                                     }
                                 }
                             }
-                            note.attachmentName?.takeIf { it.isNotBlank() }?.let { att ->
+                            attachmentName?.takeIf { it.isNotBlank() }?.let { att ->
                                 PropertyChip(
                                     icon = Icons.Default.AttachFile,
                                     label = att,
                                     tooltip = "Open attachment",
                                     onClick = {
-                                        val path = note.attachmentPath
+                                        val path = attachmentPath
                                         if (!path.isNullOrBlank()) {
                                             val uri = AttachmentStore.contentUriFor(context, path)
                                             if (uri != null) {
@@ -1073,7 +1163,160 @@ internal fun NotesDesktopInlineEditor(
                                 vertical = 22.dp
                             )
                     ) {
-                        if (editorMode == DesktopEditorMode.SPLIT) {
+                        // Always render full reading header in PREVIEW mode so editor never unmounts on Edit <-> Read
+                        if (editorMode == DesktopEditorMode.PREVIEW) {
+                            val updatedLabel = remember(note.updatedAt) {
+                                if (note.updatedAt > 0L) {
+                                    SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date(note.updatedAt))
+                                } else null
+                            }
+                            val checklist = remember(contentField.text) {
+                                MarkdownUtils.countChecklistProgress(contentField.text)
+                            }
+                            Text(
+                                text = title.ifBlank { "Untitled Note" },
+                                fontSize = 26.sp,
+                                lineHeight = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(primaryColor.copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = selectedCourse,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryColor
+                                    )
+                                }
+                                if (tag.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(ext.surfaceElevated)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = tag,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (checklist != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(ext.surfaceElevated)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "${checklist.first}/${checklist.second} tasks",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                alarmMinutes?.let { mins ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.NotificationsActive,
+                                            contentDescription = null,
+                                            tint = primaryColor,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "${mins}m alert",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                if (updatedLabel != null) {
+                                    Text(
+                                        text = updatedLabel,
+                                        fontSize = 11.5.sp,
+                                        color = ext.textMuted
+                                    )
+                                }
+                            }
+                            if (!attachedClass.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Linked: $attachedClass",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!attachmentName.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ext.surfaceCard,
+                                    border = BorderStroke(1.dp, ext.borderSubtle),
+                                    modifier = Modifier
+                                        .clickable {
+                                            val path = attachmentPath
+                                            if (!path.isNullOrBlank()) {
+                                                val uri = AttachmentStore.contentUriFor(context, path)
+                                                if (uri != null) {
+                                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                        setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    runCatching { context.startActivity(intent) }.onFailure {
+                                                        Toast.makeText(context, "No app available to open this file", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .desktopHandCursor()
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.AttachFile,
+                                            contentDescription = null,
+                                            tint = primaryColor,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = attachmentName.orEmpty(),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(18.dp))
+                            HorizontalDivider(color = ext.borderSubtle)
+                            Spacer(modifier = Modifier.height(20.dp))
+                        } else {
                             Text(
                                 text = title.ifBlank { "Untitled Note" },
                                 fontSize = 23.sp,
@@ -1085,7 +1328,11 @@ internal fun NotesDesktopInlineEditor(
                         }
                         if (contentField.text.isBlank()) {
                             Text(
-                                text = "Live preview will appear here as you write.",
+                                text = if (editorMode == DesktopEditorMode.PREVIEW) {
+                                    "This note is empty. Click Edit above (or press Ctrl+E) to start writing."
+                                } else {
+                                    "Live preview will appear here as you write."
+                                },
                                 fontSize = 13.5.sp,
                                 color = ext.textMuted
                             )
@@ -1093,27 +1340,22 @@ internal fun NotesDesktopInlineEditor(
                             MarkdownViewer(
                                 markdown = contentField.text,
                                 onToggleChecklist = { lineIdx ->
-                                    if (isDirty) {
-                                        // Directly mutate local buffer so edits aren't overwritten
-                                        val lines = contentField.text.lines().toMutableList()
-                                        if (lineIdx in lines.indices) {
-                                            val line = lines[lineIdx]
-                                            val toggled = when {
-                                                line.contains("- [ ]") -> line.replaceFirst("- [ ]", "- [x]")
-                                                line.contains("- [x]") -> line.replaceFirst("- [x]", "- [ ]")
-                                                line.contains("- [X]") -> line.replaceFirst("- [X]", "- [ ]")
-                                                else -> line
-                                            }
-                                            lines[lineIdx] = toggled
-                                            pushUndoSnapshot(contentField, true)
-                                            contentField = contentField.copy(text = lines.joinToString("\n"))
-                                            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
-                                        }
-                                    } else {
-                                        onToggleChecklist(note, lineIdx)
+                                    val toggled = MarkdownUtils.toggleChecklistAt(contentField.text, lineIdx)
+                                    if (toggled != contentField.text) {
+                                        pushUndoSnapshot(contentField, true)
+                                        redoStack.clear()
+                                        contentField = contentField.copy(
+                                            text = toggled,
+                                            selection = TextRange(
+                                                contentField.selection.start.coerceIn(0, toggled.length),
+                                                contentField.selection.end.coerceIn(0, toggled.length)
+                                            )
+                                        )
+                                        markDirty()
                                     }
                                 },
                                 onWikiLinkClick = onWikiLinkClick,
+                                onWikiLinkExists = noteExistsByTitle,
                                 onUrlClick = { url ->
                                     val safeUrl = MarkdownUtils.sanitizeWebUrl(url)
                                     if (safeUrl != null) {
@@ -1126,7 +1368,16 @@ internal fun NotesDesktopInlineEditor(
                                 }
                             )
                         }
-                        Spacer(modifier = Modifier.height(64.dp))
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    enabled = editorMode == DesktopEditorMode.PREVIEW
+                                ) { onModeChanged(DesktopEditorMode.WRITE) }
+                        )
                     }
                 }
             }
@@ -1138,12 +1389,12 @@ internal fun NotesDesktopInlineEditor(
                 WikiLinkAutocompleteStrip(
                     query = activeWikiQuery.query,
                     allNotes = allNotes,
-                    currentNoteKey = noteKey,
+                    currentNoteKey = currentNoteKey,
                     onSelectNoteTitle = { pickedTitle ->
                         pushUndoSnapshot(contentField, true)
+                        redoStack.clear()
                         contentField = applyWikiLinkSuggestion(contentField, activeWikiQuery, pickedTitle)
-                        isDirty = true
-                        autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                        markDirty()
                     }
                 )
             } else if (activeSlashQuery != null) {
@@ -1151,9 +1402,9 @@ internal fun NotesDesktopInlineEditor(
                     query = activeSlashQuery.query,
                     onSelectCommand = { cmd ->
                         pushUndoSnapshot(contentField, true)
+                        redoStack.clear()
                         contentField = applySlashCommand(contentField, activeSlashQuery, cmd)
-                        isDirty = true
-                        autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                        markDirty()
                     }
                 )
             }

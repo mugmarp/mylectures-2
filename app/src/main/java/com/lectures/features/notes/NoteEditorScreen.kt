@@ -201,8 +201,29 @@ fun NoteEditorScreen(
         attachedClass: String?,
         attachmentName: String?,
         attachmentPath: String?,
-        attachments: List<NoteAttachment>
-    ) -> Boolean)? = null,
+        folderId: String?,
+        folderExplicitlySet: Boolean,
+        attachments: List<NoteAttachment>,
+        allowRekey: Boolean,
+        isInitialCreate: Boolean
+    ) -> String?)? = null,
+    onFlushAutoSave: ((
+        naturalKey: String,
+        courseCode: String,
+        title: String,
+        content: String,
+        alarmMinutes: Int?,
+        tag: String?,
+        attachedClass: String?,
+        attachmentName: String?,
+        attachmentPath: String?,
+        folderId: String?,
+        folderExplicitlySet: Boolean,
+        attachments: List<NoteAttachment>,
+        allowRekey: Boolean,
+        isInitialCreate: Boolean,
+        onComplete: (String?) -> Unit
+    ) -> Unit)? = null,
     onSaveAttachmentsChanged: ((List<NoteAttachment>) -> Unit)? = null,
     onLinkUnlinkedMention: ((sourceNote: LectureNote, targetTitle: String) -> Unit)? = null,
     onSave: (
@@ -257,6 +278,10 @@ fun NoteEditorScreen(
         ?: ""
     val initialLecturer = matchedInitialClass?.lecturer?.trim().orEmpty()
 
+    var activeNoteKey by remember(noteKey) {
+        mutableStateOf(initialNote?.naturalKey ?: "$resolvedCourseDefault|Note|${System.currentTimeMillis()}")
+    }
+    var hasPersistedNote by remember(noteKey) { mutableStateOf(initialNote != null) }
     var selectedCourse by remember(noteKey) {
         mutableStateOf(restoredDraft?.courseCode?.takeIf { it.isNotBlank() } ?: initialCourse)
     }
@@ -266,6 +291,9 @@ fun NoteEditorScreen(
             if (firstCourse != null && selectedCourse == initialCourse && initialCourse == "GEN101") {
                 initialCourse = firstCourse
                 selectedCourse = firstCourse
+                if (!hasPersistedNote) {
+                    activeNoteKey = "$firstCourse|Note|${System.currentTimeMillis()}"
+                }
             }
         }
     }
@@ -735,69 +763,86 @@ fun NoteEditorScreen(
     val latestFolderId by rememberUpdatedState(selectedFolderId)
     val latestInitialFolderId by rememberUpdatedState(initialFolderId)
     val latestAttachments by rememberUpdatedState(attachmentsList.toList())
+    val latestCanScheduleAlarm by rememberUpdatedState(canScheduleClassAlert)
+    val latestIsCopying by rememberUpdatedState(isCopyingAttachment)
+    val latestSnapshotSignature by rememberUpdatedState(currentSnapshotSignature)
+    val latestActiveNoteKey by rememberUpdatedState(activeNoteKey)
+    val latestHasPersistedNote by rememberUpdatedState(hasPersistedNote)
+    val latestOnAutoSave by rememberUpdatedState(onAutoSave)
+    val latestOnFlushAutoSave by rememberUpdatedState(onFlushAutoSave)
 
     LaunchedEffect(hasUnsavedChangesAfterAutosave) {
         onDirtyChanged(hasUnsavedChangesAfterAutosave)
     }
-    LaunchedEffect(
-        noteKey,
-        hasUnsavedChangesAfterAutosave,
-        currentSnapshotSignature,
-        isCopyingAttachment
-    ) {
+    // Periodic auto-save: starts ~2s after edits begin and repeats every 2s until clean
+    LaunchedEffect(noteKey, hasUnsavedChangesAfterAutosave, isCopyingAttachment) {
         if (hasUnsavedChangesAfterAutosave) {
             autoSaveStatus = NoteAutoSaveStatus.UNSAVED
-            delay(600L)
-            if (!draftSettled[0]) {
-                val folderChanged = selectedFolderId != initialFolderId
+            while (latestIsModified && !draftSettled[0]) {
+                delay(NotesViewModel.AUTO_SAVE_INTERVAL_MS)
+                if (draftSettled[0] || latestIsCopying || !latestIsModified) break
+
+                val snapshotSig = latestSnapshotSignature
+                val folderChanged = latestFolderId != latestInitialFolderId
                 val draftSnapshot = NoteDraft(
-                    courseCode = selectedCourse,
-                    title = title,
-                    content = contentValue.text,
-                    tag = tag,
-                    attachedClass = attachedClassText,
-                    alarmMinutes = selectedAlarmMinutes,
-                    attachmentName = attachmentName,
-                    attachmentPath = attachmentPath,
+                    courseCode = latestCourse,
+                    title = latestTitle,
+                    content = latestContent,
+                    tag = latestTag,
+                    attachedClass = latestAttachedClass,
+                    alarmMinutes = latestAlarmMinutes,
+                    attachmentName = latestAttachmentName,
+                    attachmentPath = latestAttachmentPath,
                     savedAt = System.currentTimeMillis(),
-                    folderId = selectedFolderId,
+                    folderId = latestFolderId,
                     hasFolderOverride = folderChanged,
-                    attachments = attachmentsList.map { it.toDraft() }
+                    attachments = latestAttachments.map { it.toDraft() }
                 )
                 withContext(Dispatchers.IO) {
                     NoteDraftStore.save(context, noteKey, draftSnapshot)
                 }
-            }
-            // Quiet debounced Room autosave for existing standalone/course notes (no key change)
-            val existingKey = initialNote?.naturalKey
-            val canAutoSaveRoom = existingKey != null &&
-                onAutoSave != null &&
-                !isCopyingAttachment &&
-                selectedCourse == initialCourse &&
-                !draftSettled[0]
-            if (canAutoSaveRoom) {
-                delay(900L) // total 1500 ms since last edit
-                if (!draftSettled[0] && !isCopyingAttachment) {
+
+                val autoSaver = latestOnAutoSave
+                if (autoSaver != null && !draftSettled[0] && !latestIsCopying) {
                     autoSaveStatus = NoteAutoSaveStatus.SAVING
-                    val ok = onAutoSave(
-                        existingKey,
-                        selectedCourse,
-                        title.ifBlank { "Untitled Note" },
-                        contentValue.text,
-                        if (canScheduleClassAlert) selectedAlarmMinutes else null,
-                        tag,
-                        attachedClassText,
-                        attachmentName,
-                        attachmentPath,
-                        attachmentsList.toList()
+                    val wasInitialCreate = !latestHasPersistedNote
+                    val savedKey = autoSaver(
+                        latestActiveNoteKey,
+                        latestCourse,
+                        latestTitle.ifBlank { "Untitled Note" },
+                        latestContent,
+                        if (latestCanScheduleAlarm) latestAlarmMinutes else null,
+                        latestTag,
+                        latestAttachedClass,
+                        latestAttachmentName,
+                        latestAttachmentPath,
+                        latestFolderId,
+                        folderChanged || wasInitialCreate,
+                        latestAttachments,
+                        !wasInitialCreate,
+                        wasInitialCreate
                     )
-                    if (ok) {
-                        lastAutosavedSignature = currentSnapshotSignature
-                        autoSaveStatus = NoteAutoSaveStatus.SAVED
-                        NoteDraftStore.clear(context, noteKey)
+                    if (savedKey != null) {
+                        activeNoteKey = savedKey
+                        hasPersistedNote = true
+                        lastAutosavedSignature = snapshotSig
+                        withContext(Dispatchers.IO) {
+                            NoteDraftStore.clear(context, noteKey)
+                            if (savedKey != noteKey) {
+                                NoteDraftStore.clear(context, savedKey)
+                            }
+                        }
+                        if (latestSnapshotSignature == snapshotSig) {
+                            autoSaveStatus = NoteAutoSaveStatus.SAVED
+                            break
+                        } else {
+                            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+                        }
                     } else {
                         autoSaveStatus = NoteAutoSaveStatus.UNSAVED
                     }
+                } else if (autoSaver == null) {
+                    break
                 }
             }
         } else {
@@ -812,25 +857,52 @@ fun NoteEditorScreen(
     DisposableEffect(noteKey) {
         onDispose {
             onDirtyChanged(false)
-            if (!draftSettled[0] && latestIsModified) {
-                NoteDraftStore.save(
-                    context,
-                    noteKey,
-                    NoteDraft(
-                        courseCode = latestCourse,
-                        title = latestTitle,
-                        content = latestContent,
-                        tag = latestTag,
-                        attachedClass = latestAttachedClass,
-                        alarmMinutes = latestAlarmMinutes,
-                        attachmentName = latestAttachmentName,
-                        attachmentPath = latestAttachmentPath,
-                        savedAt = System.currentTimeMillis(),
-                        folderId = latestFolderId,
-                        hasFolderOverride = latestFolderId != latestInitialFolderId,
-                        attachments = latestAttachments.map { it.toDraft() }
-                    )
+            if (!draftSettled[0] && latestIsModified && !latestIsCopying) {
+                val folderChanged = latestFolderId != latestInitialFolderId
+                val draftSnapshot = NoteDraft(
+                    courseCode = latestCourse,
+                    title = latestTitle,
+                    content = latestContent,
+                    tag = latestTag,
+                    attachedClass = latestAttachedClass,
+                    alarmMinutes = latestAlarmMinutes,
+                    attachmentName = latestAttachmentName,
+                    attachmentPath = latestAttachmentPath,
+                    savedAt = System.currentTimeMillis(),
+                    folderId = latestFolderId,
+                    hasFolderOverride = folderChanged,
+                    attachments = latestAttachments.map { it.toDraft() }
                 )
+                val flusher = latestOnFlushAutoSave
+                if (flusher != null) {
+                    val wasInitialCreate = !latestHasPersistedNote
+                    val targetKey = latestActiveNoteKey
+                    val appCtx = context.applicationContext
+                    NoteDraftStore.save(appCtx, noteKey, draftSnapshot)
+                    flusher(
+                        targetKey,
+                        latestCourse,
+                        latestTitle.ifBlank { "Untitled Note" },
+                        latestContent,
+                        if (latestCanScheduleAlarm) latestAlarmMinutes else null,
+                        latestTag,
+                        latestAttachedClass,
+                        latestAttachmentName,
+                        latestAttachmentPath,
+                        latestFolderId,
+                        folderChanged || wasInitialCreate,
+                        latestAttachments,
+                        !wasInitialCreate,
+                        wasInitialCreate
+                    ) { savedKey ->
+                        if (savedKey != null) {
+                            NoteDraftStore.clear(appCtx, noteKey)
+                            if (savedKey != noteKey) NoteDraftStore.clear(appCtx, savedKey)
+                        }
+                    }
+                } else {
+                    NoteDraftStore.save(context, noteKey, draftSnapshot)
+                }
             }
         }
     }
@@ -841,11 +913,51 @@ fun NoteEditorScreen(
     val handleBackPress: () -> Unit = {
         focusManager.clearFocus()
         keyboardController?.hide()
-        if (hasUnsavedChangesAfterAutosave) {
+        if (isCopyingAttachment) {
             showDiscardConfirmDialog = true
-        } else if (lastAutosavedSignature != null) {
+        } else if (hasUnsavedChangesAfterAutosave) {
+            val flusher = onFlushAutoSave
+            if (flusher != null) {
+                val finalAttachments = attachmentsList.toList()
+                val finalAttachmentName = finalAttachments.firstOrNull()?.displayName ?: attachmentName
+                val finalAttachmentPath = finalAttachments.firstOrNull()?.relativePath ?: attachmentPath
+                val folderChanged = selectedFolderId != initialFolderId
+                val wasInitialCreate = !hasPersistedNote
+                val appCtx = context.applicationContext
+                draftSettled[0] = true
+                flusher(
+                    activeNoteKey,
+                    selectedCourse,
+                    title.ifBlank { "Untitled Note" },
+                    contentValue.text,
+                    if (canScheduleClassAlert) selectedAlarmMinutes else null,
+                    tag,
+                    attachedClassText,
+                    finalAttachmentName,
+                    finalAttachmentPath,
+                    selectedFolderId,
+                    folderChanged || wasInitialCreate,
+                    finalAttachments,
+                    !wasInitialCreate,
+                    wasInitialCreate
+                ) { savedKey ->
+                    if (savedKey != null) {
+                        NoteDraftStore.clear(appCtx, noteKey)
+                        if (savedKey != noteKey) NoteDraftStore.clear(appCtx, savedKey)
+                    }
+                }
+                val keepPaths = finalAttachments.map { it.relativePath }.toSet() + setOfNotNull(finalAttachmentPath)
+                cleanupOrphanedAttachments(keepPaths)
+                onCancel()
+            } else {
+                showDiscardConfirmDialog = true
+            }
+        } else if (hasPersistedNote && lastAutosavedSignature != null) {
             draftSettled[0] = true
             NoteDraftStore.clear(context, noteKey)
+            if (activeNoteKey != noteKey) NoteDraftStore.clear(context, activeNoteKey)
+            val keepPaths = attachmentsList.map { it.relativePath }.toSet() + setOfNotNull(attachmentPath)
+            cleanupOrphanedAttachments(keepPaths)
             onCancel()
         } else {
             discardAndCancel()
@@ -1033,6 +1145,9 @@ fun NoteEditorScreen(
             onSelectFolder = { destId ->
                 selectedFolderId = destId
                 showFolderPicker = false
+                if (hasPersistedNote) {
+                    onFolderChanged?.invoke(destId)
+                }
             },
             onCreateNewFolder = {
                 showFolderPicker = false
@@ -1065,12 +1180,13 @@ fun NoteEditorScreen(
             val finalAttachmentPath = finalAttachments.firstOrNull()?.relativePath ?: attachmentPath
             draftSettled[0] = true
             NoteDraftStore.clear(context, noteKey)
+            if (activeNoteKey != noteKey) NoteDraftStore.clear(context, activeNoteKey)
             onFolderChanged?.invoke(selectedFolderId)
             onSaveAttachmentsChanged?.invoke(finalAttachments)
             onSave(
-                initialNote?.naturalKey,
+                if (hasPersistedNote) activeNoteKey else null,
                 selectedCourse,
-                title.ifBlank { "Academic Note: $selectedCourse" },
+                title.ifBlank { "Untitled Note" },
                 contentValue.text,
                 if (canScheduleClassAlert) selectedAlarmMinutes else null,
                 tag,
@@ -1818,6 +1934,7 @@ fun NoteEditorScreen(
                                                 markdown = contentValue.text,
                                                 onToggleChecklist = toggleChecklistInPreview,
                                                 onWikiLinkClick = handleWikiLinkRequest,
+                                                onWikiLinkExists = onWikiLinkExists,
                                                 onUrlClick = openUrlAction
                                             )
                                         }
@@ -2417,6 +2534,7 @@ fun NoteEditorScreen(
                                         markdown = contentValue.text,
                                         onToggleChecklist = toggleChecklistInPreview,
                                         onWikiLinkClick = handleWikiLinkRequest,
+                                        onWikiLinkExists = onWikiLinkExists,
                                         onUrlClick = { rawUrl ->
                                             val safeUrl = MarkdownUtils.sanitizeWebUrl(rawUrl)
                                             if (safeUrl == null) {

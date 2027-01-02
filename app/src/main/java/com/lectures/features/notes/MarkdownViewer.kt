@@ -64,7 +64,8 @@ fun MarkdownViewer(
     modifier: Modifier = Modifier,
     onToggleChecklist: ((lineIndex: Int) -> Unit)? = null,
     onWikiLinkClick: ((title: String) -> Unit)? = null,
-    onUrlClick: ((url: String) -> Unit)? = null
+    onUrlClick: ((url: String) -> Unit)? = null,
+    onWikiLinkExists: ((title: String) -> Boolean)? = null
 ) {
     val context = LocalContext.current
     val isDark = LocalAppTheme.current.isDark
@@ -115,7 +116,8 @@ fun MarkdownViewer(
                             onSurfaceColor = color,
                             codeBgColor = ext.surfaceElevated,
                             onWikiLinkClick = onWikiLinkClick,
-                            onUrlClick = onUrlClick
+                            onUrlClick = onUrlClick,
+                            onWikiLinkExists = onWikiLinkExists
                         ),
                         fontSize = fontSize,
                         fontWeight = fontWeight,
@@ -273,7 +275,8 @@ fun MarkdownViewer(
                                                         onSurfaceColor = ext.textPrimary,
                                                         codeBgColor = ext.surfaceElevated,
                                                         onWikiLinkClick = onWikiLinkClick,
-                                                        onUrlClick = onUrlClick
+                                                        onUrlClick = onUrlClick,
+                                                        onWikiLinkExists = onWikiLinkExists
                                                     ),
                                                     fontSize = 13.5.sp,
                                                     color = MaterialTheme.colorScheme.onSurface,
@@ -297,7 +300,8 @@ fun MarkdownViewer(
                                                         onSurfaceColor = ext.textPrimary,
                                                         codeBgColor = ext.surfaceElevated,
                                                         onWikiLinkClick = onWikiLinkClick,
-                                                        onUrlClick = onUrlClick
+                                                        onUrlClick = onUrlClick,
+                                                        onWikiLinkExists = onWikiLinkExists
                                                     ),
                                                     fontSize = 13.5.sp,
                                                     color = MaterialTheme.colorScheme.onSurface,
@@ -320,7 +324,8 @@ fun MarkdownViewer(
                                                             onSurfaceColor = ext.textPrimary,
                                                             codeBgColor = ext.surfaceElevated,
                                                             onWikiLinkClick = onWikiLinkClick,
-                                                            onUrlClick = onUrlClick
+                                                            onUrlClick = onUrlClick,
+                                                            onWikiLinkExists = onWikiLinkExists
                                                         ),
                                                         fontSize = 13.5.sp,
                                                         color = MaterialTheme.colorScheme.onSurface,
@@ -377,7 +382,8 @@ fun MarkdownViewer(
                                                 onSurfaceColor = ext.textPrimary,
                                                 codeBgColor = ext.surfaceElevated,
                                                 onWikiLinkClick = onWikiLinkClick,
-                                                onUrlClick = onUrlClick
+                                                onUrlClick = onUrlClick,
+                                                onWikiLinkExists = onWikiLinkExists
                                             ),
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
@@ -425,7 +431,8 @@ fun MarkdownViewer(
                                                     onSurfaceColor = ext.textPrimary,
                                                     codeBgColor = ext.surfaceElevated,
                                                     onWikiLinkClick = onWikiLinkClick,
-                                                    onUrlClick = onUrlClick
+                                                    onUrlClick = onUrlClick,
+                                                    onWikiLinkExists = onWikiLinkExists
                                                 ),
                                                 fontSize = 12.5.sp,
                                                 color = MaterialTheme.colorScheme.onSurface,
@@ -550,7 +557,8 @@ fun MarkdownViewer(
                                     onSurfaceColor = ext.textPrimary,
                                     codeBgColor = ext.surfaceElevated,
                                     onWikiLinkClick = onWikiLinkClick,
-                                    onUrlClick = onUrlClick
+                                    onUrlClick = onUrlClick,
+                                    onWikiLinkExists = onWikiLinkExists
                                 ),
                                 fontSize = 14.sp,
                                 color = if (block.isChecked) {
@@ -590,7 +598,8 @@ fun MarkdownViewer(
                                 onSurfaceColor = ext.textPrimary,
                                 codeBgColor = ext.surfaceElevated,
                                 onWikiLinkClick = onWikiLinkClick,
-                                onUrlClick = onUrlClick
+                                onUrlClick = onUrlClick,
+                                onWikiLinkExists = onWikiLinkExists
                             ),
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -633,7 +642,8 @@ fun MarkdownViewer(
                                 onSurfaceColor = ext.textPrimary,
                                 codeBgColor = ext.surfaceElevated,
                                 onWikiLinkClick = onWikiLinkClick,
-                                onUrlClick = onUrlClick
+                                onUrlClick = onUrlClick,
+                                onWikiLinkExists = onWikiLinkExists
                             ),
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -674,7 +684,8 @@ fun MarkdownViewer(
                                     onSurfaceColor = ext.textPrimary,
                                     codeBgColor = ext.surfaceElevated,
                                     onWikiLinkClick = onWikiLinkClick,
-                                    onUrlClick = onUrlClick
+                                    onUrlClick = onUrlClick,
+                                    onWikiLinkExists = onWikiLinkExists
                                 ),
                                 fontSize = 13.sp,
                                 fontStyle = FontStyle.Italic,
@@ -769,7 +780,8 @@ fun MarkdownViewer(
                             onSurfaceColor = ext.textPrimary,
                             codeBgColor = ext.surfaceElevated,
                             onWikiLinkClick = onWikiLinkClick,
-                            onUrlClick = onUrlClick
+                            onUrlClick = onUrlClick,
+                            onWikiLinkExists = onWikiLinkExists
                         ),
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurface,

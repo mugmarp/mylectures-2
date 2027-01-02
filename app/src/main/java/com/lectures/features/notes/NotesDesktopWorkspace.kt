@@ -75,6 +75,7 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -268,6 +269,7 @@ internal fun NotesDesktopWorkspace(
     onOpenTasksHub: () -> Unit = {},
     onOpenFlashcards: () -> Unit = {},
     onExportVault: () -> Unit = {},
+    onImportMarkdown: () -> Unit = {},
     tabsState: DesktopTabsState = DesktopTabsState(),
     onActivateTab: (String) -> Unit = {},
     onCloseTab: (String) -> Unit = {},
@@ -481,6 +483,26 @@ internal fun NotesDesktopWorkspace(
                                     Icon(
                                         Icons.Default.CreateNewFolder,
                                         contentDescription = "New Folder",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            DesktopIconTooltip("Import Markdown (.md)") {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onImportMarkdown)
+                                        .desktopHoverable()
+                                        .desktopHandCursor()
+                                        .testTag("desktop_import_md_btn")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.UploadFile,
+                                        contentDescription = "Import Markdown files",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1430,7 +1452,8 @@ internal fun NotesDesktopWorkspace(
                         }
                     }
                 }
-            } else if (isEditingInPlace) {
+            } else {
+                // Keep editor mounted across WRITE / SPLIT / PREVIEW so undo, focus, find, and live buffer never reset
                 NotesDesktopInlineEditor(
                     note = activePreviewNote,
                     editorMode = inlineEditorMode,
@@ -1444,234 +1467,21 @@ internal fun NotesDesktopWorkspace(
                     onWikiLinkClick = onWikiLinkClick,
                     onRequestMoveFolder = { onRequestMoveNote(activePreviewNote) },
                     onOpenFlashcards = onOpenFlashcards,
-                    onStatusChanged = { saveStatus, sizeStatus, dirty, words, chars ->
+                    onStatusChanged = { reportedKey, saveStatus, sizeStatus, dirty, words, chars ->
                         inlineSaveStatus = saveStatus
                         inlineSizeStatus = sizeStatus
                         inlineWords = words
                         inlineChars = chars
-                        onInlineDirtyChanged(activePreviewNote.naturalKey, dirty)
+                        onInlineDirtyChanged(reportedKey, dirty)
                     },
                     onModeChanged = onInlineEditorModeChanged,
                     onEditorFocusedChanged = onInlineEditorFocusChanged,
+                    sessionKey = tabsState.activeTabId ?: activePreviewNote.naturalKey,
+                    noteExistsByTitle = noteExistsByTitle,
                     writeScrollState = writeScrollState,
                     previewScrollState = previewScrollState,
                     modifier = Modifier.weight(1f)
                 )
-            } else {
-                val updatedLabel = remember(activePreviewNote.updatedAt) {
-                    if (activePreviewNote.updatedAt > 0L) {
-                        SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date(activePreviewNote.updatedAt))
-                    } else null
-                }
-                val checklist = remember(activePreviewNote.content) {
-                    MarkdownUtils.countChecklistProgress(activePreviewNote.content)
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .pointerInput(activePreviewNote.naturalKey) {
-                            detectTapGestures(
-                                onDoubleTap = { onInlineEditorModeChanged(DesktopEditorMode.WRITE) }
-                            )
-                        },
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 760.dp)
-                            .fillMaxWidth()
-                            .fillMaxHeight()
-                            .verticalScroll(readingScrollState)
-                            .padding(horizontal = 36.dp, vertical = 28.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onSizeChanged { readingHeaderHeightPx = it.height }
-                        ) {
-                        Text(
-                            text = activePreviewNote.title?.takeIf { it.isNotBlank() } ?: "Untitled Note",
-                            fontSize = 26.sp,
-                            lineHeight = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Subtle inline metadata row
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = activeCourseCode,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            activePreviewNote.tag?.takeIf { it.isNotBlank() }?.let { tag ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(ext.surfaceElevated)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            if (checklist != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(ext.surfaceElevated)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = "${checklist.first}/${checklist.second} tasks",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            activePreviewNote.alarmMinutes?.let { mins ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.NotificationsActive,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "${mins}m alert",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            if (updatedLabel != null) {
-                                Text(
-                                    text = updatedLabel,
-                                    fontSize = 11.5.sp,
-                                    color = ext.textMuted
-                                )
-                            }
-                        }
-
-                        if (!activePreviewNote.attachedClass.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Linked: ${activePreviewNote.attachedClass}",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        if (!activePreviewNote.attachmentName.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = ext.surfaceCard,
-                                border = BorderStroke(1.dp, ext.borderSubtle),
-                                modifier = Modifier
-                                    .clickable {
-                                        val path = activePreviewNote.attachmentPath
-                                        if (!path.isNullOrBlank()) {
-                                            val uri = AttachmentStore.contentUriFor(context, path)
-                                            if (uri != null) {
-                                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                    setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                }
-                                                try {
-                                                    context.startActivity(intent)
-                                                } catch (_: Exception) {
-                                                    Toast.makeText(context, "No app available to open this file", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        }
-                                    }
-                                    .desktopHandCursor()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.AttachFile,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = activePreviewNote.attachmentName.orEmpty(),
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-                        HorizontalDivider(color = ext.borderSubtle)
-                        Spacer(modifier = Modifier.height(20.dp))
-                        }
-
-                        if (activePreviewNote.content.isBlank()) {
-                            Text(
-                                text = "This note is empty. Click Edit above (or double-click in the sidebar) to start writing.",
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            MarkdownViewer(
-                                markdown = activePreviewNote.content,
-                                onToggleChecklist = { lineIdx -> onToggleChecklist(activePreviewNote, lineIdx) },
-                                onWikiLinkClick = onWikiLinkClick,
-                                onUrlClick = { url ->
-                                    val safeUrl = MarkdownUtils.sanitizeWebUrl(url)
-                                    if (safeUrl == null) {
-                                        Toast.makeText(context, "Unsupported or invalid link", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        try {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-                                        } catch (_: Exception) {
-                                            Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(48.dp))
-                    }
-                }
             }
 
             // Slim 28.dp Obsidian-style bottom status bar
@@ -1741,17 +1551,15 @@ internal fun NotesDesktopWorkspace(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (isEditingInPlace) {
+                    if (!isGraphTabActive && activePreviewNote != null) {
                         NoteSaveAndSizeStatusBadge(
                             autoSaveStatus = inlineSaveStatus,
                             sizeStatus = inlineSizeStatus,
                             compact = true,
                             forceText = true
                         )
-                    }
-                    if (!isGraphTabActive && activePreviewNote != null) {
                         Text(
-                            text = "${backlinks.size} backlinks · $displayWords words · $displayChars chars",
+                            text = "${backlinks.size} backlinks · $inlineWords words · $inlineChars chars",
                             fontSize = 10.5.sp,
                             color = ext.textMuted,
                             maxLines = 1
@@ -1789,19 +1597,18 @@ internal fun NotesDesktopWorkspace(
                     onHeadingClick = { heading ->
                         val fraction = (heading.lineIndex.toFloat() / totalLines.toFloat()).coerceIn(0f, 1f)
                         coroutineScope.launch {
-                            when {
-                                !isEditingInPlace -> {
-                                    val bodyScrollRange = (readingScrollState.maxValue - readingHeaderHeightPx).coerceAtLeast(0)
-                                    val targetPx = (readingHeaderHeightPx + (bodyScrollRange * fraction).toInt())
-                                        .coerceIn(0, readingScrollState.maxValue)
-                                    readingScrollState.animateScrollTo(targetPx)
+                            when (inlineEditorMode) {
+                                DesktopEditorMode.PREVIEW -> {
+                                    val previewTarget = (previewScrollState.maxValue * fraction).toInt()
+                                        .coerceIn(0, previewScrollState.maxValue)
+                                    previewScrollState.animateScrollTo(previewTarget)
                                 }
-                                inlineEditorMode == DesktopEditorMode.WRITE -> {
+                                DesktopEditorMode.WRITE -> {
                                     val targetPx = (writeScrollState.maxValue * fraction).toInt()
                                         .coerceIn(0, writeScrollState.maxValue)
                                     writeScrollState.animateScrollTo(targetPx)
                                 }
-                                inlineEditorMode == DesktopEditorMode.SPLIT -> {
+                                DesktopEditorMode.SPLIT -> {
                                     val writeTarget = (writeScrollState.maxValue * fraction).toInt()
                                         .coerceIn(0, writeScrollState.maxValue)
                                     val previewTarget = (previewScrollState.maxValue * fraction).toInt()
@@ -1809,7 +1616,6 @@ internal fun NotesDesktopWorkspace(
                                     launch { writeScrollState.animateScrollTo(writeTarget) }
                                     launch { previewScrollState.animateScrollTo(previewTarget) }
                                 }
-                                else -> Unit
                             }
                         }
                     },

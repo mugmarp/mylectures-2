@@ -186,7 +186,7 @@ internal fun NoteEditorTopBar(
                             sizeStatus = sizeStatus,
                             compact = !windowInfo.isTablet
                         )
-                    } else if (onUndo != null && onRedo != null) {
+                    } else if (onUndo != null && onRedo != null && effectiveTab != NoteEditorTab.PREVIEW) {
                         // Mobile: hoist Undo / Redo straight into the calm top bar (never scrolls away)
                         IconButton(
                             onClick = onUndo,
@@ -464,42 +464,6 @@ internal fun NoteEditorTopBar(
                                 Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Save", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                        }
-                    } else {
-                        // Mobile: compact checkmark icon button (strong primary circle when unsaved, calm once auto-saved)
-                        val isDirty = autoSaveStatus == NoteAutoSaveStatus.UNSAVED
-                        val saveBg by animateColorAsState(
-                            targetValue = if (isDirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                            label = "mobile_save_btn_bg"
-                        )
-                        val saveFg by animateColorAsState(
-                            targetValue = if (isDirty) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                            animationSpec = MotionSpec.stateTween(MotionSpec.STATE_COLOR_MS, reducedMotion),
-                            label = "mobile_save_btn_fg"
-                        )
-                        IconButton(
-                            onClick = onSave,
-                            enabled = !isCopyingAttachment,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .desktopHandCursor(!isCopyingAttachment)
-                                .testTag("note_save_button")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(saveBg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = if (isDirty) "Save changes" else "Saved",
-                                    tint = saveFg,
-                                    modifier = Modifier.size(18.dp)
-                                )
                             }
                         }
                     }

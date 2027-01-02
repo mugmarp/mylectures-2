@@ -628,8 +628,9 @@ class NotesViewModel(
     }
 
     /**
-     * Quietly persists edits for an existing note to Room without closing the editor
-     * or emitting a snackbar toast. Returns `true` when the write succeeded.
+     * Quietly persists edits (or creates a new standalone note) in Room without closing the editor
+     * or emitting a snackbar toast. Shares full alarm, folder, course-rekey, and WikiLink rename
+     * parity with [saveInlineNoteUpdate]. Returns the resolved `naturalKey` on success, or `null`.
      */
     suspend fun autoSaveExistingNote(
         naturalKey: String,
@@ -643,50 +644,26 @@ class NotesViewModel(
         attachmentPath: String?,
         folderId: String?,
         folderExplicitlySet: Boolean,
-        attachments: List<NoteAttachment>? = null
-    ): Boolean {
-        return try {
-            val normalizedCourse = courseCode.trim().ifBlank { "GEN101" }
-            val existingNote = _uiState.value.notes.find { it.naturalKey == naturalKey }
-                ?: repository.dao.getNoteDirect(naturalKey)
-            val isPinned = existingNote?.isPinned ?: false
-            val courseColor = _uiState.value.availableCourses
-                .find { it.code.equals(normalizedCourse, ignoreCase = true) }?.color
-                ?: existingNote?.colourTag
-                ?: "#2563EB"
-            val resolvedFolderId = if (folderExplicitlySet) folderId else (folderId ?: existingNote?.folderId)
-            val resolvedPrimaryName = attachments?.firstOrNull()?.displayName ?: attachmentName
-            val resolvedPrimaryPath = attachments?.firstOrNull()?.relativePath ?: attachmentPath
-
-            // Only preserve alarmMinutes when the class/schedule still supports it
-            val entry = repository.getTimetableEntryByNaturalKey(naturalKey)
-            val savedAlarm = if (alarmMinutes != null && (entry != null || !attachedClass.isNullOrBlank())) {
-                alarmMinutes
-            } else {
-                existingNote?.alarmMinutes?.takeIf { alarmMinutes != null }
-            }
-
-            repository.saveNote(
-                naturalKey = naturalKey,
-                content = content,
-                alarmMinutes = savedAlarm,
-                title = title.ifBlank { "Untitled Note" },
-                tag = tag,
-                attachedClass = attachedClass,
-                attachmentName = resolvedPrimaryName,
-                attachmentPath = resolvedPrimaryPath,
-                colourTag = courseColor,
-                isPinned = isPinned,
-                folderId = resolvedFolderId,
-                preserveExistingFolder = !folderExplicitlySet
-            )
-            if (attachments != null) {
-                repository.replaceAttachmentsForNote(naturalKey, attachments)
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
+        attachments: List<NoteAttachment>? = null,
+        allowRekey: Boolean = true,
+        isInitialCreate: Boolean = false
+    ): String? {
+        return saveInlineNoteUpdate(
+            naturalKey = naturalKey,
+            courseCode = courseCode,
+            title = title,
+            content = content,
+            alarmMinutes = alarmMinutes,
+            tag = tag,
+            attachedClass = attachedClass,
+            attachmentName = attachmentName,
+            attachmentPath = attachmentPath,
+            folderId = folderId,
+            folderExplicitlySet = folderExplicitlySet,
+            attachments = attachments,
+            allowRekey = allowRekey,
+            isInitialCreate = isInitialCreate
+        )
     }
 
     /**
@@ -851,6 +828,9 @@ class NotesViewModel(
         attachmentPath: String?,
         folderId: String?,
         folderExplicitlySet: Boolean = false,
+        attachments: List<NoteAttachment>? = null,
+        allowRekey: Boolean = true,
+        isInitialCreate: Boolean = false,
         onComplete: ((String?) -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -865,7 +845,10 @@ class NotesViewModel(
                 attachmentName = attachmentName,
                 attachmentPath = attachmentPath,
                 folderId = folderId,
-                folderExplicitlySet = folderExplicitlySet
+                folderExplicitlySet = folderExplicitlySet,
+                attachments = attachments,
+                allowRekey = allowRekey,
+                isInitialCreate = isInitialCreate
             )
             onComplete?.invoke(savedKey)
         }
@@ -1054,6 +1037,71 @@ class NotesViewModel(
                     )
                 }
             }
+        }
+    }
+
+    internal fun importMarkdownNotes(
+        items: List<ParsedMarkdownImport>,
+        fallbackCourseCode: String,
+        folderId: String?,
+        skippedCount: Int = 0,
+        failureReason: String? = null,
+        onComplete: (createdKeys: List<String>) -> Unit = {}
+    ) {
+        if (items.isEmpty()) {
+            if (skippedCount > 0) {
+                _uiState.update {
+                    it.copy(errorMessage = failureReason ?: "No compatible Markdown files were imported")
+                }
+            }
+            return
+        }
+        viewModelScope.launch {
+            val createdKeys = mutableListOf<String>()
+            val baseTime = System.currentTimeMillis()
+            val validCourses = _uiState.value.availableCourses
+            val defaultCourse = fallbackCourseCode.trim().ifBlank {
+                validCourses.firstOrNull()?.code ?: "GEN101"
+            }
+            items.forEachIndexed { idx, parsed ->
+                val resolvedCourse = parsed.courseCode
+                    ?.takeIf { code -> validCourses.any { it.code.equals(code, ignoreCase = true) } }
+                    ?: parsed.courseCode
+                    ?: defaultCourse
+                val courseColor = validCourses
+                    .find { it.code.equals(resolvedCourse, ignoreCase = true) }?.color
+                    ?: "#2563EB"
+                val key = "$resolvedCourse|Note|${baseTime + idx}"
+                runCatching {
+                    repository.saveNote(
+                        naturalKey = key,
+                        content = parsed.content,
+                        alarmMinutes = null,
+                        title = parsed.title.ifBlank { "Untitled Note" },
+                        tag = parsed.tag?.ifBlank { "Lecture" } ?: "Lecture",
+                        attachedClass = null,
+                        attachmentName = null,
+                        attachmentPath = null,
+                        colourTag = courseColor,
+                        isPinned = parsed.isPinned,
+                        folderId = folderId,
+                        preserveExistingFolder = false
+                    )
+                    createdKeys.add(key)
+                }
+            }
+            if (createdKeys.isNotEmpty()) {
+                val baseMsg = if (createdKeys.size == 1) {
+                    "Imported \"${items.first().title}\""
+                } else {
+                    "Imported ${createdKeys.size} Markdown notes"
+                }
+                val finalMsg = if (skippedCount > 0) "$baseMsg ($skippedCount skipped)" else baseMsg
+                _uiState.update { it.copy(userMessage = finalMsg, errorMessage = null) }
+            } else {
+                _uiState.update { it.copy(errorMessage = "Could not import Markdown file(s)") }
+            }
+            onComplete(createdKeys)
         }
     }
 
@@ -1526,6 +1574,8 @@ class NotesViewModel(
     }
 
     companion object {
+        internal const val AUTO_SAVE_INTERVAL_MS = 2000L
+
         internal fun isStandaloneNoteKey(naturalKey: String): Boolean {
             val parts = naturalKey.split("|")
             return parts.size == 3 && parts[1] == "Note"
