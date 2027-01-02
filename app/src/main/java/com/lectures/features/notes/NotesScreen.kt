@@ -28,8 +28,12 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -77,7 +81,10 @@ import com.lectures.ui.components.onEscapeKey
 import com.lectures.ui.contrastOnColor
 import com.lectures.ui.rememberLecturesWindow
 import com.lectures.ui.rememberPrefersReducedMotion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NotesScreen(
@@ -132,6 +139,55 @@ fun NotesScreen(
     var movingFolder by remember { mutableStateOf<NoteFolder?>(null) }
     var showMobileFoldersSheet by rememberSaveable { mutableStateOf(false) }
     var showTrashSheet by rememberSaveable { mutableStateOf(false) }
+    var showGraphDialog by rememberSaveable { mutableStateOf(false) }
+    var showTasksHubSheet by rememberSaveable { mutableStateOf(false) }
+    var showFlashcardsDialog by rememberSaveable { mutableStateOf(false) }
+    var isExportingVault by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    val openTasksCount = remember(uiState.notes) {
+        uiState.notes.sumOf { note ->
+            val p = MarkdownUtils.countChecklistProgress(note.content)
+            if (p != null) (p.second - p.first).coerceAtLeast(0) else 0
+        }
+    }
+    val allFlashcards = remember(uiState.notes) {
+        NoteFlashcardEngine.extractFromNotes(uiState.notes)
+    }
+    val exportVaultAction: () -> Unit = {
+        if (!isExportingVault) {
+            if (uiState.notes.isEmpty()) {
+                Toast.makeText(context, "No notes to export yet", Toast.LENGTH_SHORT).show()
+            } else {
+                isExportingVault = true
+                coroutineScope.launch {
+                    val attachmentsByKey = withContext(Dispatchers.IO) {
+                        repository.attachmentDao?.getAllSync()?.groupBy { it.noteKey }.orEmpty()
+                    }
+                    val result = NoteVaultExporter.exportAndShareVault(
+                        context = context,
+                        notes = uiState.notes,
+                        folders = uiState.folders,
+                        attachmentsByNoteKey = attachmentsByKey
+                    )
+                    isExportingVault = false
+                    result.onSuccess { summary ->
+                        Toast.makeText(
+                            context,
+                            "Exported ${summary.noteCount} notes" +
+                                if (summary.attachmentCount > 0) " & ${summary.attachmentCount} files" else "",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            "Vault export failed: ${err.localizedMessage}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
     var pendingCreateNoteFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var assignCreatedFolderToNotes by remember { mutableStateOf<List<String>?>(null) }
     var showQuickSwitcher by remember { mutableStateOf(false) }
@@ -366,7 +422,7 @@ fun NotesScreen(
                 }
             )
         } else {
-        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showTrashSheet || showQuickSwitcher || showShortcutsDialog
+        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showTrashSheet || showGraphDialog || showTasksHubSheet || showFlashcardsDialog || showQuickSwitcher || showShortcutsDialog
         LaunchedEffect(windowInfo.isWideWorkspace, hasOverlayOpen, isDesktopSearchFocused) {
             if (windowInfo.isWideWorkspace && !hasOverlayOpen && !isDesktopSearchFocused) {
                 runCatching { workspaceFocusRequester.requestFocus() }
@@ -391,6 +447,9 @@ fun NotesScreen(
                             movingFolder = null
                             showMobileFoldersSheet = false
                             showTrashSheet = false
+                            showGraphDialog = false
+                            showTasksHubSheet = false
+                            showFlashcardsDialog = false
                             showQuickSwitcher = false
                             showShortcutsDialog = false
                             true
@@ -762,7 +821,14 @@ fun NotesScreen(
                     onToggleSidebar = { showDesktopSidebar = !showDesktopSidebar },
                     pendingSearchFocus = pendingSearchFocus,
                     onSearchFocusConsumed = { pendingSearchFocus = false },
-                    onOpenTrash = { showTrashSheet = true }
+                    onOpenTrash = { showTrashSheet = true },
+                    openTasksCount = openTasksCount,
+                    flashcardCount = allFlashcards.size,
+                    isExportingVault = isExportingVault,
+                    onOpenGraph = { showGraphDialog = true },
+                    onOpenTasksHub = { showTasksHubSheet = true },
+                    onOpenFlashcards = { showFlashcardsDialog = true },
+                    onExportVault = exportVaultAction
                 )
             } else {
             Column(
@@ -956,6 +1022,155 @@ fun NotesScreen(
                                     color = MaterialTheme.colorScheme.error
                                 )
                             }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ext.surfaceCard,
+                        border = BorderStroke(1.dp, ext.borderSubtle),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showGraphDialog = true }
+                            .testTag("mobile_graph_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Hub,
+                                contentDescription = "Knowledge Graph",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Graph",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.textPrimary
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (openTasksCount > 0) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                        } else {
+                            ext.surfaceCard
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (openTasksCount > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else ext.borderSubtle
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showTasksHubSheet = true }
+                            .testTag("mobile_tasks_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.TaskAlt,
+                                contentDescription = "Action Items",
+                                tint = if (openTasksCount > 0) MaterialTheme.colorScheme.primary else ext.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Tasks",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (openTasksCount > 0) MaterialTheme.colorScheme.primary else ext.textPrimary
+                            )
+                            if (openTasksCount > 0) {
+                                Text(
+                                    text = "$openTasksCount",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ext.surfaceCard,
+                        border = BorderStroke(1.dp, ext.borderSubtle),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showFlashcardsDialog = true }
+                            .testTag("mobile_flashcards_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Style,
+                                contentDescription = "Study Flashcards",
+                                tint = if (allFlashcards.isNotEmpty()) MaterialTheme.colorScheme.primary else ext.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Study",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.textPrimary
+                            )
+                            if (allFlashcards.isNotEmpty()) {
+                                Text(
+                                    text = "${allFlashcards.size}",
+                                    fontSize = 11.sp,
+                                    color = ext.textMuted
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ext.surfaceCard,
+                        border = BorderStroke(1.dp, ext.borderSubtle),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !isExportingVault) { exportVaultAction() }
+                            .testTag("mobile_export_vault_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isExportingVault) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Archive,
+                                    contentDescription = "Export Vault ZIP",
+                                    tint = ext.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Text(
+                                text = if (isExportingVault) "Exporting…" else "Export",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.textPrimary
+                            )
                         }
                     }
                 }
@@ -1315,6 +1530,31 @@ fun NotesScreen(
             onDeleteForever = { note -> viewModel.permanentlyDeleteTrashedNote(note.naturalKey, context) },
             onEmptyTrash = { viewModel.emptyTrash(context) },
             onDismiss = { showTrashSheet = false }
+        )
+    }
+
+    if (showGraphDialog) {
+        NotesGraphDialog(
+            notes = uiState.notes,
+            onOpenNote = { note, tab -> openNoteInEditor(note, tab) },
+            onDismiss = { showGraphDialog = false }
+        )
+    }
+
+    if (showTasksHubSheet) {
+        NotesTasksHubSheet(
+            notes = uiState.notes,
+            onToggleTask = { note, lineIndex -> viewModel.toggleChecklist(note.naturalKey, lineIndex) },
+            onOpenNote = { note -> openNoteInEditor(note, NoteEditorTab.WRITE) },
+            onDismiss = { showTasksHubSheet = false }
+        )
+    }
+
+    if (showFlashcardsDialog) {
+        NoteFlashcardDeckDialog(
+            deckTitle = "All Notes Deck",
+            cards = allFlashcards,
+            onDismiss = { showFlashcardsDialog = false }
         )
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -97,6 +98,8 @@ internal fun NoteEditorTopBar(
     onOpenTemplates: () -> Unit,
     onExportMarkdown: () -> Unit,
     onExportPdf: () -> Unit,
+    flashcardCount: Int = 0,
+    onStudyFlashcards: () -> Unit = {},
     onSave: () -> Unit,
     onClearFocusForWrite: () -> Unit
 ) {
@@ -308,6 +311,18 @@ internal fun NoteEditorTopBar(
                                 onClick = {
                                     onSetShowMoreMenu(false)
                                     onToggleFindBar()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (flashcardCount > 0) "Study flashcards ($flashcardCount)" else "Study flashcards"
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.Style, contentDescription = null) },
+                                onClick = {
+                                    onSetShowMoreMenu(false)
+                                    onStudyFlashcards()
                                 }
                             )
                             if (!useDesktopSplitWorkspace) {

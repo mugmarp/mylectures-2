@@ -555,6 +555,15 @@ fun NoteEditorScreen(
     var showCustomReminderDialog by rememberSaveable(noteKey) { mutableStateOf(false) }
     var showDetailsSheet by rememberSaveable(noteKey) { mutableStateOf(false) }
     var showOutlineSheet by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var showFlashcardsDialog by rememberSaveable(noteKey) { mutableStateOf(false) }
+    val noteFlashcards = remember(contentValue.text, title, selectedCourse, noteKey) {
+        NoteFlashcardEngine.extractFromMarkdown(
+            markdown = contentValue.text,
+            noteKey = noteKey,
+            noteTitle = title.ifBlank { "Lecture Note" },
+            courseCode = selectedCourse
+        )
+    }
     var showMoreMenu by remember(noteKey) { mutableStateOf(false) }
     var showFindBar by rememberSaveable(noteKey) { mutableStateOf(false) }
     var findQuery by rememberSaveable(noteKey) { mutableStateOf("") }
@@ -1305,6 +1314,8 @@ fun NoteEditorScreen(
                 onOpenTemplates = { showTemplatesSheet = true },
                 onExportMarkdown = exportMarkdownAction,
                 onExportPdf = exportPdfAction,
+                flashcardCount = noteFlashcards.size,
+                onStudyFlashcards = { showFlashcardsDialog = true },
                 onSave = saveNoteAction,
                 onClearFocusForWrite = {
                     focusManager.clearFocus()
@@ -2530,6 +2541,14 @@ fun NoteEditorScreen(
             initialMinutesText = selectedAlarmMinutes?.toString() ?: "45",
             onApply = { parsed -> selectedAlarmMinutes = parsed },
             onDismiss = { showCustomReminderDialog = false }
+        )
+    }
+
+    if (showFlashcardsDialog) {
+        NoteFlashcardDeckDialog(
+            deckTitle = title.ifBlank { "Lecture Flashcards" },
+            cards = noteFlashcards,
+            onDismiss = { showFlashcardsDialog = false }
         )
     }
 }

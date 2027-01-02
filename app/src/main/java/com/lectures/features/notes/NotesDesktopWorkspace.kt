@@ -61,10 +61,14 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Button
@@ -252,6 +256,13 @@ internal fun NotesDesktopWorkspace(
     pendingSearchFocus: Boolean = false,
     onSearchFocusConsumed: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
+    openTasksCount: Int = 0,
+    flashcardCount: Int = 0,
+    isExportingVault: Boolean = false,
+    onOpenGraph: () -> Unit = {},
+    onOpenTasksHub: () -> Unit = {},
+    onOpenFlashcards: () -> Unit = {},
+    onExportVault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -798,8 +809,108 @@ internal fun NotesDesktopWorkspace(
                         }
                     }
 
-                    // Quiet sidebar footer with Trash and Academic Info entry points
+                    // Quiet sidebar footer with Phase 3 study/knowledge tools + Trash
                     HorizontalDivider(color = ext.borderSubtle)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DesktopIconTooltip("Knowledge Graph") {
+                            IconButton(
+                                onClick = onOpenGraph,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("desktop_graph_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Hub,
+                                    contentDescription = "Knowledge Graph",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        DesktopIconTooltip(if (openTasksCount > 0) "Action Items ($openTasksCount open)" else "Action Items") {
+                            Box(contentAlignment = Alignment.Center) {
+                                IconButton(
+                                    onClick = onOpenTasksHub,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .desktopHandCursor()
+                                        .testTag("desktop_tasks_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.TaskAlt,
+                                        contentDescription = "Action Items",
+                                        tint = if (openTasksCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                if (openTasksCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 8.dp, end = 6.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = if (openTasksCount > 99) "99+" else "$openTasksCount",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        DesktopIconTooltip(if (flashcardCount > 0) "Study Flashcards ($flashcardCount)" else "Study Flashcards") {
+                            IconButton(
+                                onClick = onOpenFlashcards,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("desktop_flashcards_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Style,
+                                    contentDescription = "Study Flashcards",
+                                    tint = if (flashcardCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        DesktopIconTooltip("Export Vault (.zip)") {
+                            IconButton(
+                                onClick = onExportVault,
+                                enabled = !isExportingVault,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .desktopHandCursor()
+                                    .testTag("desktop_export_vault_btn")
+                            ) {
+                                if (isExportingVault) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Archive,
+                                        contentDescription = "Export Vault ZIP",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = ext.borderSubtle.copy(alpha = 0.6f))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
