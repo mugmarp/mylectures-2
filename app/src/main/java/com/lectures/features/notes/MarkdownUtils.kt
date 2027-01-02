@@ -58,7 +58,13 @@ sealed class MarkdownBlock {
     data class BulletItem(val text: String, val indentLevel: Int = 0) : MarkdownBlock()
     data class NumberedItem(val number: String, val text: String, val indentLevel: Int = 0) : MarkdownBlock()
     data class BlockQuote(val text: String) : MarkdownBlock()
-    data class Callout(val type: CalloutType, val title: String, val content: String) : MarkdownBlock()
+    data class Callout(
+        val type: CalloutType,
+        val title: String,
+        val content: String,
+        val isFoldable: Boolean = false,
+        val defaultCollapsed: Boolean = false
+    ) : MarkdownBlock()
     data class Table(val headers: List<String>, val alignments: List<TableAlignment>, val rows: List<List<String>>) : MarkdownBlock()
     data class MathBlock(val formula: String) : MarkdownBlock()
     data class CodeBlock(val code: String, val language: String? = null) : MarkdownBlock()
@@ -74,8 +80,8 @@ sealed class MarkdownBlock {
  */
 object MarkdownUtils {
 
-    private val REGEX_CALLOUT_PREFIX = Regex("^>\\s*\\[!\\w+\\]\\s*")
-    private val REGEX_CALLOUT_HEADER = Regex("^\\[!(\\w+)\\](.*)")
+    private val REGEX_CALLOUT_PREFIX = Regex("^>\\s*\\[!\\w+\\][+-]?\\s*")
+    private val REGEX_CALLOUT_HEADER = Regex("^\\[!(\\w+)\\]([+-])?(.*)")
     private val REGEX_NUMBERED_PREFIX = Regex("^\\d+\\.\\s+")
     private val REGEX_NUMBERED_PARTS = Regex("^(\\d+)\\.\\s+(.*)")
     private val REGEX_HIGHLIGHT = Regex("==(.*?)==")
@@ -142,12 +148,98 @@ object MarkdownUtils {
         "\\ln" to "ln",
         "\\partial" to "∂",
         "\\nabla" to "∇",
+        "\\forall" to "∀",
+        "\\exists" to "∃",
+        "\\notin" to "∉",
+        "\\in" to "∈",
+        "\\subseteq" to "⊆",
+        "\\subset" to "⊂",
+        "\\supseteq" to "⊇",
+        "\\supset" to "⊃",
+        "\\cup" to "∪",
+        "\\cap" to "∩",
+        "\\emptyset" to "∅",
+        "\\setminus" to "∖",
+        "\\mapsto" to "↦",
+        "\\to" to "→",
+        "\\dots" to "…",
+        "\\cdots" to "⋯",
+        "\\ldots" to "…",
+        "\\langle" to "⟨",
+        "\\rangle" to "⟩",
+        "\\varepsilon" to "ε",
+        "\\phi" to "φ",
+        "\\Phi" to "Φ",
+        "\\rho" to "ρ",
+        "\\tau" to "τ",
+        "\\psi" to "ψ",
+        "\\chi" to "χ",
+        "\\deg" to "°",
+        "^0" to "⁰",
+        "^1" to "¹",
         "^2" to "²",
-        "^3" to "³"
+        "^3" to "³",
+        "^4" to "⁴",
+        "^5" to "⁵",
+        "^6" to "⁶",
+        "^7" to "⁷",
+        "^8" to "⁸",
+        "^9" to "⁹",
+        "^n" to "ⁿ",
+        "^i" to "ⁱ",
+        "_0" to "₀",
+        "_1" to "₁",
+        "_2" to "₂",
+        "_3" to "₃",
+        "_4" to "₄",
+        "_5" to "₅",
+        "_6" to "₆",
+        "_7" to "₇",
+        "_8" to "₈",
+        "_9" to "₉",
+        "_n" to "ₙ",
+        "_i" to "ᵢ",
+        "_k" to "ₖ"
     )
+
+    private val REGEX_LATEX_FRAC = Regex("\\\\frac\\{([^{}]+)\\}\\{([^{}]+)\\}")
+    private val REGEX_LATEX_SQRT = Regex("\\\\sqrt\\{([^{}]+)\\}")
+    private val REGEX_SUP_BRACE = Regex("\\^\\{([0-9ni+-]+)\\}")
+    private val REGEX_SUB_BRACE = Regex("_\\{([0-9nik+-]+)\\}")
 
     fun prettyFormatEquation(raw: String): String {
         var result = raw.trim()
+        // Expand \frac{a}{b} (supports simple nested cases up to 2 passes)
+        repeat(2) {
+            result = REGEX_LATEX_FRAC.replace(result) { match ->
+                val num = match.groupValues[1].trim()
+                val den = match.groupValues[2].trim()
+                val numOut = if (num.contains(' ') || num.contains('+') || num.contains('-')) "($num)" else num
+                val denOut = if (den.contains(' ') || den.contains('+') || den.contains('-')) "($den)" else den
+                "$numOut/$denOut"
+            }
+        }
+        result = REGEX_LATEX_SQRT.replace(result) { match -> "√(${match.groupValues[1].trim()})" }
+        result = REGEX_SUP_BRACE.replace(result) { match ->
+            match.groupValues[1].map { ch ->
+                when (ch) {
+                    '0' -> '⁰'; '1' -> '¹'; '2' -> '²'; '3' -> '³'; '4' -> '⁴'
+                    '5' -> '⁵'; '6' -> '⁶'; '7' -> '⁷'; '8' -> '⁸'; '9' -> '⁹'
+                    'n' -> 'ⁿ'; 'i' -> 'ⁱ'; '+' -> '⁺'; '-' -> '⁻'
+                    else -> ch
+                }
+            }.joinToString("")
+        }
+        result = REGEX_SUB_BRACE.replace(result) { match ->
+            match.groupValues[1].map { ch ->
+                when (ch) {
+                    '0' -> '₀'; '1' -> '₁'; '2' -> '₂'; '3' -> '₃'; '4' -> '₄'
+                    '5' -> '₅'; '6' -> '₆'; '7' -> '₇'; '8' -> '₈'; '9' -> '₉'
+                    'n' -> 'ₙ'; 'i' -> 'ᵢ'; 'k' -> 'ₖ'; '+' -> '₊'; '-' -> '₋'
+                    else -> ch
+                }
+            }.joinToString("")
+        }
         EQUATION_REPLACEMENTS.forEach { (token, glyph) ->
             result = result.replace(token, glyph)
         }
@@ -568,13 +660,14 @@ object MarkdownUtils {
                 continue
             }
 
-            // 5. Obsidian Callout Block (> [!TYPE] Title)
+            // 5. Obsidian Callout Block (> [!TYPE] Title, > [!TYPE]- Collapsed, > [!TYPE]+ Expanded)
             if (trimmed.startsWith("> [!")) {
                 val headerLine = trimmed.removePrefix(">").trim()
                 val match = REGEX_CALLOUT_HEADER.find(headerLine)
                 if (match != null) {
                     val typeStr = match.groupValues[1]
-                    val customTitle = match.groupValues[2].trim()
+                    val foldMarker = match.groupValues[2]
+                    val customTitle = match.groupValues[3].trim()
                     val calloutType = CalloutType.fromString(typeStr)
                     val calloutTitle = customTitle.ifBlank { calloutType.defaultTitle }
 
@@ -589,7 +682,9 @@ object MarkdownUtils {
                         MarkdownBlock.Callout(
                             type = calloutType,
                             title = calloutTitle,
-                            content = calloutContent.joinToString("\n").trim()
+                            content = calloutContent.joinToString("\n").trim(),
+                            isFoldable = foldMarker.isNotEmpty(),
+                            defaultCollapsed = foldMarker == "-"
                         )
                     )
                     continue
@@ -1222,6 +1317,95 @@ object MarkdownUtils {
             }
         }
         return if (changed) rewritten.joinToString("\n") else markdown
+    }
+
+    data class NoteReadingStats(
+        val wordCount: Int,
+        val charCount: Int,
+        val readingMinutes: Int,
+        val headingCount: Int,
+        val checklistCompleted: Int,
+        val checklistTotal: Int,
+        val codeBlockCount: Int,
+        val equationCount: Int
+    ) {
+        val readingTimeLabel: String
+            get() = when {
+                wordCount == 0 -> "Empty"
+                readingMinutes <= 1 -> "< 1 min read"
+                else -> "$readingMinutes min read"
+            }
+    }
+
+    private val REGEX_WORDS = Regex("\\S+")
+
+    fun computeNoteReadingStats(markdown: String): NoteReadingStats {
+        if (markdown.isBlank()) {
+            return NoteReadingStats(0, 0, 0, 0, 0, 0, 0, 0)
+        }
+        val plainText = stripMarkdown(markdown)
+        val wordCount = REGEX_WORDS.findAll(plainText).count()
+        val readingMinutes = if (wordCount == 0) 0 else kotlin.math.ceil(wordCount / 200.0).toInt().coerceAtLeast(1)
+        val blocks = parseBlocks(markdown)
+        val headingCount = blocks.count { it is MarkdownBlock.Header }
+        val checklistProgress = countChecklistProgress(markdown)
+        val codeBlockCount = blocks.count { it is MarkdownBlock.CodeBlock }
+        val equationCount = blocks.count { it is MarkdownBlock.MathBlock }
+        return NoteReadingStats(
+            wordCount = wordCount,
+            charCount = markdown.length,
+            readingMinutes = readingMinutes,
+            headingCount = headingCount,
+            checklistCompleted = checklistProgress?.first ?: 0,
+            checklistTotal = checklistProgress?.second ?: 0,
+            codeBlockCount = codeBlockCount,
+            equationCount = equationCount
+        )
+    }
+
+    /**
+     * Wraps the first unlinked, case-insensitive whole-phrase occurrence of [targetTitle]
+     * in [markdown] with `[[targetTitle]]`, skipping fenced code blocks and existing `[[...]]`.
+     * Returns null when no eligible unlinked occurrence exists.
+     */
+    fun linkFirstUnlinkedMention(markdown: String, targetTitle: String): String? {
+        val cleanTarget = targetTitle.trim()
+        if (markdown.isBlank() || cleanTarget.length < 3) return null
+        val pattern = Regex("(?<![\\w\\[])(${Regex.escape(cleanTarget)})(?![\\w\\]])", RegexOption.IGNORE_CASE)
+        var inCodeFence = false
+        var replaced = false
+        val lines = markdown.split("\n")
+        val updated = lines.map { line ->
+            val trimmed = line.trimStart()
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                inCodeFence = !inCodeFence
+                return@map line
+            }
+            if (inCodeFence || replaced) return@map line
+            // Find existing [[...]] and `...` spans on this line so we never link inside them
+            val protectedRanges = buildList {
+                REGEX_SYNTAX_WIKILINK.findAll(line).forEach { add(it.range) }
+                REGEX_SYNTAX_CODE.findAll(line).forEach { add(it.range) }
+            }
+            val match = pattern.findAll(line).firstOrNull { candidate ->
+                protectedRanges.none { r -> candidate.range.first <= r.last && candidate.range.last >= r.first }
+            } ?: return@map line
+            replaced = true
+            val matchedText = match.value
+            val replacement = if (matchedText.equals(cleanTarget, ignoreCase = false)) {
+                "[[$cleanTarget]]"
+            } else {
+                "[[$cleanTarget|$matchedText]]"
+            }
+            line.replaceRange(match.range, replacement)
+        }
+        return if (replaced) updated.joinToString("\n") else null
+    }
+
+    fun containsUnlinkedMention(markdown: String, targetTitle: String): Boolean {
+        val cleanTarget = targetTitle.trim()
+        if (markdown.isBlank() || cleanTarget.length < 3) return false
+        return linkFirstUnlinkedMention(markdown, cleanTarget) != null
     }
 }
 

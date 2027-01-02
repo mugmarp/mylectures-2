@@ -330,6 +330,9 @@ fun NotesScreen(
                 onSaveAttachmentsChanged = { atts ->
                     pendingEditorAttachments = atts
                 },
+                onLinkUnlinkedMention = { source, targetTitle ->
+                    viewModel.linkUnlinkedMention(source.naturalKey, targetTitle)
+                },
                 onSave = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath ->
                     viewModel.saveNote(
                         naturalKey = key,

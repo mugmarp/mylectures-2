@@ -109,17 +109,54 @@ internal fun lineIndexToCharOffset(text: String, targetLineIndex: Int): Int {
     return text.length
 }
 
-internal fun findAllQueryOffsets(text: String, query: String): List<Int> {
+internal fun findAllQueryOffsets(
+    text: String,
+    query: String,
+    matchCase: Boolean = false
+): List<Int> {
     if (query.isBlank() || text.isEmpty()) return emptyList()
-    val lowerText = text.lowercase(Locale.getDefault())
-    val lowerQuery = query.lowercase(Locale.getDefault())
+    val hay = if (matchCase) text else text.lowercase(Locale.getDefault())
+    val needle = if (matchCase) query else query.lowercase(Locale.getDefault())
     val matches = mutableListOf<Int>()
-    var index = lowerText.indexOf(lowerQuery, 0)
+    var index = hay.indexOf(needle, 0)
     while (index >= 0) {
         matches.add(index)
-        index = lowerText.indexOf(lowerQuery, index + lowerQuery.length.coerceAtLeast(1))
+        index = hay.indexOf(needle, index + needle.length.coerceAtLeast(1))
     }
     return matches
+}
+
+internal fun replaceAllQueryMatches(
+    text: String,
+    query: String,
+    replacement: String,
+    matchCase: Boolean = false
+): Pair<String, Int> {
+    if (query.isBlank() || text.isEmpty()) return text to 0
+    val offsets = findAllQueryOffsets(text, query, matchCase)
+    if (offsets.isEmpty()) return text to 0
+    val out = StringBuilder(text.length + offsets.size * (replacement.length - query.length).coerceAtLeast(0))
+    var cursor = 0
+    offsets.forEach { start ->
+        out.append(text, cursor, start)
+        out.append(replacement)
+        cursor = start + query.length
+    }
+    out.append(text, cursor, text.length)
+    return out.toString() to offsets.size
+}
+
+internal fun computeUnlinkedMentions(
+    currentNoteKey: String?,
+    currentTitle: String,
+    allNotes: List<LectureNote>
+): List<LectureNote> {
+    val cleanTitle = currentTitle.trim()
+    if (cleanTitle.length < 3) return emptyList()
+    return allNotes.filter { candidate ->
+        if (candidate.naturalKey == currentNoteKey) return@filter false
+        MarkdownUtils.containsUnlinkedMention(candidate.content, cleanTitle)
+    }
 }
 
 internal fun computeIncomingBacklinks(
@@ -215,6 +252,14 @@ internal fun InNoteFindBar(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
+    showReplace: Boolean = false,
+    onToggleReplace: (() -> Unit)? = null,
+    replaceText: String = "",
+    onReplaceTextChange: ((String) -> Unit)? = null,
+    onReplaceCurrent: (() -> Unit)? = null,
+    onReplaceAll: (() -> Unit)? = null,
+    matchCase: Boolean = false,
+    onToggleMatchCase: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
@@ -231,73 +276,163 @@ internal fun InNoteFindBar(
             .fillMaxWidth()
             .testTag("in_note_find_bar")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                tint = ext.textMuted,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester)
-                    .testTag("in_note_find_input"),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) {
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = ext.textMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                        .testTag("in_note_find_input"),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "Find in note…",
+                                fontSize = 14.sp,
+                                color = ext.textMuted
+                            )
+                        }
+                        inner()
+                    }
+                )
+                if (query.isNotEmpty()) {
+                    Text(
+                        text = if (matchCount == 0) "0/0" else "${activeMatchIndex + 1}/$matchCount",
+                        fontSize = 11.5.sp,
+                        color = if (matchCount == 0) MaterialTheme.colorScheme.error else ext.textSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                if (onToggleMatchCase != null) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (matchCase) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onToggleMatchCase)
+                            .desktopHandCursor()
+                            .testTag("find_match_case_btn")
+                    ) {
                         Text(
-                            text = "Find in note…",
-                            fontSize = 14.sp,
-                            color = ext.textMuted
+                            text = "Aa",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (matchCase) MaterialTheme.colorScheme.primary else ext.textMuted,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
-                    inner()
                 }
-            )
-            if (query.isNotEmpty()) {
-                Text(
-                    text = if (matchCount == 0) "0/0" else "${activeMatchIndex + 1}/$matchCount",
-                    fontSize = 11.5.sp,
-                    color = if (matchCount == 0) MaterialTheme.colorScheme.error else ext.textSecondary,
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                )
+                if (onToggleReplace != null) {
+                    IconButton(
+                        onClick = onToggleReplace,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .desktopHandCursor()
+                            .testTag("find_toggle_replace_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FindReplace,
+                            contentDescription = "Toggle Replace",
+                            tint = if (showReplace) MaterialTheme.colorScheme.primary else ext.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onPrevious,
+                    enabled = matchCount > 0,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .desktopHandCursor()
+                ) {
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous match", modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    onClick = onNext,
+                    enabled = matchCount > 0,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .desktopHandCursor()
+                ) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next match", modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .desktopHandCursor()
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close find", modifier = Modifier.size(18.dp))
+                }
             }
-            IconButton(
-                onClick = onPrevious,
-                enabled = matchCount > 0,
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
-            ) {
-                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous match", modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = onNext,
-                enabled = matchCount > 0,
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
-            ) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next match", modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier
-                    .size(48.dp)
-                    .desktopHandCursor()
-            ) {
-                Icon(Icons.Default.Close, contentDescription = "Close find", modifier = Modifier.size(18.dp))
+
+            if (showReplace && onReplaceTextChange != null) {
+                HorizontalDivider(color = ext.borderSubtle.copy(alpha = 0.6f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SwapHoriz,
+                        contentDescription = null,
+                        tint = ext.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    BasicTextField(
+                        value = replaceText,
+                        onValueChange = onReplaceTextChange,
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("in_note_replace_input"),
+                        decorationBox = { inner ->
+                            if (replaceText.isEmpty()) {
+                                Text(
+                                    text = "Replace with…",
+                                    fontSize = 14.sp,
+                                    color = ext.textMuted
+                                )
+                            }
+                            inner()
+                        }
+                    )
+                    TextButton(
+                        onClick = { onReplaceCurrent?.invoke() },
+                        enabled = matchCount > 0,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("find_replace_one_btn")
+                    ) {
+                        Text("Replace", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(
+                        onClick = { onReplaceAll?.invoke() },
+                        enabled = matchCount > 0,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("find_replace_all_btn")
+                    ) {
+                        Text("All", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
@@ -333,6 +468,7 @@ internal fun NoteDetailsBottomSheet(
     localAvailablePaths: Set<String>? = null,
     onOpenAttachmentItem: ((NoteAttachment) -> Unit)? = null,
     onRemoveAttachmentItem: ((NoteAttachment) -> Unit)? = null,
+    readingStats: MarkdownUtils.NoteReadingStats? = null,
     onBacklinkClick: (LectureNote) -> Unit,
     onOpenTemplates: () -> Unit,
     onOpenGuide: () -> Unit,
@@ -369,6 +505,10 @@ internal fun NoteDetailsBottomSheet(
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Close details")
                 }
+            }
+
+            if (readingStats != null) {
+                NoteReadingStatsRow(stats = readingStats)
             }
 
             // Metadata rows
@@ -549,13 +689,69 @@ private fun DetailsActionRow(
 }
 
 @Composable
+internal fun NoteReadingStatsRow(
+    stats: MarkdownUtils.NoteReadingStats,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = ext.surfaceElevated,
+        border = BorderStroke(1.dp, ext.borderSubtle),
+        modifier = modifier.fillMaxWidth().testTag("note_reading_stats_row")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatBadge(value = "${stats.wordCount}", label = if (stats.wordCount == 1) "word" else "words")
+            StatBadge(value = stats.readingTimeLabel, label = "read time")
+            StatBadge(value = "${stats.headingCount}", label = if (stats.headingCount == 1) "heading" else "headings")
+            if (stats.checklistTotal > 0) {
+                StatBadge(value = "${stats.checklistCompleted}/${stats.checklistTotal}", label = "tasks")
+            } else if (stats.equationCount > 0) {
+                StatBadge(value = "${stats.equationCount}", label = if (stats.equationCount == 1) "equation" else "equations")
+            } else {
+                StatBadge(value = "${stats.charCount}", label = "chars")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatBadge(value: String, label: String) {
+    val ext = LocalExtendedColors.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = ext.textMuted,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 internal fun NoteOutlineAndLinksSheet(
     headings: List<MarkdownHeading>,
     outgoingLinks: List<String>,
     incomingBacklinks: List<LectureNote>,
+    unlinkedMentions: List<LectureNote> = emptyList(),
+    readingStats: MarkdownUtils.NoteReadingStats? = null,
     onHeadingClick: (MarkdownHeading) -> Unit,
     onWikiLinkClick: (String) -> Unit,
     onBacklinkClick: (LectureNote) -> Unit,
+    onLinkMention: ((LectureNote) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
@@ -584,6 +780,10 @@ internal fun NoteOutlineAndLinksSheet(
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Close outline")
                 }
+            }
+
+            if (readingStats != null) {
+                NoteReadingStatsRow(stats = readingStats)
             }
 
             Text(
@@ -701,6 +901,55 @@ internal fun NoteOutlineAndLinksSheet(
                     }
                 }
             }
+
+            if (unlinkedMentions.isNotEmpty()) {
+                HorizontalDivider(color = ext.borderSubtle.copy(alpha = 0.6f))
+                Text(
+                    text = "UNLINKED MENTIONS (${unlinkedMentions.size})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.textMuted,
+                    letterSpacing = 0.6.sp
+                )
+                unlinkedMentions.forEach { source ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                onDismiss()
+                                onBacklinkClick(source)
+                            }
+                            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Link,
+                            contentDescription = null,
+                            tint = ext.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = source.title?.takeIf { it.isNotBlank() } ?: source.naturalKey,
+                            fontSize = 13.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onLinkMention != null) {
+                            TextButton(
+                                onClick = { onLinkMention(source) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("link_unlinked_mention_btn")
+                            ) {
+                                Text("Link", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -772,115 +1021,13 @@ object NoteExportHelper {
         val pdfFile = withContext(Dispatchers.IO) {
             val fileBase = safeExportFileName(heading, "lecture_note")
             val outFile = File(exportsDir(context), "$fileBase.pdf")
-
-            val pageWidth = 595 // A4 at 72 dpi
-            val pageHeight = 842
-            val marginH = 44
-            val marginTop = 48
-            val marginBottom = 48
-            val usableWidth = pageWidth - marginH * 2
-
-            val doc = PdfDocument()
-            try {
-                val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = AndroidColor.rgb(15, 23, 42)
-                    textSize = 18f
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                }
-                val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = AndroidColor.rgb(100, 116, 139)
-                    textSize = 10.5f
-                }
-                val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = AndroidColor.rgb(30, 41, 59)
-                    textSize = 11f
-                }
-                val rulePaint = Paint().apply {
-                    color = AndroidColor.rgb(203, 213, 225)
-                    strokeWidth = 0.8f
-                }
-
-                val printableBody = buildString {
-                    content.lines().forEach { line ->
-                        val stripped = when {
-                            line.startsWith("# ") -> line.removePrefix("# ").uppercase(Locale.getDefault())
-                            line.startsWith("## ") -> line.removePrefix("## ")
-                            line.startsWith("### ") -> line.removePrefix("### ")
-                            line.startsWith("- [x] ") || line.startsWith("- [X] ") -> "[Done] ${line.substring(6)}"
-                            line.startsWith("- [ ] ") -> "[ ] ${line.substring(6)}"
-                            line.startsWith("> ") -> "  ${line.removePrefix("> ")}"
-                            else -> line
-                        }
-                        appendLine(
-                            stripped
-                                .replace("**", "")
-                                .replace("==", "")
-                                .replace("[[", "")
-                                .replace("]]", "")
-                        )
-                    }
-                }.ifBlank { "No note content." }
-
-                val layout = StaticLayout.Builder
-                    .obtain(printableBody, 0, printableBody.length, bodyPaint, usableWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                    .setLineSpacing(2.5f, 1.15f)
-                    .setIncludePad(false)
-                    .build()
-
-                var lineIdx = 0
-                var pageNumber = 1
-                while (lineIdx < layout.lineCount) {
-                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
-                    val page = doc.startPage(pageInfo)
-                    val canvas = page.canvas
-                    var y = marginTop.toFloat()
-
-                    if (pageNumber == 1) {
-                        canvas.drawText(heading.take(64), marginH.toFloat(), y + 14f, titlePaint)
-                        y += 24f
-                        if (courseCode.isNotBlank()) {
-                            canvas.drawText("Course: $courseCode", marginH.toFloat(), y + 10f, metaPaint)
-                            y += 18f
-                        }
-                        canvas.drawLine(marginH.toFloat(), y + 2f, (pageWidth - marginH).toFloat(), y + 2f, rulePaint)
-                        y += 18f
-                    }
-
-                    val availableHeight = (pageHeight - marginBottom - y).toInt()
-                    val startLineTop = layout.getLineTop(lineIdx)
-                    var endLine = lineIdx
-                    while (endLine < layout.lineCount) {
-                        val lineBottom = layout.getLineBottom(endLine) - startLineTop
-                        if (lineBottom > availableHeight && endLine > lineIdx) break
-                        endLine++
-                    }
-
-                    canvas.save()
-                    canvas.translate(marginH.toFloat(), y - startLineTop)
-                    canvas.clipRect(0, startLineTop, usableWidth, layout.getLineBottom(endLine - 1))
-                    layout.draw(canvas)
-                    canvas.restore()
-
-                    canvas.drawText(
-                        "Lectures · Page $pageNumber",
-                        marginH.toFloat(),
-                        (pageHeight - 22).toFloat(),
-                        metaPaint
-                    )
-
-                    doc.finishPage(page)
-                    lineIdx = endLine
-                    pageNumber++
-                }
-
-                FileOutputStream(outFile).use { stream ->
-                    doc.writeTo(stream)
-                }
-            } finally {
-                doc.close()
-            }
-            outFile
+            NotePdfExporter.renderToFile(
+                context = context,
+                title = heading,
+                courseCode = courseCode,
+                content = content,
+                outFile = outFile
+            )
         }
 
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)

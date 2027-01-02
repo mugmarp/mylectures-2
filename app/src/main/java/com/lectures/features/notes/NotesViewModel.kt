@@ -561,6 +561,38 @@ class NotesViewModel(
         }
     }
 
+    fun linkUnlinkedMention(sourceNoteKey: String, targetTitle: String) {
+        viewModelScope.launch {
+            try {
+                val note = _uiState.value.notes.firstOrNull { it.naturalKey == sourceNoteKey }
+                    ?: repository.dao.getNoteDirect(sourceNoteKey)
+                    ?: return@launch
+                val updatedContent = MarkdownUtils.linkFirstUnlinkedMention(note.content, targetTitle) ?: return@launch
+                repository.saveNote(
+                    naturalKey = note.naturalKey,
+                    content = updatedContent,
+                    alarmMinutes = note.alarmMinutes,
+                    title = note.title,
+                    tag = note.tag,
+                    attachedClass = note.attachedClass,
+                    attachmentName = note.attachmentName,
+                    attachmentPath = note.attachmentPath,
+                    colourTag = note.colourTag,
+                    isPinned = note.isPinned,
+                    folderId = note.folderId,
+                    preserveExistingFolder = true
+                )
+                _uiState.update {
+                    it.copy(userMessage = "Linked \"${targetTitle.trim()}\" in ${note.title?.ifBlank { "note" } ?: "note"}")
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = "Failed to link mention: ${e.localizedMessage}")
+                }
+            }
+        }
+    }
+
     fun toggleChecklist(naturalKey: String, lineIndex: Int) {
         viewModelScope.launch {
             try {

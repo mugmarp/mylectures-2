@@ -5,6 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -179,6 +186,14 @@ fun MarkdownViewer(
                         )
                     }
 
+                    var isExpanded by remember(block.type, block.title, block.content, block.defaultCollapsed) {
+                        mutableStateOf(!block.isFoldable || !block.defaultCollapsed)
+                    }
+                    val chevronRotation by animateFloatAsState(
+                        targetValue = if (isExpanded) 180f else 0f,
+                        label = "callout_chevron_rotation"
+                    )
+
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -187,10 +202,21 @@ fun MarkdownViewer(
                         colors = CardDefaults.cardColors(containerColor = calloutBg),
                         border = BorderStroke(1.5.dp, calloutColor.copy(alpha = 0.5f))
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .let { mod ->
+                                        if (block.isFoldable) {
+                                            mod.defaultMinSize(minHeight = 48.dp)
+                                                .desktopHandCursor()
+                                                .clickable { isExpanded = !isExpanded }
+                                        } else {
+                                            mod
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = if (block.isFoldable) 10.dp else 12.dp)
                             ) {
                                 Icon(
                                     imageVector = calloutIcon,
@@ -203,13 +229,30 @@ fun MarkdownViewer(
                                     text = block.title,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = calloutColor
+                                    color = calloutColor,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                if (block.isFoldable) {
+                                    Icon(
+                                        imageVector = Icons.Default.ExpandMore,
+                                        contentDescription = if (isExpanded) "Collapse callout" else "Expand callout",
+                                        tint = calloutColor,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .rotate(chevronRotation)
+                                    )
+                                }
                             }
-                            if (block.content.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                            AnimatedVisibility(
+                                visible = block.content.isNotBlank() && isExpanded,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
                                 val nestedBlocks = remember(block.content) { MarkdownUtils.parseBlocks(block.content) }
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                                ) {
                                     nestedBlocks.forEach { inner ->
                                         when (inner) {
                                             is MarkdownBlock.BulletItem -> Row(

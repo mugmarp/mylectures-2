@@ -202,6 +202,7 @@ fun NoteEditorScreen(
         attachments: List<NoteAttachment>
     ) -> Boolean)? = null,
     onSaveAttachmentsChanged: ((List<NoteAttachment>) -> Unit)? = null,
+    onLinkUnlinkedMention: ((sourceNote: LectureNote, targetTitle: String) -> Unit)? = null,
     onSave: (
         naturalKey: String?,
         courseCode: String,
@@ -557,6 +558,9 @@ fun NoteEditorScreen(
     var showMoreMenu by remember(noteKey) { mutableStateOf(false) }
     var showFindBar by rememberSaveable(noteKey) { mutableStateOf(false) }
     var findQuery by rememberSaveable(noteKey) { mutableStateOf("") }
+    var showReplaceBar by rememberSaveable(noteKey) { mutableStateOf(false) }
+    var replaceQuery by rememberSaveable(noteKey) { mutableStateOf("") }
+    var findMatchCase by rememberSaveable(noteKey) { mutableStateOf(false) }
     var activeFindMatchIdx by remember(noteKey) { mutableStateOf(0) }
     var isExportingPdf by remember(noteKey) { mutableStateOf(false) }
 
@@ -565,11 +569,22 @@ fun NoteEditorScreen(
             findActiveWikiLinkQuery(contentValue.text, contentValue.selection.start)
         } else null
     }
+    val activeSlashQuery = remember(contentValue.text, contentValue.selection, activeWikiLinkQuery) {
+        if (activeWikiLinkQuery == null && contentValue.selection.collapsed) {
+            findActiveSlashCommand(contentValue.text, contentValue.selection.start)
+        } else null
+    }
     val incomingBacklinks = remember(allNotes, initialNote?.naturalKey, title) {
         computeIncomingBacklinks(initialNote?.naturalKey, title, allNotes)
     }
-    val findMatches = remember(contentValue.text, findQuery) {
-        findAllQueryOffsets(contentValue.text, findQuery)
+    val unlinkedMentions = remember(allNotes, initialNote?.naturalKey, title) {
+        computeUnlinkedMentions(initialNote?.naturalKey, title, allNotes)
+    }
+    val readingStats = remember(contentValue.text) {
+        MarkdownUtils.computeNoteReadingStats(contentValue.text)
+    }
+    val findMatches = remember(contentValue.text, findQuery, findMatchCase) {
+        findAllQueryOffsets(contentValue.text, findQuery, findMatchCase)
     }
     LaunchedEffect(findMatches.size) {
         if (findMatches.isEmpty()) activeFindMatchIdx = 0
@@ -581,6 +596,34 @@ fun NoteEditorScreen(
         currentTab = if (useDesktopSplitWorkspace && currentTab == NoteEditorTab.PREVIEW) lastEditTab else NoteEditorTab.WRITE
         contentValue = contentValue.copy(selection = TextRange(safeStart, safeEnd))
         runCatching { editorFocusRequester.requestFocus() }
+    }
+    val replaceCurrentMatch: () -> Unit = {
+        if (findMatches.isNotEmpty() && findQuery.isNotEmpty()) {
+            val idx = activeFindMatchIdx.coerceIn(0, findMatches.lastIndex)
+            val start = findMatches[idx]
+            val end = (start + findQuery.length).coerceAtMost(contentValue.text.length)
+            val nextText = contentValue.text.replaceRange(start, end, replaceQuery)
+            val cursor = (start + replaceQuery.length).coerceIn(0, nextText.length)
+            commitContentEdit(TextFieldValue(nextText, TextRange(cursor)), true)
+        }
+    }
+    val replaceAllMatches: () -> Unit = {
+        if (findMatches.isNotEmpty() && findQuery.isNotEmpty()) {
+            val (nextText, replacedCount) = replaceAllQueryMatches(
+                text = contentValue.text,
+                query = findQuery,
+                replacement = replaceQuery,
+                matchCase = findMatchCase
+            )
+            if (replacedCount > 0) {
+                commitContentEdit(TextFieldValue(nextText, TextRange(0)), true)
+                Toast.makeText(
+                    context,
+                    "Replaced $replacedCount ${if (replacedCount == 1) "match" else "matches"}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
     val exportMarkdownAction: () -> Unit = {
         NoteExportHelper.shareNoteAsMarkdown(
@@ -1278,6 +1321,7 @@ fun NoteEditorScreen(
                         .navigationBarsPadding()
                 ) {
                     val activeWiki = activeWikiLinkQuery
+                    val activeSlash = activeSlashQuery
                     if (activeWiki != null) {
                         WikiLinkAutocompleteStrip(
                             query = activeWiki.query,
@@ -1285,6 +1329,13 @@ fun NoteEditorScreen(
                             currentNoteKey = initialNote?.naturalKey,
                             onSelectNoteTitle = { pickedTitle ->
                                 commitContentEdit(applyWikiLinkSuggestion(contentValue, activeWiki, pickedTitle), true)
+                            }
+                        )
+                    } else if (activeSlash != null) {
+                        NoteSlashCommandPalette(
+                            query = activeSlash.query,
+                            onSelectCommand = { cmd ->
+                                commitContentEdit(applySlashCommand(contentValue, activeSlash, cmd), true)
                             }
                         )
                     }
@@ -1588,14 +1639,24 @@ fun NoteEditorScreen(
                                             },
                                             onClose = {
                                                 showFindBar = false
+                                                showReplaceBar = false
                                                 findQuery = ""
-                                            }
+                                            },
+                                            showReplace = showReplaceBar,
+                                            onToggleReplace = { showReplaceBar = !showReplaceBar },
+                                            replaceText = replaceQuery,
+                                            onReplaceTextChange = { replaceQuery = it },
+                                            onReplaceCurrent = replaceCurrentMatch,
+                                            onReplaceAll = replaceAllMatches,
+                                            matchCase = findMatchCase,
+                                            onToggleMatchCase = { findMatchCase = !findMatchCase }
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                     }
                                 }
 
                                 val activeDesktopWiki = activeWikiLinkQuery
+                                val activeDesktopSlash = activeSlashQuery
                                 if (activeDesktopWiki != null && effectiveTab != NoteEditorTab.PREVIEW) {
                                     WikiLinkAutocompleteStrip(
                                         query = activeDesktopWiki.query,
@@ -1603,6 +1664,14 @@ fun NoteEditorScreen(
                                         currentNoteKey = initialNote?.naturalKey,
                                         onSelectNoteTitle = { pickedTitle ->
                                             commitContentEdit(applyWikiLinkSuggestion(contentValue, activeDesktopWiki, pickedTitle), true)
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                } else if (activeDesktopSlash != null && effectiveTab != NoteEditorTab.PREVIEW) {
+                                    NoteSlashCommandPalette(
+                                        query = activeDesktopSlash.query,
+                                        onSelectCommand = { cmd ->
+                                            commitContentEdit(applySlashCommand(contentValue, activeDesktopSlash, cmd), true)
                                         }
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -1887,6 +1956,40 @@ fun NoteEditorScreen(
                                                     )
                                                 }
                                             }
+                                            if (unlinkedMentions.isNotEmpty()) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                                Text("UNLINKED MENTIONS (${unlinkedMentions.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.6.sp)
+                                                unlinkedMentions.forEach { source ->
+                                                    val label = source.title?.takeIf { it.isNotBlank() } ?: source.naturalKey
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = label,
+                                                            fontSize = 12.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clickable { handleWikiLinkRequest(label) }
+                                                                .padding(vertical = 4.dp)
+                                                                .desktopHandCursor()
+                                                        )
+                                                        if (onLinkUnlinkedMention != null) {
+                                                            androidx.compose.material3.TextButton(
+                                                                onClick = { onLinkUnlinkedMention(source, title.trim()) },
+                                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                                            ) {
+                                                                Text("Link", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                            NoteReadingStatsRow(stats = readingStats)
                                         }
                                     }
                                     DesktopInspectorDrawer.DETAILS -> {
@@ -2168,8 +2271,17 @@ fun NoteEditorScreen(
                             },
                             onClose = {
                                 showFindBar = false
+                                showReplaceBar = false
                                 findQuery = ""
-                            }
+                            },
+                            showReplace = showReplaceBar,
+                            onToggleReplace = { showReplaceBar = !showReplaceBar },
+                            replaceText = replaceQuery,
+                            onReplaceTextChange = { replaceQuery = it },
+                            onReplaceCurrent = replaceCurrentMatch,
+                            onReplaceAll = replaceAllMatches,
+                            matchCase = findMatchCase,
+                            onToggleMatchCase = { findMatchCase = !findMatchCase }
                         )
                     }
                 }
@@ -2304,6 +2416,7 @@ fun NoteEditorScreen(
             attachmentPath = attachmentPath,
             hasLocalAttachmentFile = hasLocalAttachmentFile,
             incomingBacklinks = incomingBacklinks,
+            readingStats = readingStats,
             onPickCourse = { showCoursePickerModal = true },
             onPickFolder = { showFolderPicker = true },
             onPickTag = { showTagPicker = true },
@@ -2395,6 +2508,8 @@ fun NoteEditorScreen(
             headings = mobileHeadings,
             outgoingLinks = mobileLinks,
             incomingBacklinks = incomingBacklinks,
+            unlinkedMentions = unlinkedMentions,
+            readingStats = readingStats,
             onHeadingClick = { heading ->
                 val offset = lineIndexToCharOffset(contentValue.text, heading.lineIndex)
                 jumpToCharOffset(offset, 0)
@@ -2403,6 +2518,9 @@ fun NoteEditorScreen(
             onBacklinkClick = { source ->
                 handleWikiLinkRequest(source.title?.takeIf { it.isNotBlank() } ?: source.naturalKey)
             },
+            onLinkMention = if (onLinkUnlinkedMention != null) {
+                { source -> onLinkUnlinkedMention(source, title.trim()) }
+            } else null,
             onDismiss = { showOutlineSheet = false }
         )
     }
