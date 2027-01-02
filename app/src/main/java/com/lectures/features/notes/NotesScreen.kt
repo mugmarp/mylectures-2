@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.VerticalSplit
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -198,9 +200,16 @@ fun NotesScreen(
     var pendingCreateNoteFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var assignCreatedFolderToNotes by remember { mutableStateOf<List<String>?>(null) }
     var showQuickSwitcher by remember { mutableStateOf(false) }
+    var showCommandPalette by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var isDesktopSearchFocused by remember { mutableStateOf(false) }
+    var isDesktopInlineFocused by remember { mutableStateOf(false) }
     var showDesktopSidebar by rememberSaveable { mutableStateOf(true) }
+    var showDesktopInspector by rememberSaveable { mutableStateOf(false) }
+    var desktopInspectorTab by rememberSaveable { mutableStateOf(DesktopInspectorTab.OUTLINE) }
+    var desktopInlineMode by rememberSaveable { mutableStateOf(DesktopEditorMode.PREVIEW) }
+    var desktopTabsState by remember { mutableStateOf(DesktopTabsState()) }
+    var pendingCreateWikiLinkTitle by remember { mutableStateOf<String?>(null) }
     var pendingSearchFocus by remember { mutableStateOf(false) }
     var editorIsDirty by remember { mutableStateOf(false) }
     var pendingQuickSwitchNote by remember { mutableStateOf<LectureNote?>(null) }
@@ -261,13 +270,62 @@ fun NotesScreen(
     var desktopPreviewKey by rememberSaveable { mutableStateOf<String?>(null) }
     var desktopPreviewDismissed by rememberSaveable { mutableStateOf(false) }
 
+    // Reconcile desktop tabs whenever notes change so deleted notes close cleanly and initial note opens
+    LaunchedEffect(windowInfo.isWideWorkspace, uiState.notes, uiState.filteredNotes) {
+        if (!windowInfo.isWideWorkspace) return@LaunchedEffect
+        val validKeys = uiState.notes.mapTo(mutableSetOf()) { it.naturalKey }
+        val fallbackKey = uiState.filteredNotes.firstOrNull()?.naturalKey ?: uiState.notes.firstOrNull()?.naturalKey
+        val next = DesktopTabManager.reconcileWithNotes(desktopTabsState, validKeys, fallbackKey)
+        if (next != desktopTabsState) {
+            desktopTabsState = next
+            desktopPreviewKey = next.activeNoteKey
+        }
+    }
+
+    LaunchedEffect(windowInfo.isWideWorkspace, desktopTabsState.dirtyNoteKeys) {
+        if (windowInfo.isWideWorkspace && !isEditing) {
+            onDirtyEditingChanged(desktopTabsState.dirtyNoteKeys.isNotEmpty())
+        }
+    }
+
+    val createDesktopNoteAndOpenTab: (String?, String?, Boolean) -> Unit = { folderId, customTitle, inNewTab ->
+        val course = uiState.availableCourses.firstOrNull()?.code ?: "GEN101"
+        val newKey = "$course|Note|${System.currentTimeMillis()}"
+        val resolvedTitle = customTitle?.trim()?.ifBlank { "Untitled Note" } ?: "Untitled Note"
+        val resolvedFolder = folderId ?: viewModel.activeFolderIdForNewNote()
+        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, newKey, inNewTab = inNewTab)
+        desktopPreviewKey = newKey
+        desktopPreviewDismissed = false
+        desktopInlineMode = DesktopEditorMode.WRITE
+        coroutineScope.launch {
+            viewModel.autoSaveExistingNote(
+                naturalKey = newKey,
+                courseCode = course,
+                title = resolvedTitle,
+                content = "",
+                alarmMinutes = null,
+                tag = "Lecture",
+                attachedClass = null,
+                attachmentName = null,
+                attachmentPath = null,
+                folderId = resolvedFolder,
+                folderExplicitlySet = true,
+                attachments = null
+            )
+        }
+    }
+
     val startCreateNoteInFolder: (String?) -> Unit = { folderId ->
         focusManager.clearFocus()
         keyboardController?.hide()
-        editingNoteKey = null
-        pendingCreateNoteFolderId = folderId
-        editingInitialTab = NoteEditorTab.WRITE
-        isEditing = true
+        if (windowInfo.isWideWorkspace) {
+            createDesktopNoteAndOpenTab(folderId, null, true)
+        } else {
+            editingNoteKey = null
+            pendingCreateNoteFolderId = folderId
+            editingInitialTab = NoteEditorTab.WRITE
+            isEditing = true
+        }
     }
 
     val startCreateNote: () -> Unit = {
@@ -277,19 +335,43 @@ fun NotesScreen(
     val openNoteInEditor: (LectureNote, NoteEditorTab?) -> Unit = { target, tabOverride ->
         focusManager.clearFocus()
         keyboardController?.hide()
-        editingNoteKey = target.naturalKey
-        editingInitialTab = tabOverride ?: if (windowInfo.isWideWorkspace) {
-            NoteEditorTab.WRITE
-        } else if (target.content.isNotBlank()) {
-            NoteEditorTab.PREVIEW
+        if (windowInfo.isWideWorkspace) {
+            desktopTabsState = DesktopTabManager.openNote(desktopTabsState, target.naturalKey, inNewTab = false)
+            desktopPreviewKey = target.naturalKey
+            desktopPreviewDismissed = false
+            desktopInlineMode = when (tabOverride) {
+                NoteEditorTab.PREVIEW -> DesktopEditorMode.PREVIEW
+                NoteEditorTab.SPLIT -> DesktopEditorMode.SPLIT
+                else -> DesktopEditorMode.WRITE
+            }
         } else {
-            NoteEditorTab.WRITE
+            editingNoteKey = target.naturalKey
+            editingInitialTab = tabOverride ?: if (target.content.isNotBlank()) {
+                NoteEditorTab.PREVIEW
+            } else {
+                NoteEditorTab.WRITE
+            }
+            isEditing = true
         }
-        isEditing = true
     }
 
-    val activePreviewNote = remember(desktopPreviewKey, desktopPreviewDismissed, uiState.filteredNotes, uiState.notes) {
-        if (desktopPreviewDismissed) {
+    val activePreviewNote = remember(
+        windowInfo.isWideWorkspace,
+        desktopTabsState.activeTab,
+        desktopPreviewKey,
+        desktopPreviewDismissed,
+        uiState.filteredNotes,
+        uiState.notes
+    ) {
+        if (windowInfo.isWideWorkspace) {
+            val tabKey = desktopTabsState.activeNoteKey
+            if (tabKey != null) {
+                uiState.notes.firstOrNull { it.naturalKey == tabKey }
+                    ?: uiState.filteredNotes.firstOrNull { it.naturalKey == tabKey }
+            } else {
+                null
+            }
+        } else if (desktopPreviewDismissed) {
             null
         } else {
             val target = desktopPreviewKey
@@ -429,9 +511,9 @@ fun NotesScreen(
                 }
             )
         } else {
-        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showTrashSheet || showGraphDialog || showTasksHubSheet || showFlashcardsDialog || showQuickSwitcher || showShortcutsDialog
-        LaunchedEffect(windowInfo.isWideWorkspace, hasOverlayOpen, isDesktopSearchFocused) {
-            if (windowInfo.isWideWorkspace && !hasOverlayOpen && !isDesktopSearchFocused) {
+        val hasOverlayOpen = deleteNoteKey != null || showProfileSheet || showFolderDialog || folderToDelete != null || moveNoteKeys != null || movingFolder != null || showMobileFoldersSheet || showTrashSheet || showGraphDialog || showTasksHubSheet || showFlashcardsDialog || showQuickSwitcher || showCommandPalette || pendingCreateWikiLinkTitle != null || showShortcutsDialog
+        LaunchedEffect(windowInfo.isWideWorkspace, hasOverlayOpen, isDesktopSearchFocused, isDesktopInlineFocused) {
+            if (windowInfo.isWideWorkspace && !hasOverlayOpen && !isDesktopSearchFocused && !isDesktopInlineFocused) {
                 runCatching { workspaceFocusRequester.requestFocus() }
             }
         }
@@ -443,6 +525,7 @@ fun NotesScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     val cmd = (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
+                    val alt = event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
                     val shift = event.isShiftPressed
                     when {
                         event.key == Key.Escape && hasOverlayOpen -> {
@@ -458,6 +541,8 @@ fun NotesScreen(
                             showTasksHubSheet = false
                             showFlashcardsDialog = false
                             showQuickSwitcher = false
+                            showCommandPalette = false
+                            pendingCreateWikiLinkTitle = null
                             showShortcutsDialog = false
                             true
                         }
@@ -465,8 +550,50 @@ fun NotesScreen(
                             viewModel.clearSelection()
                             true
                         }
-                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && (event.key == Key.O || event.key == Key.K) -> {
-                            showQuickSwitcher = true
+                        // Desktop-only Obsidian Command Palette & Quick Switcher
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift &&
+                            (event.key == Key.P || event.key == Key.K || event.key == Key.O) -> {
+                            showCommandPalette = true
+                            true
+                        }
+                        // Desktop-only Tab management shortcuts
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && event.key == Key.T -> {
+                            startCreateNote()
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && shift && event.key == Key.T -> {
+                            desktopTabsState = DesktopTabManager.reopenClosedTab(desktopTabsState)
+                            desktopPreviewKey = desktopTabsState.activeNoteKey
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && event.key == Key.W -> {
+                            desktopTabsState.activeTabId?.let { id ->
+                                desktopTabsState = DesktopTabManager.closeTab(desktopTabsState, id)
+                                desktopPreviewKey = desktopTabsState.activeNoteKey
+                            }
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && event.key == Key.Tab -> {
+                            desktopTabsState = DesktopTabManager.cycleTab(desktopTabsState, if (shift) -1 else 1)
+                            desktopPreviewKey = desktopTabsState.activeNoteKey
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && alt && event.key == Key.DirectionLeft -> {
+                            desktopTabsState = DesktopTabManager.goBack(desktopTabsState)
+                            desktopPreviewKey = desktopTabsState.activeNoteKey
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && alt && event.key == Key.DirectionRight -> {
+                            desktopTabsState = DesktopTabManager.goForward(desktopTabsState)
+                            desktopPreviewKey = desktopTabsState.activeNoteKey
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && event.key == Key.Backslash -> {
+                            showDesktopSidebar = !showDesktopSidebar
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && shift && event.key == Key.I -> {
+                            showDesktopInspector = !showDesktopInspector
                             true
                         }
                         !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && event.key == Key.Slash -> {
@@ -491,7 +618,7 @@ fun NotesScreen(
                             startCreateNote()
                             true
                         }
-                        !hasOverlayOpen && cmd && !shift && event.key == Key.F -> {
+                        !hasOverlayOpen && cmd && !shift && event.key == Key.F && !isDesktopInlineFocused -> {
                             if (windowInfo.isWideWorkspace && !showDesktopSidebar) {
                                 showDesktopSidebar = true
                                 pendingSearchFocus = true
@@ -507,10 +634,18 @@ fun NotesScreen(
                             true
                         }
                         !hasOverlayOpen && cmd && !shift && event.key == Key.E && activePreviewNote != null -> {
-                            openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
+                            if (windowInfo.isWideWorkspace) {
+                                desktopInlineMode = if (desktopInlineMode == DesktopEditorMode.PREVIEW) {
+                                    DesktopEditorMode.WRITE
+                                } else {
+                                    DesktopEditorMode.PREVIEW
+                                }
+                            } else {
+                                openNoteInEditor(activePreviewNote, NoteEditorTab.WRITE)
+                            }
                             true
                         }
-                        !hasOverlayOpen && event.key == Key.Escape && uiState.searchQuery.isNotEmpty() -> {
+                        !hasOverlayOpen && event.key == Key.Escape && uiState.searchQuery.isNotEmpty() && !isDesktopInlineFocused -> {
                             viewModel.onSearchQueryChanged("")
                             focusManager.clearFocus()
                             true
@@ -883,28 +1018,41 @@ fun NotesScreen(
                     onSortOrderSelected = { viewModel.onSortOrderSelected(it) },
                     onCreateNote = startCreateNote,
                     onSelectNote = { note ->
+                        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, note.naturalKey, inNewTab = false)
                         desktopPreviewKey = note.naturalKey
                         desktopPreviewDismissed = false
                     },
-                    onEditNote = { note -> openNoteInEditor(note, NoteEditorTab.WRITE) },
+                    onEditNote = { note ->
+                        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, note.naturalKey, inNewTab = false)
+                        desktopPreviewKey = note.naturalKey
+                        desktopPreviewDismissed = false
+                        desktopInlineMode = DesktopEditorMode.WRITE
+                    },
                     onTogglePin = { note -> viewModel.togglePin(note.naturalKey) },
                     onDeleteNote = { note -> deleteNoteKey = note.naturalKey },
                     onToggleChecklist = { note, lineIndex -> viewModel.toggleChecklist(note.naturalKey, lineIndex) },
                     onClearSelection = {
-                        desktopPreviewKey = null
-                        desktopPreviewDismissed = true
+                        desktopTabsState.activeTabId?.let { id ->
+                            desktopTabsState = DesktopTabManager.closeTab(desktopTabsState, id)
+                            desktopPreviewKey = desktopTabsState.activeNoteKey
+                        }
                     },
                     onRestoreSelection = {
-                        desktopPreviewDismissed = false
-                        desktopPreviewKey = uiState.filteredNotes.firstOrNull()?.naturalKey
+                        val fallback = uiState.filteredNotes.firstOrNull()
+                        if (fallback != null) {
+                            desktopTabsState = DesktopTabManager.openNote(desktopTabsState, fallback.naturalKey, inNewTab = true)
+                            desktopPreviewKey = fallback.naturalKey
+                            desktopPreviewDismissed = false
+                        }
                     },
                     onWikiLinkClick = { linkTitle ->
                         val target = viewModel.findNoteByTitle(linkTitle)
                         if (target != null) {
+                            desktopTabsState = DesktopTabManager.openNote(desktopTabsState, target.naturalKey, inNewTab = false)
                             desktopPreviewKey = target.naturalKey
                             desktopPreviewDismissed = false
                         } else {
-                            Toast.makeText(context, "Linked note \"$linkTitle\" not found", Toast.LENGTH_SHORT).show()
+                            pendingCreateWikiLinkTitle = linkTitle
                         }
                     },
                     onOpenAcademicInfo = { showProfileSheet = true },
@@ -967,10 +1115,74 @@ fun NotesScreen(
                     openTasksCount = openTasksCount,
                     flashcardCount = allFlashcards.size,
                     isExportingVault = isExportingVault,
-                    onOpenGraph = { showGraphDialog = true },
-                    onOpenTasksHub = { showTasksHubSheet = true },
+                    onOpenGraph = {
+                        desktopTabsState = DesktopTabManager.openGraphTab(desktopTabsState, inNewTab = true)
+                    },
+                    onOpenTasksHub = {
+                        desktopInspectorTab = DesktopInspectorTab.TASKS
+                        showDesktopInspector = true
+                    },
                     onOpenFlashcards = { showFlashcardsDialog = true },
-                    onExportVault = exportVaultAction
+                    onExportVault = exportVaultAction,
+                    tabsState = desktopTabsState,
+                    onActivateTab = { tabId ->
+                        desktopTabsState = DesktopTabManager.activateTab(desktopTabsState, tabId)
+                        desktopPreviewKey = desktopTabsState.activeNoteKey
+                    },
+                    onCloseTab = { tabId ->
+                        desktopTabsState = DesktopTabManager.closeTab(desktopTabsState, tabId)
+                        desktopPreviewKey = desktopTabsState.activeNoteKey
+                    },
+                    onCloseOtherTabs = { tabId ->
+                        desktopTabsState = DesktopTabManager.closeOtherTabs(desktopTabsState, tabId)
+                        desktopPreviewKey = desktopTabsState.activeNoteKey
+                    },
+                    onTogglePinTab = { tabId ->
+                        desktopTabsState = DesktopTabManager.togglePinTab(desktopTabsState, tabId)
+                    },
+                    onNewTab = startCreateNote,
+                    onGoBack = {
+                        desktopTabsState = DesktopTabManager.goBack(desktopTabsState)
+                        desktopPreviewKey = desktopTabsState.activeNoteKey
+                    },
+                    onGoForward = {
+                        desktopTabsState = DesktopTabManager.goForward(desktopTabsState)
+                        desktopPreviewKey = desktopTabsState.activeNoteKey
+                    },
+                    inlineEditorMode = desktopInlineMode,
+                    onInlineEditorModeChanged = { desktopInlineMode = it },
+                    showInspector = showDesktopInspector,
+                    onToggleInspector = { showDesktopInspector = !showDesktopInspector },
+                    inspectorTab = desktopInspectorTab,
+                    onInspectorTabSelected = { desktopInspectorTab = it },
+                    onAutoSaveInline = { key, course, title, content, alarm, tag, attachedClass, attachment, attachmentPath, folderId ->
+                        viewModel.autoSaveExistingNote(
+                            naturalKey = key,
+                            courseCode = course,
+                            title = title,
+                            content = content,
+                            alarmMinutes = alarm,
+                            tag = tag,
+                            attachedClass = attachedClass,
+                            attachmentName = attachment,
+                            attachmentPath = attachmentPath,
+                            folderId = folderId,
+                            folderExplicitlySet = false,
+                            attachments = null
+                        )
+                    },
+                    onInlineDirtyChanged = { noteKey, dirty ->
+                        desktopTabsState = DesktopTabManager.setDirty(desktopTabsState, noteKey, dirty)
+                    },
+                    onInlineEditorFocusChanged = { isDesktopInlineFocused = it },
+                    onOpenCommandPalette = { showCommandPalette = true },
+                    noteExistsByTitle = { title -> viewModel.findNoteByTitle(title) != null },
+                    onOpenNoteFromGraph = { note, tab ->
+                        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, note.naturalKey, inNewTab = true)
+                        desktopPreviewKey = note.naturalKey
+                        desktopPreviewDismissed = false
+                        desktopInlineMode = if (tab == NoteEditorTab.WRITE) DesktopEditorMode.WRITE else DesktopEditorMode.PREVIEW
+                    }
                 )
             } else {
             Column(
@@ -1569,6 +1781,194 @@ fun NotesScreen(
         }
     }
 
+    // Desktop-only unified Command Palette (strictly NEVER rendered on mobile)
+    if (windowInfo.isWideWorkspace && showCommandPalette) {
+        val desktopCommands = remember(
+            showDesktopSidebar,
+            showDesktopInspector,
+            desktopInlineMode,
+            desktopTabsState.activeTabId,
+            desktopTabsState.closedStack.size
+        ) {
+            listOf(
+                DesktopCommandItem(
+                    id = "new_note",
+                    label = "New note tab",
+                    shortcut = "Ctrl+T",
+                    icon = Icons.Default.Add,
+                    keywords = "create blank",
+                    action = startCreateNote
+                ),
+                DesktopCommandItem(
+                    id = "new_folder",
+                    label = "New folder",
+                    shortcut = "Ctrl+Shift+N",
+                    icon = Icons.Default.CreateNewFolder,
+                    keywords = "directory",
+                    action = {
+                        editingFolder = null
+                        newFolderParentId = viewModel.activeFolderIdForNewNote()
+                        showFolderDialog = true
+                    }
+                ),
+                DesktopCommandItem(
+                    id = "toggle_edit",
+                    label = if (desktopInlineMode == DesktopEditorMode.PREVIEW) "Edit current note" else "Switch to reading view",
+                    shortcut = "Ctrl+E",
+                    icon = Icons.Default.Edit,
+                    keywords = "write read preview",
+                    action = {
+                        desktopInlineMode = if (desktopInlineMode == DesktopEditorMode.PREVIEW) {
+                            DesktopEditorMode.WRITE
+                        } else {
+                            DesktopEditorMode.PREVIEW
+                        }
+                    }
+                ),
+                DesktopCommandItem(
+                    id = "toggle_split",
+                    label = "Toggle split editor view",
+                    icon = Icons.Outlined.VerticalSplit,
+                    keywords = "side by side preview",
+                    action = {
+                        desktopInlineMode = if (desktopInlineMode == DesktopEditorMode.SPLIT) {
+                            DesktopEditorMode.WRITE
+                        } else {
+                            DesktopEditorMode.SPLIT
+                        }
+                    }
+                ),
+                DesktopCommandItem(
+                    id = "open_graph",
+                    label = "Open knowledge graph tab",
+                    icon = Icons.Outlined.Hub,
+                    keywords = "links network map",
+                    action = {
+                        desktopTabsState = DesktopTabManager.openGraphTab(desktopTabsState, inNewTab = true)
+                    }
+                ),
+                DesktopCommandItem(
+                    id = "open_tasks_inspector",
+                    label = "Open tasks inspector",
+                    icon = Icons.Outlined.TaskAlt,
+                    keywords = "checklist todo",
+                    action = {
+                        desktopInspectorTab = DesktopInspectorTab.TASKS
+                        showDesktopInspector = true
+                    }
+                ),
+                DesktopCommandItem(
+                    id = "open_flashcards",
+                    label = "Study flashcards",
+                    icon = Icons.Outlined.Style,
+                    keywords = "active recall deck",
+                    action = { showFlashcardsDialog = true }
+                ),
+                DesktopCommandItem(
+                    id = "export_vault",
+                    label = "Export vault (.zip)",
+                    icon = Icons.Outlined.Archive,
+                    keywords = "backup markdown",
+                    action = exportVaultAction
+                ),
+                DesktopCommandItem(
+                    id = "toggle_left_sidebar",
+                    label = if (showDesktopSidebar) "Hide notes sidebar" else "Show notes sidebar",
+                    shortcut = "Ctrl+\\",
+                    icon = Icons.Outlined.Folder,
+                    keywords = "explorer tree",
+                    action = { showDesktopSidebar = !showDesktopSidebar }
+                ),
+                DesktopCommandItem(
+                    id = "toggle_right_inspector",
+                    label = if (showDesktopInspector) "Hide right inspector" else "Show right inspector",
+                    shortcut = "Ctrl+Shift+I",
+                    icon = Icons.Outlined.TaskAlt,
+                    keywords = "outline backlinks",
+                    action = { showDesktopInspector = !showDesktopInspector }
+                ),
+                DesktopCommandItem(
+                    id = "close_tab",
+                    label = "Close active tab",
+                    shortcut = "Ctrl+W",
+                    icon = Icons.Default.Close,
+                    keywords = "dismiss",
+                    action = {
+                        desktopTabsState.activeTabId?.let { id ->
+                            desktopTabsState = DesktopTabManager.closeTab(desktopTabsState, id)
+                            desktopPreviewKey = desktopTabsState.activeNoteKey
+                        }
+                    }
+                ),
+                DesktopCommandItem(
+                    id = "reopen_tab",
+                    label = "Reopen closed tab",
+                    shortcut = "Ctrl+Shift+T",
+                    icon = Icons.Outlined.Folder,
+                    keywords = "restore undo tab",
+                    action = {
+                        desktopTabsState = DesktopTabManager.reopenClosedTab(desktopTabsState)
+                        desktopPreviewKey = desktopTabsState.activeNoteKey
+                    }
+                ),
+                DesktopCommandItem(
+                    id = "open_trash",
+                    label = "Open trash",
+                    icon = Icons.Outlined.DeleteOutline,
+                    keywords = "deleted restore",
+                    action = { showTrashSheet = true }
+                ),
+                DesktopCommandItem(
+                    id = "shortcuts",
+                    label = "Keyboard shortcuts",
+                    shortcut = "Ctrl+/",
+                    icon = Icons.Outlined.Keyboard,
+                    keywords = "help hotkeys",
+                    action = { showShortcutsDialog = true }
+                )
+            )
+        }
+        DesktopCommandPaletteDialog(
+            commands = desktopCommands,
+            notes = uiState.notes,
+            foldersById = uiState.foldersById,
+            onSelectNote = { selected, inNewTab ->
+                desktopTabsState = DesktopTabManager.openNote(desktopTabsState, selected.naturalKey, inNewTab = inNewTab)
+                desktopPreviewKey = selected.naturalKey
+                desktopPreviewDismissed = false
+            },
+            onDismiss = { showCommandPalette = false }
+        )
+    }
+
+    pendingCreateWikiLinkTitle?.let { missingTitle ->
+        AlertDialog(
+            onDismissRequest = { pendingCreateWikiLinkTitle = null },
+            title = { Text("Create linked note?") },
+            text = { Text("No note titled \"$missingTitle\" exists yet. Create it now and open it in a tab?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val titleToCreate = missingTitle
+                        pendingCreateWikiLinkTitle = null
+                        createDesktopNoteAndOpenTab(
+                            activePreviewNote?.folderId ?: viewModel.activeFolderIdForNewNote(),
+                            titleToCreate,
+                            true
+                        )
+                    }
+                ) {
+                    Text("Create & Open", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCreateWikiLinkTitle = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showQuickSwitcher) {
         NotesQuickSwitcherDialog(
             notes = uiState.notes,
@@ -1585,6 +1985,7 @@ fun NotesScreen(
                         }
                     }
                 } else {
+                    desktopTabsState = DesktopTabManager.openNote(desktopTabsState, selected.naturalKey, inNewTab = false)
                     desktopPreviewKey = selected.naturalKey
                     desktopPreviewDismissed = false
                 }

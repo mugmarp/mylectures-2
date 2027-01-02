@@ -83,66 +83,9 @@ internal fun NotesGraphDialog(
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    val textMeasurer = rememberTextMeasurer()
-
-    var filterMode by remember { mutableStateOf(GraphFilterMode.ALL) }
-    var selectedCourse by remember { mutableStateOf<String?>(null) }
-    var selectedNodeKey by remember { mutableStateOf<String?>(null) }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
-    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-
-    val availableCourses = remember(notes) {
-        notes.mapNotNull { it.naturalKey.split("|").firstOrNull()?.trim()?.takeIf(String::isNotEmpty) }
-            .distinct()
-            .sorted()
-    }
-
-    val graphData = remember(notes, filterMode, selectedCourse) {
-        NotesGraphEngine.buildGraph(
-            notes = notes,
-            filterMode = filterMode,
-            courseFilter = selectedCourse
-        )
-    }
-
-    val nodesByKey = remember(graphData) { graphData.nodes.associateBy { it.noteKey } }
-    val notesByKey = remember(notes) { notes.associateBy { it.naturalKey } }
-
-    val selectedNode = remember(selectedNodeKey, nodesByKey) {
-        selectedNodeKey?.let { nodesByKey[it] }
-    }
-
-    val neighborKeys = remember(selectedNodeKey, graphData) {
-        val active = selectedNodeKey ?: return@remember emptySet<String>()
-        buildSet {
-            add(active)
-            graphData.edges.forEach { edge ->
-                if (edge.fromKey == active) add(edge.toKey)
-                if (edge.toKey == active) add(edge.fromKey)
-            }
-        }
-    }
-
     val primaryColor = MaterialTheme.colorScheme.primary
-    val secondaryColor = MaterialTheme.colorScheme.secondary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-    val errorColor = MaterialTheme.colorScheme.error
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
-
-    val coursePalette = remember(primaryColor, secondaryColor, tertiaryColor) {
-        listOf(
-            primaryColor,
-            Color(0xFF0D9488),
-            Color(0xFF7C3AED),
-            Color(0xFFD97706),
-            Color(0xFF0284C7),
-            Color(0xFF16A34A),
-            tertiaryColor,
-            secondaryColor
-        )
-    }
+    var graphResetNonce by remember { mutableStateOf(0) }
+    var graphStatsText by remember { mutableStateOf("${notes.size} notes") }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -195,7 +138,7 @@ internal fun NotesGraphDialog(
                                 color = ext.textPrimary
                             )
                             Text(
-                                text = "${graphData.nodes.size} notes · ${graphData.edges.size} links · ${graphData.orphanCount} orphans",
+                                text = graphStatsText,
                                 fontSize = 12.sp,
                                 color = ext.textMuted
                             )
@@ -204,11 +147,7 @@ internal fun NotesGraphDialog(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = {
-                                scale = 1f
-                                panOffset = Offset.Zero
-                                selectedNodeKey = null
-                            },
+                            onClick = { graphResetNonce++ },
                             modifier = Modifier
                                 .size(48.dp)
                                 .desktopHandCursor()
@@ -238,47 +177,180 @@ internal fun NotesGraphDialog(
                     }
                 }
 
-                // Filter Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GraphFilterMode.entries.forEach { mode ->
+                NotesGraphCanvasPane(
+                    notes = notes,
+                    resetNonce = graphResetNonce,
+                    showResetButton = false,
+                    onStatsChanged = { graphStatsText = it },
+                    onOpenNote = { note, tab ->
+                        onDismiss()
+                        onOpenNote(note, tab)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NotesGraphCanvasPane(
+    notes: List<LectureNote>,
+    resetNonce: Int = 0,
+    showResetButton: Boolean = true,
+    onStatsChanged: ((String) -> Unit)? = null,
+    onOpenNote: (LectureNote, NoteEditorTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val textMeasurer = rememberTextMeasurer()
+
+    var filterMode by remember { mutableStateOf(GraphFilterMode.ALL) }
+    var selectedCourse by remember { mutableStateOf<String?>(null) }
+    var selectedNodeKey by remember { mutableStateOf<String?>(null) }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+    androidx.compose.runtime.LaunchedEffect(resetNonce) {
+        if (resetNonce > 0) {
+            scale = 1f
+            panOffset = Offset.Zero
+            selectedNodeKey = null
+        }
+    }
+
+    val availableCourses = remember(notes) {
+        notes.mapNotNull { it.naturalKey.split("|").firstOrNull()?.trim()?.takeIf(String::isNotEmpty) }
+            .distinct()
+            .sorted()
+    }
+
+    val graphData = remember(notes, filterMode, selectedCourse) {
+        NotesGraphEngine.buildGraph(
+            notes = notes,
+            filterMode = filterMode,
+            courseFilter = selectedCourse
+        )
+    }
+
+    val statsText = "${graphData.nodes.size} notes · ${graphData.edges.size} links · ${graphData.orphanCount} orphans"
+    androidx.compose.runtime.LaunchedEffect(statsText) {
+        onStatsChanged?.invoke(statsText)
+    }
+
+    val nodesByKey = remember(graphData) { graphData.nodes.associateBy { it.noteKey } }
+    val notesByKey = remember(notes) { notes.associateBy { it.naturalKey } }
+
+    val selectedNode = remember(selectedNodeKey, nodesByKey) {
+        selectedNodeKey?.let { nodesByKey[it] }
+    }
+
+    val neighborKeys = remember(selectedNodeKey, graphData) {
+        val active = selectedNodeKey ?: return@remember emptySet<String>()
+        buildSet {
+            add(active)
+            graphData.edges.forEach { edge ->
+                if (edge.fromKey == active) add(edge.toKey)
+                if (edge.toKey == active) add(edge.fromKey)
+            }
+        }
+    }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val errorColor = MaterialTheme.colorScheme.error
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+
+    val coursePalette = remember(primaryColor, secondaryColor, tertiaryColor) {
+        listOf(
+            primaryColor,
+            Color(0xFF0D9488),
+            Color(0xFF7C3AED),
+            Color(0xFFD97706),
+            Color(0xFF0284C7),
+            Color(0xFF16A34A),
+            tertiaryColor,
+            secondaryColor
+        )
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // Filter Strip + optional reset action for embedded tab mode
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GraphFilterMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = filterMode == mode,
+                        onClick = {
+                            filterMode = mode
+                            selectedNodeKey = null
+                        },
+                        label = { Text(mode.label, fontSize = 12.sp) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .desktopHandCursor()
+                            .testTag("graph_filter_${mode.name.lowercase()}")
+                    )
+                }
+                if (availableCourses.size > 1) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    availableCourses.forEach { course ->
+                        val isSelected = selectedCourse == course
                         FilterChip(
-                            selected = filterMode == mode,
+                            selected = isSelected,
                             onClick = {
-                                filterMode = mode
+                                selectedCourse = if (isSelected) null else course
                                 selectedNodeKey = null
                             },
-                            label = { Text(mode.label, fontSize = 12.sp) },
+                            label = { Text(course, fontSize = 12.sp) },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .desktopHandCursor()
-                                .testTag("graph_filter_${mode.name.lowercase()}")
                         )
                     }
-                    if (availableCourses.size > 1) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        availableCourses.forEach { course ->
-                            val isSelected = selectedCourse == course
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedCourse = if (isSelected) null else course
-                                    selectedNodeKey = null
-                                },
-                                label = { Text(course, fontSize = 12.sp) },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .desktopHandCursor()
-                            )
-                        }
-                    }
                 }
+            }
+            if (showResetButton) {
+                Text(
+                    text = statsText,
+                    fontSize = 11.5.sp,
+                    color = ext.textMuted,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                IconButton(
+                    onClick = {
+                        scale = 1f
+                        panOffset = Offset.Zero
+                        selectedNodeKey = null
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .desktopHandCursor()
+                        .testTag("graph_reset_view_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CenterFocusWeak,
+                        contentDescription = "Reset graph view",
+                        tint = ext.textSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
 
                 HorizontalDivider(color = ext.borderSubtle)
 
@@ -525,7 +597,6 @@ internal fun NotesGraphDialog(
                                         ) {
                                             OutlinedButton(
                                                 onClick = {
-                                                    onDismiss()
                                                     onOpenNote(targetNote, NoteEditorTab.PREVIEW)
                                                 },
                                                 modifier = Modifier
@@ -540,7 +611,6 @@ internal fun NotesGraphDialog(
                                             }
                                             Button(
                                                 onClick = {
-                                                    onDismiss()
                                                     onOpenNote(targetNote, NoteEditorTab.WRITE)
                                                 },
                                                 modifier = Modifier
@@ -561,6 +631,4 @@ internal fun NotesGraphDialog(
                     }
                 }
             }
-        }
-    }
 }

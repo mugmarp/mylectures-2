@@ -197,6 +197,7 @@ fun MainScaffold(
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
     var settingsResetNonce by rememberSaveable { mutableIntStateOf(0) }
     var sidebarCollapsed by rememberSaveable { mutableStateOf(false) }
+    var notesSidebarOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var showSidebarProfileSheet by rememberSaveable { mutableStateOf(false) }
     var reconfiguringFromInApp by rememberSaveable { mutableStateOf(false) }
     var isNotesEditing by rememberSaveable { mutableStateOf(false) }
@@ -1028,11 +1029,25 @@ fun MainScaffold(
                         .focusRequester(rootFocusRequester)
                         .focusable()
                 ) {
+                    val inDesktopNotesWorkspace = windowInfo.useExpandedSidebar &&
+                        currentDestination == MainScreenDestination.TABS &&
+                        selectedTab == 2
+                    val effectiveSidebarCollapsed = if (inDesktopNotesWorkspace) {
+                        notesSidebarOverride ?: true
+                    } else {
+                        sidebarCollapsed
+                    }
                     AdaptiveNavigationRailOrSidebar(
                         expandedSidebar = windowInfo.useExpandedSidebar,
                         canToggleSidebar = windowInfo.useExpandedSidebar,
-                        sidebarCollapsed = sidebarCollapsed,
-                        onToggleSidebar = { sidebarCollapsed = !sidebarCollapsed },
+                        sidebarCollapsed = effectiveSidebarCollapsed,
+                        onToggleSidebar = {
+                            if (inDesktopNotesWorkspace) {
+                                notesSidebarOverride = !effectiveSidebarCollapsed
+                            } else {
+                                sidebarCollapsed = !sidebarCollapsed
+                            }
+                        },
                         currentDestination = currentDestination,
                         selectedTab = selectedTab,
                         savedProgramme = activeProgramme,
