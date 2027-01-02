@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Style
@@ -226,6 +227,7 @@ internal fun NotesDesktopWorkspace(
     onSortOrderSelected: (NoteSortOrder) -> Unit,
     onCreateNote: () -> Unit,
     onSelectNote: (LectureNote) -> Unit,
+    onOpenNoteInNewTab: (LectureNote) -> Unit = onSelectNote,
     onEditNote: (LectureNote) -> Unit,
     onTogglePin: (LectureNote) -> Unit,
     onDeleteNote: (LectureNote) -> Unit,
@@ -773,6 +775,9 @@ internal fun NotesDesktopWorkspace(
                             onMoveFolder = onMoveFolder,
                             onDeleteFolder = onDeleteFolder,
                             onRequestMoveNote = onRequestMoveNote,
+                            onOpenNoteInNewTab = onOpenNoteInNewTab,
+                            onTogglePinNote = onTogglePin,
+                            onDeleteNote = onDeleteNote,
                             modifier = Modifier.weight(1f)
                         )
                     } else if (uiState.filteredNotes.isEmpty()) {
@@ -894,8 +899,12 @@ internal fun NotesDesktopWorkspace(
                                                 folderLabel = folderLabel,
                                                 onClick = { onSelectNote(note) },
                                                 onDoubleClick = { onEditNote(note) },
+                                                onMiddleClick = { onOpenNoteInNewTab(note) },
+                                                onOpenInNewTab = { onOpenNoteInNewTab(note) },
                                                 onToggleSelect = { onToggleNoteMultiSelect(note) },
-                                                onMoveToFolder = { onRequestMoveNote(note) }
+                                                onMoveToFolder = { onRequestMoveNote(note) },
+                                                onTogglePin = { onTogglePin(note) },
+                                                onDeleteNote = { onDeleteNote(note) }
                                             )
                                         }
                                     }
@@ -914,7 +923,7 @@ internal fun NotesDesktopWorkspace(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DesktopIconTooltip("Knowledge Graph (Tab)") {
+                        DesktopIconTooltip("Knowledge Graph (Ctrl+Shift+G)") {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -1048,7 +1057,8 @@ internal fun NotesDesktopWorkspace(
             DesktopResizeHandle(
                 onDragDeltaDp = { delta ->
                     leftSidebarWidthDp = (leftSidebarWidthDp + delta.value).coerceIn(220f, 420f)
-                }
+                },
+                onResetWidth = { leftSidebarWidthDp = 272f }
             )
         }
 
@@ -1228,40 +1238,44 @@ internal fun NotesDesktopWorkspace(
                 ) {
                     if (!isGraphTabActive && activePreviewNote != null) {
                         val inEdit = inlineEditorMode != DesktopEditorMode.PREVIEW
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (inEdit) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceElevated,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    onInlineEditorModeChanged(
-                                        if (inEdit) DesktopEditorMode.PREVIEW else DesktopEditorMode.WRITE
+                        DesktopIconTooltip(
+                            if (inEdit) "Reading view (Ctrl+E)" else "Edit note (Ctrl+E · Double-click body)"
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (inEdit) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceElevated,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        onInlineEditorModeChanged(
+                                            if (inEdit) DesktopEditorMode.PREVIEW else DesktopEditorMode.WRITE
+                                        )
+                                    }
+                                    .desktopHandCursor()
+                                    .testTag("notes_preview_edit_btn")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (inEdit) Icons.Default.Check else Icons.Default.Edit,
+                                        contentDescription = null,
+                                        tint = if (inEdit) MaterialTheme.colorScheme.primary else ext.textSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (inEdit) "Done" else "Edit",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (inEdit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                .desktopHandCursor()
-                                .testTag("notes_preview_edit_btn")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (inEdit) Icons.Default.Check else Icons.Default.Edit,
-                                    contentDescription = null,
-                                    tint = if (inEdit) MaterialTheme.colorScheme.primary else ext.textSecondary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = if (inEdit) "Done" else "Edit",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (inEdit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
                             }
                         }
 
-                        DesktopIconTooltip("Move to folder") {
+                        DesktopIconTooltip("Move to folder (Ctrl+Shift+M)") {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -1300,7 +1314,7 @@ internal fun NotesDesktopWorkspace(
                             }
                         }
 
-                        DesktopIconTooltip("Delete note") {
+                        DesktopIconTooltip("Delete note (Delete)") {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -1676,24 +1690,51 @@ internal fun NotesDesktopWorkspace(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    contentAlignment = Alignment.CenterStart,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable(onClick = onOpenCommandPalette)
-                        .desktopHoverable()
-                        .desktopHandCursor()
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .testTag("desktop_status_command_hint")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    Text(
-                        text = "Ctrl+P Commands · Ctrl+T New Tab · Alt+←/→ History · Ctrl+E Edit",
-                        fontSize = 10.5.sp,
-                        color = ext.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    DesktopIconTooltip("Click to open Command Palette (Ctrl+P)") {
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onOpenCommandPalette)
+                                .desktopHoverable()
+                                .desktopHandCursor()
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .testTag("desktop_status_command_hint")
+                        ) {
+                            Text(
+                                text = "Ctrl+P Commands · Ctrl+T New Tab · Alt+←/→ History · Ctrl+E Edit",
+                                fontSize = 10.5.sp,
+                                color = ext.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    DesktopIconTooltip("Keyboard shortcuts (Ctrl+/)") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onOpenShortcuts)
+                                .desktopHoverable()
+                                .desktopHandCursor()
+                                .testTag("desktop_status_shortcuts_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Keyboard,
+                                contentDescription = "Keyboard shortcuts",
+                                tint = ext.textMuted,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Row(
@@ -1730,7 +1771,8 @@ internal fun NotesDesktopWorkspace(
                 DesktopResizeHandle(
                     onDragDeltaDp = { delta ->
                         rightInspectorWidthDp = (rightInspectorWidthDp - delta.value).coerceIn(210f, 360f)
-                    }
+                    },
+                    onResetWidth = { rightInspectorWidthDp = 248f }
                 )
                 val totalLines = remember(activePreviewNote?.content) {
                     activePreviewNote?.content?.lineSequence()?.count()?.coerceAtLeast(1) ?: 1

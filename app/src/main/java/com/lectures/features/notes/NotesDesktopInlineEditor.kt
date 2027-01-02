@@ -101,6 +101,7 @@ import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.ui.LocalAppTheme
 import com.lectures.ui.LocalExtendedColors
+import com.lectures.ui.components.DesktopTooltip
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
 import kotlinx.coroutines.delay
@@ -281,6 +282,17 @@ internal fun NotesDesktopInlineEditor(
         autoSaveStatus = NoteAutoSaveStatus.UNSAVED
     }
 
+    val applyLineEdit: (MarkdownUtils.TextEditResult) -> Unit = { res ->
+        val prev = contentField
+        if (res.text != prev.text) {
+            pushUndoSnapshot(prev, true)
+            redoStack.clear()
+            contentField = TextFieldValue(res.text, TextRange(res.selectionStart, res.selectionEnd))
+            isDirty = true
+            autoSaveStatus = NoteAutoSaveStatus.UNSAVED
+        }
+    }
+
     // Track actual BasicTextField focus so keyboard shortcuts work when unfocused or in Preview
     var titleFocused by remember(noteKey) { mutableStateOf(false) }
     var bodyFocused by remember(noteKey) { mutableStateOf(false) }
@@ -403,22 +415,83 @@ internal fun NotesDesktopInlineEditor(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     val cmd = (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
+                    val alt = event.isAltPressed
                     val shift = event.isShiftPressed
+                    val canEditBody = editorMode != DesktopEditorMode.PREVIEW && bodyFocused
                     when {
-                        cmd && !shift && event.key == Key.Z -> {
+                        cmd && !shift && event.key == Key.Z && editorMode != DesktopEditorMode.PREVIEW -> {
                             performUndo()
                             true
                         }
-                        cmd && ((shift && event.key == Key.Z) || (!shift && event.key == Key.Y)) -> {
+                        cmd && ((shift && event.key == Key.Z) || (!shift && event.key == Key.Y)) && editorMode != DesktopEditorMode.PREVIEW -> {
                             performRedo()
                             true
                         }
-                        cmd && !shift && event.key == Key.B && editorMode != DesktopEditorMode.PREVIEW -> {
+                        cmd && shift && event.key == Key.E -> {
+                            onModeChanged(
+                                if (editorMode == DesktopEditorMode.SPLIT) DesktopEditorMode.WRITE else DesktopEditorMode.SPLIT
+                            )
+                            true
+                        }
+                        cmd && !shift && event.key == Key.B && canEditBody -> {
                             wrapSelection("**", "**", "bold")
                             true
                         }
-                        cmd && !shift && event.key == Key.I && editorMode != DesktopEditorMode.PREVIEW -> {
+                        cmd && !shift && event.key == Key.I && canEditBody -> {
                             wrapSelection("*", "*", "italic")
+                            true
+                        }
+                        cmd && !shift && event.key == Key.K && canEditBody -> {
+                            wrapSelection("[[", "]]", "Course Note")
+                            true
+                        }
+                        cmd && (event.key == Key.Grave || (shift && event.key == Key.K)) && canEditBody -> {
+                            wrapSelection("`", "`", "code")
+                            true
+                        }
+                        cmd && shift && event.key == Key.H && canEditBody -> {
+                            wrapSelection("==", "==", "highlight")
+                            true
+                        }
+                        cmd && shift && event.key == Key.S && canEditBody -> {
+                            wrapSelection("~~", "~~", "strikethrough")
+                            true
+                        }
+                        cmd && !shift && event.key == Key.L && canEditBody -> {
+                            applyLineEdit(
+                                MarkdownUtils.toggleTaskCheckboxInSelection(
+                                    contentField.text,
+                                    contentField.selection.min,
+                                    contentField.selection.max
+                                )
+                            )
+                            true
+                        }
+                        cmd && !shift && event.key == Key.D && canEditBody -> {
+                            applyLineEdit(
+                                MarkdownUtils.deleteLinesInSelection(
+                                    contentField.text,
+                                    contentField.selection.min,
+                                    contentField.selection.max
+                                )
+                            )
+                            true
+                        }
+                        !cmd && !alt && event.key == Key.Tab && canEditBody -> {
+                            val res = if (shift) {
+                                MarkdownUtils.outdentLinesInSelection(
+                                    contentField.text,
+                                    contentField.selection.min,
+                                    contentField.selection.max
+                                )
+                            } else {
+                                MarkdownUtils.indentLinesInSelection(
+                                    contentField.text,
+                                    contentField.selection.min,
+                                    contentField.selection.max
+                                )
+                            }
+                            applyLineEdit(res)
                             true
                         }
                         cmd && !shift && event.key == Key.F -> {
@@ -505,7 +578,7 @@ internal fun NotesDesktopInlineEditor(
                     )
                     CompactToolbarTextButton("H2", "Heading 2") { insertLinePrefix("## ") }
                     CompactToolbarTextButton("H3", "Heading 3") { insertLinePrefix("### ") }
-                    CompactToolbarTextButton("==", "Highlight / Cloze") { wrapSelection("==", "==", "key term") }
+                    CompactToolbarTextButton("==", "Highlight / Cloze (Ctrl+Shift+H)") { wrapSelection("==", "==", "key term") }
                     ToolbarHairline()
                     CompactToolbarButton(
                         icon = Icons.Default.FormatListBulleted,
@@ -514,8 +587,16 @@ internal fun NotesDesktopInlineEditor(
                     )
                     CompactToolbarButton(
                         icon = Icons.Outlined.CheckBox,
-                        description = "Checklist item",
-                        onClick = { insertLinePrefix("- [ ] ") }
+                        description = "Toggle checklist (Ctrl+L)",
+                        onClick = {
+                            applyLineEdit(
+                                MarkdownUtils.toggleTaskCheckboxInSelection(
+                                    contentField.text,
+                                    contentField.selection.min,
+                                    contentField.selection.max
+                                )
+                            )
+                        }
                     )
                     CompactToolbarButton(
                         icon = Icons.Default.FormatQuote,
@@ -524,7 +605,7 @@ internal fun NotesDesktopInlineEditor(
                     )
                     CompactToolbarButton(
                         icon = Icons.Default.Code,
-                        description = "Inline code",
+                        description = "Inline code (Ctrl+`)",
                         onClick = { wrapSelection("`", "`", "code") }
                     )
                     ToolbarHairline()
@@ -592,27 +673,30 @@ internal fun NotesDesktopInlineEditor(
                     .padding(2.dp)
             ) {
                 listOf(
-                    DesktopEditorMode.WRITE to "Write",
-                    DesktopEditorMode.SPLIT to "Split",
-                    DesktopEditorMode.PREVIEW to "Read"
-                ).forEach { (mode, label) ->
+                    Triple(DesktopEditorMode.WRITE, "Write", "Write mode (Ctrl+E)"),
+                    Triple(DesktopEditorMode.SPLIT, "Split", "Split editor & live preview (Ctrl+Shift+E)"),
+                    Triple(DesktopEditorMode.PREVIEW, "Read", "Reading view (Ctrl+E)")
+                ).forEach { (mode, label, tip) ->
                     val selected = mode == editorMode
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(if (selected) primaryColor.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable { onModeChanged(mode) }
-                            .desktopHandCursor()
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                            .testTag("desktop_mode_${mode.name.lowercase()}")
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) primaryColor else ext.textSecondary
-                        )
+                    DesktopTooltip(tip) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (selected) primaryColor.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable { onModeChanged(mode) }
+                                .desktopHoverable(enabled = !selected)
+                                .desktopHandCursor()
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                                .testTag("desktop_mode_${mode.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) primaryColor else ext.textSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -760,6 +844,7 @@ internal fun NotesDesktopInlineEditor(
                                     icon = Icons.Outlined.School,
                                     label = selectedCourse,
                                     tint = primaryColor,
+                                    tooltip = "Change course",
                                     onClick = { showCourseMenu = true }
                                 )
                                 DropdownMenu(
@@ -793,6 +878,7 @@ internal fun NotesDesktopInlineEditor(
                             PropertyChip(
                                 icon = Icons.Outlined.Folder,
                                 label = folderName,
+                                tooltip = "Move to folder (Ctrl+Shift+M)",
                                 onClick = onRequestMoveFolder
                             )
 
@@ -800,6 +886,7 @@ internal fun NotesDesktopInlineEditor(
                                 PropertyChip(
                                     icon = Icons.Outlined.Tag,
                                     label = tag,
+                                    tooltip = "Change tag",
                                     onClick = { showTagMenu = true }
                                 )
                                 DropdownMenu(
@@ -836,6 +923,7 @@ internal fun NotesDesktopInlineEditor(
                                         icon = Icons.Default.NotificationsActive,
                                         label = "${mins}m alert",
                                         tint = primaryColor,
+                                        tooltip = "Change or remove alert",
                                         onClick = { showAlertMenu = true }
                                     )
                                     DropdownMenu(
@@ -880,6 +968,7 @@ internal fun NotesDesktopInlineEditor(
                                 PropertyChip(
                                     icon = Icons.Default.AttachFile,
                                     label = att,
+                                    tooltip = "Open attachment",
                                     onClick = {
                                         val path = note.attachmentPath
                                         if (!path.isNullOrBlank()) {
@@ -1077,33 +1166,41 @@ private fun PropertyChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     tint: Color? = null,
+    tooltip: String? = null,
     onClick: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .desktopHoverable()
-            .desktopHandCursor()
-            .padding(horizontal = 6.dp, vertical = 3.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint ?: ext.textMuted,
-            modifier = Modifier.size(13.dp)
-        )
-        Text(
-            text = label,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = tint ?: ext.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+    val chipContent: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onClick)
+                .desktopHoverable()
+                .desktopHandCursor()
+                .padding(horizontal = 6.dp, vertical = 3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint ?: ext.textMuted,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = tint ?: ext.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+    if (tooltip != null) {
+        DesktopTooltip(tooltip, chipContent)
+    } else {
+        chipContent()
     }
 }
 
@@ -1116,25 +1213,27 @@ private fun CompactToolbarButton(
     onClick: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(28.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .desktopHoverable()
-            .desktopHandCursor()
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = when {
-                !enabled -> ext.textMuted.copy(alpha = 0.35f)
-                tint != null -> tint
-                else -> ext.textSecondary
-            },
-            modifier = Modifier.size(15.dp)
-        )
+    DesktopTooltip(description) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .clickable(enabled = enabled, onClick = onClick)
+                .desktopHoverable(enabled = enabled)
+                .desktopHandCursor(enabled = enabled)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = when {
+                    !enabled -> ext.textMuted.copy(alpha = 0.35f)
+                    tint != null -> tint
+                    else -> ext.textSecondary
+                },
+                modifier = Modifier.size(15.dp)
+            )
+        }
     }
 }
 
@@ -1145,22 +1244,24 @@ private fun CompactToolbarTextButton(
     onClick: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .height(26.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .clickable(onClick = onClick)
-            .desktopHoverable()
-            .desktopHandCursor()
-            .padding(horizontal = 6.dp)
-    ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = ext.textSecondary
-        )
+    DesktopTooltip(description) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .height(26.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .clickable(onClick = onClick)
+                .desktopHoverable()
+                .desktopHandCursor()
+                .padding(horizontal = 6.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = ext.textSecondary
+            )
+        }
     }
 }
 

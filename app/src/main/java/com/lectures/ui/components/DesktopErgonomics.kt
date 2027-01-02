@@ -21,8 +21,13 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,11 +49,17 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lectures.ui.LocalExtendedColors
@@ -97,6 +108,59 @@ fun Modifier.desktopHoverable(
  */
 fun Modifier.desktopHandCursor(enabled: Boolean = true): Modifier =
     if (enabled) this.pointerHoverIcon(PointerIcon.Hand) else this
+
+/**
+ * Compact hover/long-press tooltip hint for desktop toolbar buttons, tabs, and icon actions.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DesktopTooltip(
+    text: String,
+    content: @Composable () -> Unit
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = {
+            PlainTooltip {
+                Text(text = text, fontSize = 11.5.sp)
+            }
+        },
+        state = rememberTooltipState(),
+        content = content
+    )
+}
+
+/**
+ * Captures mouse secondary (right-click) and tertiary (middle-click) button presses
+ * without interfering with standard left-click or touch gestures.
+ */
+fun Modifier.onDesktopMouseButtons(
+    key: Any? = Unit,
+    onSecondaryClick: (() -> Unit)? = null,
+    onMiddleClick: (() -> Unit)? = null
+): Modifier = if (onSecondaryClick == null && onMiddleClick == null) {
+    this
+} else {
+    this.pointerInput(key, onSecondaryClick != null, onMiddleClick != null) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press) {
+                    when {
+                        onSecondaryClick != null && event.buttons.isSecondaryPressed -> {
+                            event.changes.forEach { it.consume() }
+                            onSecondaryClick()
+                        }
+                        onMiddleClick != null && event.buttons.isTertiaryPressed -> {
+                            event.changes.forEach { it.consume() }
+                            onMiddleClick()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Intercepts Escape key presses on desktop/Chromebook hardware keyboards to dismiss active inspectors or sheets.

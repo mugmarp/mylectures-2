@@ -313,41 +313,99 @@ internal fun NotesShortcutsDialog(
     val ext = LocalExtendedColors.current
     val workspaceShortcuts = remember {
         listOf(
-            "Ctrl + O" to "Open Quick Switcher (Ctrl + K alias in browser)",
-            "Ctrl + N" to "Create new note",
+            "Ctrl + P / O / K" to "Open Command Palette & note switcher",
+            "Ctrl + T / Ctrl + N" to "Create new note tab",
+            "Ctrl + W" to "Close active tab",
+            "Ctrl + Shift + T" to "Reopen closed tab",
+            "Ctrl + Tab / Shift + Tab" to "Next / previous tab",
+            "Alt + 1–9" to "Jump to open tab (Alt + 9 = last tab)",
+            "Alt + ← / →" to "Navigate tab history back / forward",
+            "Ctrl + \\" to "Toggle left notes sidebar",
+            "Ctrl + Shift + I" to "Toggle right inspector (Outline / Links / Tasks)",
+            "Ctrl + Shift + G" to "Open Knowledge Graph tab",
             "Ctrl + Shift + N" to "Create new folder",
-            "Ctrl + F" to "Focus search bar",
-            "Ctrl + E" to "Edit active note / toggle Preview",
             "Ctrl + Shift + M" to "Move active or selected notes to folder",
-            "Ctrl + 1–6 / Ctrl + ," to "Switch tabs / open Settings",
-            "↑ / ↓" to "Select previous / next note (when search unfocused)",
-            "Enter" to "Edit active note (when search unfocused)",
-            "Delete" to "Delete active note (when search unfocused)",
-            "Ctrl + /" to "Show keyboard shortcuts / guide",
-            "Esc" to "Close dialog, clear selection, or clear search"
+            "Ctrl + F" to "Focus search bar (or find in note when editing)",
+            "Ctrl + E" to "Toggle Write ↔ Reading view",
+            "Ctrl + Shift + E" to "Toggle Split editor & live preview",
+            "↑ / ↓" to "Select previous / next note (when unfocused)",
+            "Enter / Delete" to "Edit or delete active note (when unfocused)",
+            "Ctrl + /" to "Show keyboard shortcuts guide",
+            "Esc" to "Close dialog, find bar, selection, or search"
         )
     }
     val editorShortcuts = remember {
         listOf(
-            "Ctrl + S" to "Save note",
-            "Ctrl + E" to "Toggle Write / Split ↔ Preview",
-            "Ctrl + L" to "Toggle checkbox / task item",
-            "Ctrl + K" to "Insert [[Wiki link]]",
+            "Ctrl + S" to "Save note immediately",
             "Ctrl + B / Ctrl + I" to "Bold / Italic",
+            "Ctrl + K" to "Insert [[WikiLink]] (while editing body)",
             "Ctrl + ` / Ctrl + Shift + K" to "Inline code",
-            "Ctrl + Shift + H" to "Highlight ==text==",
+            "Ctrl + Shift + H" to "Highlight / Cloze ==text==",
             "Ctrl + Shift + S" to "Strikethrough ~~text~~",
-            "Tab / Shift + Tab" to "Indent / Outdent line(s)",
+            "Ctrl + L" to "Toggle task checkbox",
             "Ctrl + D" to "Delete current line(s)",
-            "Ctrl + Z / Ctrl + Y" to "Undo / Redo"
+            "Tab / Shift + Tab" to "Indent / Outdent line(s)",
+            "Ctrl + Z / Y / Shift + Z" to "Undo / Redo",
+            "Ctrl + F" to "Find inside current note"
         )
+    }
+    val mouseShortcuts = remember {
+        listOf(
+            "Middle-click tab" to "Close tab",
+            "Middle-click note" to "Open note in new tab",
+            "Right-click tab / folder / note" to "Open context menu",
+            "Double-click note / body" to "Open note in Write mode",
+            "Drag note icon → folder" to "Move note to folder (or Unfiled)",
+            "Drag / double-click divider" to "Resize pane / reset default width",
+            "Shift / Ctrl + Enter in palette" to "Open selected note in a new tab"
+        )
+    }
+
+    @Composable
+    fun ShortcutSection(title: String, items: List<Pair<String, String>>) {
+        Text(
+            text = title,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            letterSpacing = 0.6.sp
+        )
+        items.forEach { (keys, description) ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = description,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = ext.surfaceElevated,
+                    border = BorderStroke(1.dp, ext.borderSubtle)
+                ) {
+                    Text(
+                        text = keys,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
-            .widthIn(min = 360.dp, max = 520.dp)
+            .widthIn(min = 380.dp, max = 560.dp)
             .onEscapeKey(onDismiss)
             .testTag("notes_shortcuts_dialog"),
         icon = {
@@ -358,90 +416,24 @@ internal fun NotesShortcutsDialog(
             )
         },
         title = {
-            Text(text = "Keyboard Shortcuts", fontWeight = FontWeight.Bold)
+            Text(text = "Keyboard & Mouse Shortcuts", fontWeight = FontWeight.Bold)
         },
         text = {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 440.dp)
+                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Text(
-                    text = "WORKSPACE",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    letterSpacing = 0.6.sp
-                )
-                workspaceShortcuts.forEach { (keys, description) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = description,
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f).padding(end = 12.dp)
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = ext.surfaceElevated,
-                            border = BorderStroke(1.dp, ext.borderSubtle)
-                        ) {
-                            Text(
-                                text = keys,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
+                ShortcutSection("WORKSPACE & TABS", workspaceShortcuts)
                 Spacer(modifier = Modifier.height(6.dp))
                 HorizontalDivider(color = ext.borderSubtle)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "EDITOR",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    letterSpacing = 0.6.sp
-                )
-                editorShortcuts.forEach { (keys, description) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = description,
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f).padding(end = 12.dp)
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = ext.surfaceElevated,
-                            border = BorderStroke(1.dp, ext.borderSubtle)
-                        ) {
-                            Text(
-                                text = keys,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
+                ShortcutSection("EDITOR", editorShortcuts)
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = ext.borderSubtle)
+                Spacer(modifier = Modifier.height(2.dp))
+                ShortcutSection("MOUSE & TRACKPAD", mouseShortcuts)
             }
         },
         confirmButton = {

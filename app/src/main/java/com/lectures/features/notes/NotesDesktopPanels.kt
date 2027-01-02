@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -84,11 +85,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -106,8 +103,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.ui.LocalExtendedColors
+import com.lectures.ui.components.DesktopTooltip
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
+import com.lectures.ui.components.onDesktopMouseButtons
 import kotlinx.coroutines.delay
 
 /**
@@ -117,6 +116,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun DesktopResizeHandle(
     onDragDeltaDp: (Dp) -> Unit,
+    onResetWidth: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
@@ -149,32 +149,41 @@ internal fun DesktopResizeHandle(
     )
     val lineWidth = if (isDragging || isHovered) 2.dp else 1.dp
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .width(6.dp)
-            .fillMaxHeight()
-            .hoverable(interactionSource)
-            .pointerHoverIcon(resizeCursor)
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { isDragging = true },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        val dpDelta = with(density) { dragAmount.toDp() }
-                        onDragDeltaDp(dpDelta)
-                    }
-                )
-            }
+    DesktopTooltip(
+        text = if (onResetWidth != null) "Drag to resize · Double-click to reset" else "Drag to resize"
     ) {
         Box(
-            modifier = Modifier
-                .width(lineWidth)
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .width(6.dp)
                 .fillMaxHeight()
-                .background(lineColor)
-        )
+                .hoverable(interactionSource)
+                .pointerHoverIcon(resizeCursor)
+                .pointerInput(onResetWidth != null) {
+                    if (onResetWidth != null) {
+                        detectTapGestures(onDoubleTap = { onResetWidth() })
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { isDragging = true },
+                        onDragEnd = { isDragging = false },
+                        onDragCancel = { isDragging = false },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val dpDelta = with(density) { dragAmount.toDp() }
+                            onDragDeltaDp(dpDelta)
+                        }
+                    )
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(lineWidth)
+                    .fillMaxHeight()
+                    .background(lineColor)
+            )
+        }
     }
 }
 
@@ -235,72 +244,65 @@ internal fun DesktopTabBar(
                         }
                         var menuExpanded by remember(tab.id) { mutableStateOf(false) }
 
+                        val tabTooltip = if (tab.isPinned) {
+                            "$tabTitle (pinned) · Right-click options"
+                        } else {
+                            "$tabTitle · Middle-click close · Right-click options"
+                        }
+
                         Box(modifier = Modifier.fillMaxHeight()) {
                             val tabShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
                             val borderColor = ext.borderSubtle
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier
-                                    .widthIn(min = 96.dp, max = 196.dp)
-                                    .fillMaxHeight()
-                                    .clip(tabShape)
-                                    .background(if (isActive) surfaceBg else Color.Transparent)
-                                    .then(
-                                        if (isActive) {
-                                            // Open-bottom seam: continuous rounded-top hairline on left, top, and right only
-                                            Modifier.drawBehind {
-                                                val stroke = 1.dp.toPx()
-                                                val half = stroke / 2f
-                                                val r = 8.dp.toPx()
-                                                val path = Path().apply {
-                                                    moveTo(half, size.height)
-                                                    lineTo(half, r)
-                                                    quadraticTo(half, half, r, half)
-                                                    lineTo(size.width - r, half)
-                                                    quadraticTo(size.width - half, half, size.width - half, r)
-                                                    lineTo(size.width - half, size.height)
-                                                }
-                                                drawPath(
-                                                    path = path,
-                                                    color = borderColor,
-                                                    style = Stroke(width = stroke)
-                                                )
-                                            }
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .pointerInput(tab.id, tab.isPinned) {
-                                        awaitPointerEventScope {
-                                            while (true) {
-                                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                                if (event.type == PointerEventType.Press) {
-                                                    when {
-                                                        event.buttons.isSecondaryPressed -> {
-                                                            event.changes.forEach { it.consume() }
-                                                            menuExpanded = true
-                                                        }
-                                                        event.buttons.isTertiaryPressed -> {
-                                                            event.changes.forEach { it.consume() }
-                                                            if (!tab.isPinned) {
-                                                                onCloseTab(tab.id)
-                                                            }
-                                                        }
+                            DesktopTooltip(tabTooltip) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 96.dp, max = 196.dp)
+                                        .fillMaxHeight()
+                                        .clip(tabShape)
+                                        .background(if (isActive) surfaceBg else Color.Transparent)
+                                        .then(
+                                            if (isActive) {
+                                                // Open-bottom seam: continuous rounded-top hairline on left, top, and right only
+                                                Modifier.drawBehind {
+                                                    val stroke = 1.dp.toPx()
+                                                    val half = stroke / 2f
+                                                    val r = 8.dp.toPx()
+                                                    val path = Path().apply {
+                                                        moveTo(half, size.height)
+                                                        lineTo(half, r)
+                                                        quadraticTo(half, half, r, half)
+                                                        lineTo(size.width - r, half)
+                                                        quadraticTo(size.width - half, half, size.width - half, r)
+                                                        lineTo(size.width - half, size.height)
                                                     }
+                                                    drawPath(
+                                                        path = path,
+                                                        color = borderColor,
+                                                        style = Stroke(width = stroke)
+                                                    )
                                                 }
+                                            } else {
+                                                Modifier
                                             }
-                                        }
-                                    }
-                                    .combinedClickable(
-                                        onClick = { onActivateTab(tab.id) },
-                                        onLongClick = { menuExpanded = true }
-                                    )
-                                    .desktopHoverable()
-                                    .desktopHandCursor()
-                                    .padding(start = 10.dp, end = if (tab.isPinned) 10.dp else 4.dp)
-                                    .testTag("desktop_tab_${tab.id}")
-                            ) {
+                                        )
+                                        .onDesktopMouseButtons(
+                                            key = tab.id to tab.isPinned,
+                                            onSecondaryClick = { menuExpanded = true },
+                                            onMiddleClick = if (!tab.isPinned) {
+                                                { onCloseTab(tab.id) }
+                                            } else null
+                                        )
+                                        .combinedClickable(
+                                            onClick = { onActivateTab(tab.id) },
+                                            onLongClick = { menuExpanded = true }
+                                        )
+                                        .desktopHoverable(enabled = !isActive)
+                                        .desktopHandCursor()
+                                        .padding(start = 10.dp, end = if (tab.isPinned) 10.dp else 4.dp)
+                                        .testTag("desktop_tab_${tab.id}")
+                                ) {
                                 if (tab.isPinned) {
                                     Icon(
                                         imageVector = Icons.Default.PushPin,
@@ -341,23 +343,26 @@ internal fun DesktopTabBar(
                                 }
 
                                 if (!tab.isPinned) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .clickable { onCloseTab(tab.id) }
-                                            .desktopHoverable()
-                                            .desktopHandCursor()
-                                            .testTag("desktop_tab_close_${tab.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Close $tabTitle",
-                                            tint = if (isActive) ext.textSecondary else ext.textMuted,
-                                            modifier = Modifier.size(12.dp)
-                                        )
+                                    DesktopTooltip("Close tab (Ctrl+W)") {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable { onCloseTab(tab.id) }
+                                                .desktopHoverable()
+                                                .desktopHandCursor()
+                                                .testTag("desktop_tab_close_${tab.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Close $tabTitle",
+                                                tint = if (isActive) ext.textSecondary else ext.textMuted,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
                                     }
+                                }
                                 }
                             }
 
@@ -395,23 +400,25 @@ internal fun DesktopTabBar(
                     }
 
                     // Compact "+" New Note tab button
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .padding(bottom = 2.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onNewTab)
-                            .desktopHoverable()
-                            .desktopHandCursor()
-                            .testTag("desktop_new_tab_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "New note tab",
-                            tint = ext.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    DesktopTooltip("New note tab (Ctrl+T)") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .padding(bottom = 2.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onNewTab)
+                                .desktopHoverable()
+                                .desktopHandCursor()
+                                .testTag("desktop_new_tab_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "New note tab",
+                                tint = ext.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -473,49 +480,58 @@ internal fun DesktopInspectorPane(
                 ) {
                     DesktopInspectorTab.entries.forEach { tab ->
                         val selected = tab == activeTab
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onTabSelected(tab) }
-                                .desktopHoverable()
-                                .desktopHandCursor()
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .testTag("inspector_tab_${tab.name.lowercase()}")
-                        ) {
-                            Text(
-                                text = tab.label,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else ext.textSecondary,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Box(
+                        val tabHint = when (tab) {
+                            DesktopInspectorTab.OUTLINE -> "Jump to headings in this note"
+                            DesktopInspectorTab.BACKLINKS -> "Outgoing links & backlinks"
+                            DesktopInspectorTab.TASKS -> "Checklists in this note & vault"
+                        }
+                        DesktopTooltip(tabHint) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .width(20.dp)
-                                    .height(2.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            )
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onTabSelected(tab) }
+                                    .desktopHoverable()
+                                    .desktopHandCursor()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("inspector_tab_${tab.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else ext.textSecondary,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .height(2.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                )
+                            }
                         }
                     }
                 }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onCloseInspector)
-                        .desktopHoverable()
-                        .desktopHandCursor()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Hide inspector",
-                        tint = ext.textMuted,
-                        modifier = Modifier.size(14.dp)
-                    )
+                DesktopTooltip("Hide inspector (Ctrl+Shift+I)") {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onCloseInspector)
+                            .desktopHoverable()
+                            .desktopHandCursor()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Hide inspector",
+                            tint = ext.textMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = ext.borderSubtle)
@@ -992,6 +1008,13 @@ internal fun DesktopCommandPaletteDialog(
                     ) {
                         itemsIndexed(rows) { idx, row ->
                             val isSelected = idx == highlightedIndex
+                            val rowInteractionSource = remember(idx) { MutableInteractionSource() }
+                            val isRowHovered by rowInteractionSource.collectIsHoveredAsState()
+                            LaunchedEffect(isRowHovered) {
+                                if (isRowHovered && highlightedIndex != idx) {
+                                    highlightedIndex = idx
+                                }
+                            }
                             val rowBg = if (isSelected) {
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                             } else {
@@ -1006,8 +1029,8 @@ internal fun DesktopCommandPaletteDialog(
                                             .padding(horizontal = 8.dp, vertical = 1.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(rowBg)
+                                            .hoverable(rowInteractionSource)
                                             .clickable { activateRow(row, false) }
-                                            .desktopHoverable()
                                             .desktopHandCursor()
                                             .padding(horizontal = 10.dp, vertical = 9.dp)
                                     ) {
@@ -1052,8 +1075,12 @@ internal fun DesktopCommandPaletteDialog(
                                             .padding(horizontal = 8.dp, vertical = 1.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(rowBg)
+                                            .hoverable(rowInteractionSource)
+                                            .onDesktopMouseButtons(
+                                                key = row.note.naturalKey,
+                                                onMiddleClick = { activateRow(row, true) }
+                                            )
                                             .clickable { activateRow(row, false) }
-                                            .desktopHoverable()
                                             .desktopHandCursor()
                                             .padding(horizontal = 10.dp, vertical = 8.dp)
                                     ) {

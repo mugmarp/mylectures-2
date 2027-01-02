@@ -568,7 +568,7 @@ fun NotesScreen(
                         }
                         // Desktop-only Obsidian Command Palette & Quick Switcher
                         !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift &&
-                            (event.key == Key.P || event.key == Key.K || event.key == Key.O) -> {
+                            (event.key == Key.P || event.key == Key.O || (event.key == Key.K && !isDesktopInlineFocused)) -> {
                             showCommandPalette = true
                             true
                         }
@@ -612,6 +612,36 @@ fun NotesScreen(
                             showDesktopInspector = !showDesktopInspector
                             true
                         }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && shift && event.key == Key.G -> {
+                            desktopTabsState = DesktopTabManager.openGraphTab(desktopTabsState, inNewTab = true)
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && alt && !shift &&
+                            event.key in listOf(
+                                Key.One, Key.Two, Key.Three, Key.Four, Key.Five,
+                                Key.Six, Key.Seven, Key.Eight, Key.Nine
+                            ) -> {
+                            val tabs = desktopTabsState.tabs
+                            if (tabs.isNotEmpty()) {
+                                val index = when (event.key) {
+                                    Key.One -> 0
+                                    Key.Two -> 1
+                                    Key.Three -> 2
+                                    Key.Four -> 3
+                                    Key.Five -> 4
+                                    Key.Six -> 5
+                                    Key.Seven -> 6
+                                    Key.Eight -> 7
+                                    else -> tabs.lastIndex
+                                }
+                                tabs.getOrNull(index.coerceAtMost(tabs.lastIndex))?.let { target ->
+                                    desktopTabsState = DesktopTabManager.activateTab(desktopTabsState, target.id)
+                                    desktopPreviewKey = desktopTabsState.activeNoteKey
+                                    desktopPreviewDismissed = false
+                                }
+                                true
+                            } else false
+                        }
                         !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && !shift && event.key == Key.Slash -> {
                             showShortcutsDialog = true
                             true
@@ -646,6 +676,17 @@ fun NotesScreen(
                                         android.util.Log.d("NotesScreen", "Search focus request ignored: ${e.message}")
                                     }
                                 }
+                            }
+                            true
+                        }
+                        !hasOverlayOpen && windowInfo.isWideWorkspace && cmd && shift && event.key == Key.E && activePreviewNote != null -> {
+                            desktopTabsState.activeTabId?.let { tabId ->
+                                val nextMode = if (activeDesktopMode == DesktopEditorMode.SPLIT) {
+                                    DesktopEditorMode.WRITE
+                                } else {
+                                    DesktopEditorMode.SPLIT
+                                }
+                                desktopTabsState = DesktopTabManager.setTabMode(desktopTabsState, tabId, nextMode)
                             }
                             true
                         }
@@ -1047,6 +1088,11 @@ fun NotesScreen(
                     onCreateNote = startCreateNote,
                     onSelectNote = { note ->
                         desktopTabsState = DesktopTabManager.openNote(desktopTabsState, note.naturalKey, inNewTab = false)
+                        desktopPreviewKey = note.naturalKey
+                        desktopPreviewDismissed = false
+                    },
+                    onOpenNoteInNewTab = { note ->
+                        desktopTabsState = DesktopTabManager.openNote(desktopTabsState, note.naturalKey, inNewTab = true)
                         desktopPreviewKey = note.naturalKey
                         desktopPreviewDismissed = false
                     },
@@ -1901,6 +1947,7 @@ fun NotesScreen(
                 DesktopCommandItem(
                     id = "toggle_split",
                     label = "Toggle split editor view",
+                    shortcut = "Ctrl+Shift+E",
                     icon = Icons.Outlined.VerticalSplit,
                     keywords = "side by side preview",
                     action = {
@@ -1917,6 +1964,7 @@ fun NotesScreen(
                 DesktopCommandItem(
                     id = "open_graph",
                     label = "Open knowledge graph tab",
+                    shortcut = "Ctrl+Shift+G",
                     icon = Icons.Outlined.Hub,
                     keywords = "links network map",
                     action = {

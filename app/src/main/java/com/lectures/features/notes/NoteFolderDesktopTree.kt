@@ -86,8 +86,10 @@ import androidx.compose.ui.unit.sp
 import com.lectures.features.timetable.domain.LectureNote
 import com.lectures.features.timetable.domain.NoteFolder
 import com.lectures.ui.LocalExtendedColors
+import com.lectures.ui.components.DesktopTooltip
 import com.lectures.ui.components.desktopHandCursor
 import com.lectures.ui.components.desktopHoverable
+import com.lectures.ui.components.onDesktopMouseButtons
 
 internal const val NOTE_DRAG_MIME_LABEL = "lecture_note_key"
 
@@ -228,6 +230,9 @@ internal fun DesktopFolderTreeSidebarBody(
     onMoveFolder: (NoteFolder) -> Unit,
     onDeleteFolder: (NoteFolder) -> Unit,
     onRequestMoveNote: (LectureNote) -> Unit,
+    onOpenNoteInNewTab: (LectureNote) -> Unit = onSelectNote,
+    onTogglePinNote: ((LectureNote) -> Unit)? = null,
+    onDeleteNote: ((LectureNote) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
@@ -490,8 +495,12 @@ internal fun DesktopFolderTreeSidebarBody(
                         }
                     },
                     onDoubleClick = { onEditNote(note) },
+                    onMiddleClick = { onOpenNoteInNewTab(note) },
+                    onOpenInNewTab = { onOpenNoteInNewTab(note) },
                     onToggleSelect = { onToggleNoteSelection(note) },
-                    onMoveToFolder = { onRequestMoveNote(note) }
+                    onMoveToFolder = { onRequestMoveNote(note) },
+                    onTogglePin = onTogglePinNote?.let { cb -> { cb(note) } },
+                    onDeleteNote = onDeleteNote?.let { cb -> { cb(note) } }
                 )
             }
         }
@@ -622,6 +631,10 @@ private fun DesktopFolderTreeRow(
                 else Modifier
             )
             .hoverable(rowInteractionSource)
+            .onDesktopMouseButtons(
+                key = row.folder.id,
+                onSecondaryClick = { menuOpen = true }
+            )
             .clickable(onClick = onSelect)
             .desktopHoverable(enabled = !selected && !isDragOver)
             .desktopHandCursor()
@@ -687,23 +700,25 @@ private fun DesktopFolderTreeRow(
 
         Box {
             val showMenuButton = isHovered || menuOpen || selected
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable(onClick = { menuOpen = true })
-                    .desktopHoverable(enabled = showMenuButton)
-                    .desktopHandCursor()
-                    .testTag("desktop_folder_menu_${row.folder.id}")
-            ) {
-                if (showMenuButton) {
-                    Icon(
-                        imageVector = Icons.Default.MoreHoriz,
-                        contentDescription = "Actions for ${row.folder.name}",
-                        tint = ext.textMuted,
-                        modifier = Modifier.size(15.dp)
-                    )
+            DesktopTooltip("Folder actions (Right-click row)") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = { menuOpen = true })
+                        .desktopHoverable(enabled = showMenuButton)
+                        .desktopHandCursor()
+                        .testTag("desktop_folder_menu_${row.folder.id}")
+                ) {
+                    if (showMenuButton) {
+                        Icon(
+                            imageVector = Icons.Default.MoreHoriz,
+                            contentDescription = "Actions for ${row.folder.name}",
+                            tint = ext.textMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -751,7 +766,11 @@ internal fun DesktopSidebarNoteRow(
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
     onToggleSelect: () -> Unit,
-    onMoveToFolder: () -> Unit
+    onMoveToFolder: () -> Unit,
+    onMiddleClick: (() -> Unit)? = null,
+    onOpenInNewTab: (() -> Unit)? = null,
+    onTogglePin: (() -> Unit)? = null,
+    onDeleteNote: (() -> Unit)? = null
 ) {
     val ext = LocalExtendedColors.current
     var menuOpen by remember(note.naturalKey) { mutableStateOf(false) }
@@ -773,6 +792,11 @@ internal fun DesktopSidebarNoteRow(
                 }
             )
             .hoverable(rowInteractionSource)
+            .onDesktopMouseButtons(
+                key = note.naturalKey,
+                onSecondaryClick = { menuOpen = true },
+                onMiddleClick = onMiddleClick
+            )
             .combinedClickable(
                 onClick = onClick,
                 onDoubleClick = onDoubleClick
@@ -785,22 +809,23 @@ internal fun DesktopSidebarNoteRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Drag handle icon: drag onto any folder row or Unfiled to move!
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .dragAndDropSource {
-                    detectDragGestures { _, _ ->
-                        startTransfer(
-                            DragAndDropTransferData(
-                                clipData = ClipData.newPlainText(NOTE_DRAG_MIME_LABEL, note.naturalKey)
+        DesktopTooltip("Drag onto a folder to move · Click to select") {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .dragAndDropSource {
+                        detectDragGestures { _, _ ->
+                            startTransfer(
+                                DragAndDropTransferData(
+                                    clipData = ClipData.newPlainText(NOTE_DRAG_MIME_LABEL, note.naturalKey)
+                                )
                             )
-                        )
+                        }
                     }
-                }
-                .clickable(onClick = onToggleSelect),
-            contentAlignment = Alignment.Center
-        ) {
+                    .clickable(onClick = onToggleSelect),
+                contentAlignment = Alignment.Center
+            ) {
             if (inSelectionMode || isMultiSelected) {
                 Box(
                     modifier = Modifier
@@ -831,6 +856,7 @@ internal fun DesktopSidebarNoteRow(
                     modifier = Modifier.size(15.dp)
                 )
             }
+        }
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -884,25 +910,51 @@ internal fun DesktopSidebarNoteRow(
         }
         Box {
             val showMenuButton = isHovered || menuOpen || isSelected
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable(onClick = { menuOpen = true })
-                    .desktopHoverable(enabled = showMenuButton)
-                    .desktopHandCursor()
-            ) {
-                if (showMenuButton) {
-                    Icon(
-                        Icons.Default.MoreHoriz,
-                        contentDescription = "Note actions",
-                        tint = ext.textMuted.copy(alpha = 0.8f),
-                        modifier = Modifier.size(14.dp)
-                    )
+            DesktopTooltip("Note actions (Right-click row · Middle-click new tab)") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = { menuOpen = true })
+                        .desktopHoverable(enabled = showMenuButton)
+                        .desktopHandCursor()
+                ) {
+                    if (showMenuButton) {
+                        Icon(
+                            Icons.Default.MoreHoriz,
+                            contentDescription = "Note actions",
+                            tint = ext.textMuted.copy(alpha = 0.8f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (onOpenInNewTab != null) {
+                    DropdownMenuItem(
+                        text = { Text("Open in New Tab") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null) },
+                        onClick = { menuOpen = false; onOpenInNewTab() }
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Edit Note") },
+                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                    onClick = { menuOpen = false; onDoubleClick() }
+                )
+                if (onTogglePin != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (note.isPinned) "Unpin Note" else "Pin Note") },
+                        leadingIcon = {
+                            Icon(
+                                if (note.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = { menuOpen = false; onTogglePin() }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("Move to Folder…") },
                     leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) },
@@ -913,6 +965,20 @@ internal fun DesktopSidebarNoteRow(
                     leadingIcon = { Icon(Icons.Default.Check, contentDescription = null) },
                     onClick = { menuOpen = false; onToggleSelect() }
                 )
+                if (onDeleteNote != null) {
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Delete Note", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = { menuOpen = false; onDeleteNote() }
+                    )
+                }
             }
         }
     }
